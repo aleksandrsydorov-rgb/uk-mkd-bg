@@ -474,6 +474,151 @@ export function sumCapitalYearCharge(rows: CapitalAssessmentYearRow[], year: num
   );
 }
 
+export type CapitalChargeRegisterState = 'charged' | 'opening' | 'preview' | 'need_data';
+
+export type CapitalChargeRegisterRow = {
+  propertyId: number;
+  apartmentNumber: string;
+  sectionCode: string;
+  blockCode: string;
+  ownerName: string | null;
+  areaSqm: number | null;
+  appliedRate: number | null;
+  amountEur: number | null;
+  state: CapitalChargeRegisterState;
+};
+
+/**
+ * Per-apartment charge register for a billing year.
+ * Charged / opening amounts come from saved ledger rows (never recomputed).
+ * Preview uses current rate × area only for apartments still without a year charge.
+ */
+export function buildCapitalChargeRegisterRows(input: {
+  properties: Array<{
+    id: number;
+    apartment_number?: string | number | null;
+    section_code?: string | null;
+    block_code?: string | null;
+    owner_name?: string | null;
+    area_sqm?: number | null;
+  }>;
+  year: number;
+  rateEurPerSqm: number | null;
+  ledger: Array<{
+    property_id: number | string;
+    kind: string | null | undefined;
+    amount_eur?: number | string | null;
+    assessment_title?: string | null;
+    area_sqm_snapshot?: number | string | null;
+    rate_eur_per_sqm_year_snapshot?: number | string | null;
+  }>;
+}): CapitalChargeRegisterRow[] {
+  const charged = new Map<number, { amount: number; area: number | null; rate: number | null }>();
+  const opening = new Map<number, { amount: number; area: number | null; rate: number | null }>();
+  for (const row of input.ledger) {
+    const year = capitalBillingYearFromAssessmentTitle(row.assessment_title);
+    if (year !== input.year) continue;
+    const propertyId = Number(row.property_id);
+    const amount = Number(row.amount_eur ?? 0);
+    if (!Number.isFinite(propertyId) || !(amount > 0)) continue;
+    const area =
+      row.area_sqm_snapshot != null && Number.isFinite(Number(row.area_sqm_snapshot))
+        ? Number(row.area_sqm_snapshot)
+        : null;
+    const rate =
+      row.rate_eur_per_sqm_year_snapshot != null &&
+      Number.isFinite(Number(row.rate_eur_per_sqm_year_snapshot))
+        ? Number(row.rate_eur_per_sqm_year_snapshot)
+        : null;
+    const kind = String(row.kind ?? '');
+    if (kind === 'charge') {
+      const cur = charged.get(propertyId) ?? { amount: 0, area: null, rate: null };
+      cur.amount = roundMoney(cur.amount + amount);
+      if (cur.area == null && area != null) cur.area = area;
+      if (cur.rate == null && rate != null) cur.rate = rate;
+      charged.set(propertyId, cur);
+    } else if (kind === 'opening_obligation') {
+      const cur = opening.get(propertyId) ?? { amount: 0, area: null, rate: null };
+      cur.amount = roundMoney(cur.amount + amount);
+      if (cur.area == null && area != null) cur.area = area;
+      if (cur.rate == null && rate != null) cur.rate = rate;
+      opening.set(propertyId, cur);
+    }
+  }
+
+  return input.properties.map((p) => {
+    const propertyId = Number(p.id);
+    const saved = charged.get(propertyId) ?? opening.get(propertyId) ?? null;
+    const areaLive =
+      p.area_sqm != null && Number.isFinite(Number(p.area_sqm)) ? Number(p.area_sqm) : null;
+    if (saved) {
+      return {
+        propertyId,
+        apartmentNumber: String(p.apartment_number ?? ''),
+        sectionCode: String(p.section_code ?? '').trim(),
+        blockCode: String(p.block_code ?? '').trim(),
+        ownerName: p.owner_name ?? null,
+        areaSqm: saved.area ?? areaLive,
+        appliedRate: saved.rate,
+        amountEur: saved.amount,
+        state: charged.has(propertyId) ? 'charged' : 'opening',
+      };
+    }
+    if (areaLive == null || !(areaLive > 0) || input.rateEurPerSqm == null || !(input.rateEurPerSqm > 0)) {
+      return {
+        propertyId,
+        apartmentNumber: String(p.apartment_number ?? ''),
+        sectionCode: String(p.section_code ?? '').trim(),
+        blockCode: String(p.block_code ?? '').trim(),
+        ownerName: p.owner_name ?? null,
+        areaSqm: areaLive,
+        appliedRate: input.rateEurPerSqm,
+        amountEur: null,
+        state: 'need_data',
+      };
+    }
+    return {
+      propertyId,
+      apartmentNumber: String(p.apartment_number ?? ''),
+      sectionCode: String(p.section_code ?? '').trim(),
+      blockCode: String(p.block_code ?? '').trim(),
+      ownerName: p.owner_name ?? null,
+      areaSqm: areaLive,
+      appliedRate: input.rateEurPerSqm,
+      amountEur: roundMoney(areaLive * input.rateEurPerSqm),
+      state: 'preview',
+    };
+  });
+}
+
+/** Gross operational charges posted for one billing year (saved ledger only). */
+export function sumCapitalYearChargedFromLedger(
+  rows: Array<{
+    kind: string | null | undefined;
+    amount_eur?: number | string | null;
+    assessment_title?: string | null;
+  }>,
+  year: number,
+): number {
+  return sumCapitalYearCharge(
+    rows.map((row) => ({
+      kind: row.kind,
+      amount_eur: row.amount_eur,
+      assessment_title: row.assessment_title ?? null,
+    })),
+    year,
+  );
+}
+
+/** Preview total for apartments still without a year charge (rate × area). */
+export function sumCapitalChargePreview(rows: CapitalChargeRegisterRow[]): number {
+  return roundMoney(
+    rows
+      .filter((row) => row.state === 'preview' && row.amountEur != null)
+      .reduce((sum, row) => sum + (Number(row.amountEur) || 0), 0),
+  );
+}
+
 /** Opening inventarisation debt (kind `opening_obligation`). */
 export function sumCapitalOpeningObligation(rows: CapitalAmountRow[]): number {
   return sumCapitalKind(rows, 'opening_obligation');

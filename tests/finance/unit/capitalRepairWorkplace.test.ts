@@ -27,6 +27,9 @@ import {
   sumCapitalOpeningCredit,
   sumCapitalOpeningObligation,
   sumCapitalYearCharge,
+  buildCapitalChargeRegisterRows,
+  sumCapitalYearChargedFromLedger,
+  sumCapitalChargePreview,
 } from '@/lib/capitalRepairUi';
 import {
   buildUtilityFinanceRegisterRows,
@@ -335,5 +338,48 @@ describe('capital repair workplace · year charge vs total balance', () => {
     expect(capitalStandingOverpay(260)).toBe(0);
     expect(capitalStandingDebt(-15.5)).toBe(0);
     expect(capitalStandingOverpay(-15.5)).toBe(15.5);
+  });
+
+  it('builds charge register from saved ledger and preview for remaining', () => {
+    const rows = buildCapitalChargeRegisterRows({
+      properties: [
+        { id: 1, apartment_number: '1', section_code: 'A', block_code: '1', owner_name: 'Ann', area_sqm: 50 },
+        { id: 2, apartment_number: '2', section_code: 'A', block_code: '1', owner_name: null, area_sqm: 40 },
+        { id: 3, apartment_number: '3', section_code: 'B', block_code: '2', owner_name: 'Bob', area_sqm: null },
+      ],
+      year: 2027,
+      rateEurPerSqm: 1.5,
+      ledger: [
+        {
+          property_id: 1,
+          kind: 'charge',
+          amount_eur: 70,
+          assessment_title: 'Капитальный ремонт 2027',
+          area_sqm_snapshot: 50,
+          rate_eur_per_sqm_year_snapshot: 1.4,
+        },
+      ],
+    });
+    expect(rows[0]).toMatchObject({
+      propertyId: 1,
+      state: 'charged',
+      amountEur: 70,
+      appliedRate: 1.4,
+    });
+    expect(rows[1]).toMatchObject({
+      propertyId: 2,
+      state: 'preview',
+      amountEur: 60,
+      appliedRate: 1.5,
+    });
+    expect(rows[2].state).toBe('need_data');
+    expect(sumCapitalYearChargedFromLedger(
+      [
+        { kind: 'charge', amount_eur: 70, assessment_title: 'Капитальный ремонт 2027' },
+        { kind: 'charge', amount_eur: 80, assessment_title: 'Капитальный ремонт 2026' },
+      ],
+      2027,
+    )).toBe(70);
+    expect(sumCapitalChargePreview(rows)).toBe(60);
   });
 });

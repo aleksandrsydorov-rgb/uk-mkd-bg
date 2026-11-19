@@ -10,6 +10,7 @@ import { isMissingRelation } from '@/lib/polls';
 import { sofiaCurrentYear } from '@/lib/tariffs';
 import {
   aggregateCapitalRepairBalances,
+  buildCapitalChargeRegisterRows,
   buildCapitalYearBreakdown,
   capitalChargeStateNoticeKey,
   capitalChargeYearChoices,
@@ -32,10 +33,12 @@ import {
   resolveCapitalChargeState,
   resolveCapitalPanelTab,
   sumCapitalCashReceipts,
+  sumCapitalChargePreview,
   sumCapitalJournalRows,
   sumCapitalOpeningCredit,
   sumCapitalOperationalCharges,
   sumCapitalYearCharge,
+  sumCapitalYearChargedFromLedger,
   type CapitalAdminTab,
   type CapitalAssessmentYearRow,
   type CapitalHistoryFilters,
@@ -137,7 +140,14 @@ type ChargePreview = {
   apartment_number: string | null;
 };
 
-type LedgerAggRow = { property_id: number; kind: string; amount_eur: number };
+type LedgerAggRow = {
+  property_id: number;
+  kind: string;
+  amount_eur: number;
+  assessment_title?: string | null;
+  area_sqm_snapshot?: number | null;
+  rate_eur_per_sqm_year_snapshot?: number | null;
+};
 
 const fieldClass = adminFieldClass;
 const cardClass = `${adminCardClass} p-4 md:p-5`;
@@ -154,6 +164,15 @@ function goFillUk() {
   window.location.assign('/admin?section=%D0%BD%D0%B0%D1%81%D1%82%D1%80%D0%BE%D0%B9%D0%BA%D0%B8');
 }
 
+type LedgerAggRaw = {
+  property_id: number;
+  kind: string;
+  amount_eur: number;
+  area_sqm_snapshot?: number | null;
+  rate_eur_per_sqm_year_snapshot?: number | null;
+  assessment?: { title?: string | null } | null;
+};
+
 /** PostgREST caps responses at max_rows (1000): page through the whole ledger. */
 async function fetchLedgerAggregates(
   supabase: SupabaseClient<Database>,
@@ -162,11 +181,24 @@ async function fetchLedgerAggregates(
   for (let from = 0; ; from += AGG_PAGE) {
     const { data, error } = await supabase
       .from('capital_repair_ledger')
-      .select('property_id, kind, amount_eur')
+      .select(
+        'property_id, kind, amount_eur, area_sqm_snapshot, rate_eur_per_sqm_year_snapshot, assessment:capital_repair_assessments(title)',
+      )
       .order('id', { ascending: true })
       .range(from, from + AGG_PAGE - 1);
     if (error) return { rows, error };
-    const page = (data ?? []) as LedgerAggRow[];
+    const page = ((data ?? []) as LedgerAggRaw[]).map((row) => ({
+      property_id: Number(row.property_id),
+      kind: String(row.kind),
+      amount_eur: Number(row.amount_eur),
+      assessment_title: row.assessment?.title ?? null,
+      area_sqm_snapshot:
+        row.area_sqm_snapshot != null ? Number(row.area_sqm_snapshot) : null,
+      rate_eur_per_sqm_year_snapshot:
+        row.rate_eur_per_sqm_year_snapshot != null
+          ? Number(row.rate_eur_per_sqm_year_snapshot)
+          : null,
+    }));
     rows.push(...page);
     if (page.length < AGG_PAGE) break;
   }
@@ -495,12 +527,25 @@ export function AdminCapital({
   }, [panelTab, chargeYear, loadYearCtx]);
 
   useEffect(() => {
-    if (panelTab === 'payments' || financeOnly) void loadRegister();
+    if (
+      financeOnly ||
+      panelTab === 'payments' ||
+      panelTab === 'overview' ||
+      panelTab === 'charges'
+    ) {
+      void loadRegister();
+    }
   }, [financeOnly, panelTab, loadRegister]);
 
   useEffect(() => {
-    if (panelTab === 'overview' && view === 'card' && propertyId !== '') void loadCard();
-  }, [panelTab, view, propertyId, loadCard]);
+    if (
+      (financeOnly || panelTab === 'overview' || panelTab === 'payments') &&
+      view === 'card' &&
+      propertyId !== ''
+    ) {
+      void loadCard();
+    }
+  }, [financeOnly, panelTab, view, propertyId, loadCard]);
 
   // Default charge year: first allowed year (launch + 1), else the current Sofia year.
   useEffect(() => {
@@ -628,6 +673,32 @@ export function AdminCapital({
   const moduleTotals = useMemo(
     () => sumModuleTotalsFromRegisterRows(allRegisterRows),
     [allRegisterRows],
+  );
+  const yearChargedTotal = useMemo(
+    () => sumCapitalYearChargedFromLedger(aggRows, chargeYear),
+    [aggRows, chargeYear],
+  );
+  const chargeRegisterRows = useMemo(
+    () =>
+      buildCapitalChargeRegisterRows({
+        properties: sorted,
+        year: chargeYear,
+        rateEurPerSqm: tariffAmount,
+        ledger: aggRows,
+      }),
+    [aggRows, chargeYear, sorted, tariffAmount],
+  );
+  const chargePreviewSum = useMemo(
+    () => sumCapitalChargePreview(chargeRegisterRows),
+    [chargeRegisterRows],
+  );
+  const chargePreviewCount = useMemo(
+    () => chargeRegisterRows.filter((r) => r.state === 'preview').length,
+    [chargeRegisterRows],
+  );
+  const chargeNeedDataCount = useMemo(
+    () => chargeRegisterRows.filter((r) => r.state === 'need_data').length,
+    [chargeRegisterRows],
   );
   const filtersActive = utilityFinanceFiltersActive(filters);
   const fundCharges = useMemo(() => sumCapitalOperationalCharges(aggRows), [aggRows]);
@@ -1256,9 +1327,9 @@ export function AdminCapital({
                   <th className={adminTableCellClass}>{t('admin.utilRegColApt')}</th>
                   <th className={adminTableCellClass}>{t('admin.utilRegColSection')}</th>
                   <th className={adminTableCellClass}>{t('form.colOwner')}</th>
-                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilFinColCharged')}</th>
-                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilFinColPaid')}</th>
-                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilFinColBalance')}</th>
+                  <th className={`${adminTableCellClass} text-center`}>{t('admin.utilRegColCharged')}</th>
+                  <th className={`${adminTableCellClass} text-center`}>{t('admin.utilRegColPaid')}</th>
+                  <th className={`${adminTableCellClass} text-center`}>{t('admin.utilRegColBalanceEur')}</th>
                   {withPaymentCol ? <RegisterPaymentColumnHeader className={adminTableCellClass} /> : null}
                 </tr>
               </thead>
@@ -1268,29 +1339,17 @@ export function AdminCapital({
                   return (
                     <tr
                       key={row.propertyId}
-                      tabIndex={withPaymentCol ? -1 : 0}
-                      role={withPaymentCol ? undefined : 'button'}
-                      aria-label={withPaymentCol ? undefined : t('admin.utilFinOpenCard')}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={t('admin.utilFinOpenCard')}
                       data-capital-row={row.propertyId}
-                      className={`${adminTableRowClass} ${
-                        withPaymentCol
-                          ? ''
-                          : 'cursor-pointer hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40'
-                      }`}
-                      onClick={
-                        withPaymentCol
-                          ? undefined
-                          : () => openCard(row.propertyId)
-                      }
-                      onKeyDown={
-                        withPaymentCol
-                          ? undefined
-                          : (e) => {
-                              if (e.key !== 'Enter' && e.key !== ' ') return;
-                              e.preventDefault();
-                              openCard(row.propertyId);
-                            }
-                      }
+                      className={`${adminTableRowClass} cursor-pointer hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40`}
+                      onClick={() => openCard(row.propertyId)}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' && e.key !== ' ') return;
+                        e.preventDefault();
+                        openCard(row.propertyId);
+                      }}
                     >
                       <td className={adminTableCellClass}>
                         {prop ? (
@@ -1306,14 +1365,14 @@ export function AdminCapital({
                         )}
                       </td>
                       <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
-                      <td className={`${adminTableCellClass} text-right tabular-nums`}>
+                      <td className={`${adminTableCellClass} text-center tabular-nums whitespace-nowrap`}>
                         {formatEur(row.chargedEur, locale)}
                       </td>
-                      <td className={`${adminTableCellClass} text-right tabular-nums`}>
+                      <td className={`${adminTableCellClass} text-center tabular-nums whitespace-nowrap`}>
                         {formatEur(row.paidEur, locale)}
                       </td>
                       <td
-                        className={`${adminTableCellClass} text-right tabular-nums ${
+                        className={`${adminTableCellClass} text-center tabular-nums whitespace-nowrap ${
                           row.status === 'debt' ? 'text-danger' : ''
                         }`}
                       >
@@ -1321,12 +1380,14 @@ export function AdminCapital({
                       </td>
                       {withPaymentCol ? (
                         <td className={`${adminTableCellClass} w-[4.5rem] text-center align-middle`}>
-                          <RegisterPaymentIconButton
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openPayPopup(row.propertyId, e.currentTarget);
-                            }}
-                          />
+                          <div className="flex justify-center">
+                            <RegisterPaymentIconButton
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openPayPopup(row.propertyId, e.currentTarget);
+                              }}
+                            />
+                          </div>
                         </td>
                       ) : null}
                     </tr>
@@ -1342,14 +1403,11 @@ export function AdminCapital({
 
   function renderOverview() {
     const loadingAll = registerLoading && aggRows.length === 0;
-    const yearCharged =
-      ctxForYear && ctxForYear.billingYear === chargeYear
-        ? ctxForYear.apartmentsCharged + ctxForYear.apartmentsOpening
-        : null;
     return (
       <div className="space-y-4">
-        <div className="mx-auto grid max-w-3xl grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="mx-auto grid max-w-3xl grid-cols-1 items-stretch gap-3 sm:grid-cols-3">
           <AdminMetricCard
+            align="center"
             label={t('admin.capitalRateReadonly')}
             value={
               tariffLoading
@@ -1361,19 +1419,19 @@ export function AdminCapital({
             secondary={t('admin.perSqmYear')}
           />
           <AdminMetricCard
+            align="center"
             label={t('admin.feeChargedYear', { year: String(chargeYear) })}
             value={
-              yearCtxLoading && yearCharged == null
+              loadingAll || (yearCtxLoading && !ctxForYear)
                 ? t('common.loading')
-                : yearCharged != null
-                  ? String(yearCharged)
-                  : '—'
+                : formatEur(yearChargedTotal, locale)
             }
-            secondary={t('admin.bulkTotal')}
           />
           <AdminMetricCard
+            align="center"
             label={t('admin.capitalComplexDebt')}
             value={loadingAll ? t('common.loading') : formatEur(moduleTotals.balanceEur, locale)}
+            secondary={t('admin.feeBalanceAllTimeShort')}
             alert={moduleTotals.balanceEur > 0}
           />
         </div>
@@ -1402,27 +1460,133 @@ export function AdminCapital({
   }
 
   // ----- charges -----
-  function renderRateReadonly() {
+  function renderChargesRegister() {
+    const cellPad = `${adminTableCellClass} px-3 py-3`;
+    const cellCenter = `${cellPad} text-center`;
+    const moneyCell = `${cellCenter} tabular-nums whitespace-nowrap`;
+    const existingById = new Set(
+      chargeRegisterRows
+        .filter((r) => r.state === 'charged' || r.state === 'opening')
+        .map((r) => r.propertyId),
+    );
     return (
-      <div>
-        <p className="text-xs text-muted">{t('admin.capitalRateReadonly')}</p>
-        <p className="mt-1 text-sm font-semibold tabular-nums text-foreground">
-          {tariffLoading
-            ? t('common.loading')
-            : tariffAmount != null
-              ? tariffRateNatural != null &&
-                tariffRateLegal != null &&
-                Math.abs(tariffRateNatural - tariffRateLegal) > 0.0001
-                ? `${t('admin.capitalTariffNatural')}: ${formatEur(tariffRateNatural, locale)} · ${t('admin.capitalTariffLegal')}: ${formatEur(tariffRateLegal, locale)}`
-                : formatEur(tariffAmount, locale)
-              : t('admin.capitalNoTariff')}
-        </p>
-        <p className="mt-1 text-xs text-muted">
-          {t('admin.perSqmYear')}
-          {tariffAmount != null && tariffValidFrom
-            ? ` · ${t('admin.validFrom')} ${formatOwnerDate(tariffValidFrom, locale)} · ${t('admin.capitalTariffUntilChange')}`
-            : null}
-        </p>
+      <div className="space-y-3">
+        <p className="text-xs text-secondary">{t('admin.capitalChargePreview')}</p>
+        <AdminTableShell>
+          <table className="hidden w-full min-w-[48rem] text-sm md:table">
+            <thead>
+              <tr className={adminTableHeadRowClass}>
+                <th className={`${cellPad} text-left`}>{t('admin.utilRegColApt')}</th>
+                <th className={cellCenter}>{t('admin.utilRegColSection')}</th>
+                <th className={`${cellPad} text-left`}>{t('form.colOwner')}</th>
+                <th className={cellCenter}>{t('admin.feeAreaSqm')}</th>
+                <th className={cellCenter}>{t('admin.feeAppliedTariff')}</th>
+                <th className={cellCenter}>{t('admin.amountEur')}</th>
+                <th className={cellCenter}>{t('admin.feeColState')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {chargeRegisterRows.map((row) => {
+                const prop = properties.find((p) => p.id === row.propertyId);
+                const stateBadge =
+                  row.state === 'charged' || row.state === 'opening' ? (
+                    <StatusBadge
+                      label={
+                        row.state === 'opening'
+                          ? t('admin.kindOpeningObligation')
+                          : t('admin.feeStatusCharged')
+                      }
+                      tone="success"
+                    />
+                  ) : row.state === 'preview' ? (
+                    <StatusBadge label={t('admin.feeStatusNotCharged')} tone="warning" />
+                  ) : (
+                    <StatusBadge label={t('admin.feeChargeRowNeedCheck')} tone="danger" />
+                  );
+                return (
+                  <tr key={row.propertyId} className={adminTableRowClass}>
+                    <td className={`${cellPad} text-left`}>
+                      {prop ? (
+                        <PropertyIdentityLink property={prop} module="capital" />
+                      ) : (
+                        `№ ${row.apartmentNumber}`
+                      )}
+                    </td>
+                    <td className={cellCenter}>
+                      {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
+                    </td>
+                    <td className={`${cellPad} text-left`}>{row.ownerName ?? '—'}</td>
+                    <td className={moneyCell}>
+                      {row.areaSqm == null ? '—' : row.areaSqm.toFixed(2)}
+                    </td>
+                    <td className={moneyCell}>
+                      {row.appliedRate == null ? '—' : formatEur(row.appliedRate, locale)}
+                    </td>
+                    <td className={moneyCell}>
+                      {row.amountEur == null ? '—' : formatEur(row.amountEur, locale)}
+                      {row.state === 'preview' ? (
+                        <span className="mt-0.5 block text-[10px] text-muted">
+                          {t('admin.capitalChargePreview')}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className={cellCenter}>{stateBadge}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </AdminTableShell>
+        <ul className="space-y-2 md:hidden">
+          {chargeRegisterRows.map((row) => {
+            const prop = properties.find((p) => p.id === row.propertyId);
+            return (
+              <li
+                key={row.propertyId}
+                className="rounded-[12px] border border-border bg-surface px-3 py-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-medium text-foreground">
+                      {prop ? formatPropertyIdentity(prop, t) : `№ ${row.apartmentNumber}`}
+                    </p>
+                    <p className="text-xs text-muted">
+                      {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
+                      {' · '}
+                      {row.ownerName ?? '—'}
+                    </p>
+                  </div>
+                  <StatusBadge
+                    label={
+                      row.state === 'opening'
+                        ? t('admin.kindOpeningObligation')
+                        : row.state === 'charged'
+                          ? t('admin.feeStatusCharged')
+                          : row.state === 'preview'
+                            ? t('admin.feeStatusNotCharged')
+                            : t('admin.feeChargeRowNeedCheck')
+                    }
+                    tone={
+                      row.state === 'charged' || row.state === 'opening'
+                        ? 'success'
+                        : row.state === 'preview'
+                          ? 'warning'
+                          : 'danger'
+                    }
+                  />
+                </div>
+                <p className="mt-2 text-sm tabular-nums whitespace-nowrap">
+                  {row.amountEur == null ? '—' : formatEur(row.amountEur, locale)}
+                  {existingById.has(row.propertyId) ? null : (
+                    <span className="ml-1 text-xs text-muted">
+                      ({t('admin.capitalChargePreview')})
+                    </span>
+                  )}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
       </div>
     );
   }
@@ -1430,13 +1594,45 @@ export function AdminCapital({
   function renderCharges() {
     const ctx = ctxForYear;
     const existing = ctx ? ctx.apartmentsCharged + ctx.apartmentsOpening : 0;
+    const remaining = ctx?.apartmentsRemaining ?? chargePreviewCount;
     const noticeKey = capitalChargeStateNoticeKey(chargeState);
+    const paramLabel = 'text-xs font-medium text-muted';
+    const valueStrong =
+      'whitespace-nowrap text-base font-semibold tabular-nums leading-tight text-foreground';
+    const divider = (
+      <div className="hidden w-px shrink-0 self-stretch bg-border lg:block" aria-hidden />
+    );
+    const skel = <div className="h-5 w-20 animate-pulse rounded bg-border/70" aria-hidden />;
+    const statPill = (label: string, n: string, accent: boolean) => (
+      <span
+        className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${
+          accent
+            ? 'bg-accent text-white'
+            : 'border border-border bg-surface-secondary text-secondary'
+        }`}
+      >
+        {label} {n}
+      </span>
+    );
+    const rateLabel =
+      tariffAmount == null
+        ? null
+        : tariffRateNatural != null &&
+            tariffRateLegal != null &&
+            Math.abs(tariffRateNatural - tariffRateLegal) > 0.0001
+          ? `${t('admin.capitalTariffNatural')}: ${formatEur(tariffRateNatural, locale)} · ${t('admin.capitalTariffLegal')}: ${formatEur(tariffRateLegal, locale)}`
+          : formatEur(tariffAmount, locale);
+
     return (
       <div className="space-y-4">
-        <div className={cardClass}>
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <label className="text-sm text-secondary">
-              {t('admin.sfYear')}
+        {launch?.hasLaunchYear && launchYear != null ? (
+          <AdminInlineAlert tone="info">{t('admin.capitalLaunchNotice', launchTokens)}</AdminInlineAlert>
+        ) : null}
+
+        <div className={`${adminCardClass} p-5 md:p-6`}>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-0">
+            <div className="min-w-0 shrink-0 lg:pr-4">
+              <p className={paramLabel}>{t('admin.sfYear')}</p>
               <select
                 value={chargeYear}
                 onChange={(e) => {
@@ -1445,7 +1641,7 @@ export function AdminCapital({
                   setBulkResult(null);
                   setError(null);
                 }}
-                className={`mt-1 block w-32 ${fieldClass}`}
+                className={`mt-2 h-10 min-h-10 w-[5.75rem] py-0 ${fieldClass}`}
               >
                 {yearChoices.map((y) => (
                   <option key={y} value={y}>
@@ -1453,77 +1649,129 @@ export function AdminCapital({
                   </option>
                 ))}
               </select>
-            </label>
-            {onOpenTariffs ? (
-              <AdminSecondaryButton type="button" onClick={onOpenTariffs}>
-                {t('admin.capitalEditInTariffs')}
-              </AdminSecondaryButton>
-            ) : null}
+            </div>
+
+            {divider}
+
+            <div className="min-w-0 flex-1 lg:px-4">
+              <p className={paramLabel}>{t('admin.capitalRateReadonly')}</p>
+              <div className="mt-2 space-y-1">
+                {tariffLoading || yearCtxLoading ? (
+                  skel
+                ) : rateLabel == null ? (
+                  <>
+                    <p className={valueStrong}>—</p>
+                    <p className="text-xs text-muted">{t('admin.capitalNoTariff')}</p>
+                  </>
+                ) : (
+                  <>
+                    <p className={valueStrong}>{rateLabel}</p>
+                    <p className="text-xs text-muted">
+                      {t('admin.perSqmYear')}
+                      {tariffValidFrom
+                        ? ` · ${t('admin.validFrom')} ${formatOwnerDate(tariffValidFrom, locale)}`
+                        : null}
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {divider}
+
+            <div className="flex shrink-0 items-start lg:pl-4">
+              {onOpenTariffs ? (
+                <AdminSecondaryButton type="button" className="h-10 min-h-10 py-0" onClick={onOpenTariffs}>
+                  {t('admin.capitalEditInTariffs')}
+                </AdminSecondaryButton>
+              ) : null}
+            </div>
           </div>
 
-          <p className="mt-3 text-sm text-secondary">{t('admin.capitalChargeAllHint')}</p>
+          {chargeState === 'launch_blocked' ? (
+            <div className="mt-4" data-capital-charge-state="launch_blocked">
+              <AdminInlineAlert tone="warning">
+                {t('admin.capitalLaunchBlocked', launchTokens)}
+              </AdminInlineAlert>
+            </div>
+          ) : null}
+          {chargeState === 'calc_impossible' ? (
+            <div className="mt-4" data-capital-charge-state="calc_impossible">
+              <AdminInlineAlert tone="warning">
+                {t(noticeKey ?? 'admin.capitalChargeImpossible')}
+              </AdminInlineAlert>
+            </div>
+          ) : null}
+          {chargeState === 'all_charged' ? (
+            <div className="mt-4" data-capital-charge-state="all_charged">
+              <AdminInlineAlert tone="info">
+                {t(noticeKey ?? 'admin.capitalChargeAllCharged')}
+              </AdminInlineAlert>
+            </div>
+          ) : null}
 
-          <div className="mt-4">{renderRateReadonly()}</div>
-
-          {yearCtxLoading && !ctx && chargeState !== 'launch_blocked' ? (
-            <p className="mt-4 text-sm text-muted">{t('common.loading')}</p>
-          ) : (
-            <>
-              {ctx ? (
-                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-                  <div>
-                    <dt className="text-xs text-muted">{t('admin.bulkTotal')}</dt>
-                    <dd className="font-medium tabular-nums">{ctx.apartmentsTotal}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-muted">
-                      {t('admin.feeChargedYear', { year: String(chargeYear) })}
-                    </dt>
-                    <dd className="font-medium tabular-nums">{existing}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-muted">{t('admin.bulkWill')}</dt>
-                    <dd className="font-medium tabular-nums">{ctx.apartmentsRemaining}</dd>
-                  </div>
-                </dl>
-              ) : null}
-
-              {chargeState === 'launch_blocked' ? (
-                <div className="mt-4" data-capital-charge-state="launch_blocked">
-                  <AdminInlineAlert tone="warning">
-                    {t('admin.capitalLaunchBlocked', launchTokens)}
-                  </AdminInlineAlert>
+          <div className="mt-4 border-t border-border pt-4">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:gap-0">
+              <div className="min-w-0 flex-1 lg:pr-4">
+                <p className={paramLabel}>{t('admin.feeChargeCheckResult')}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {statPill(
+                    t('admin.feeChargeStatNewShort'),
+                    yearCtxLoading ? '…' : String(remaining),
+                    !yearCtxLoading && remaining > 0,
+                  )}
+                  {statPill(
+                    t('admin.feeChargeStatExistingShort'),
+                    yearCtxLoading ? '…' : String(existing),
+                    false,
+                  )}
+                  {statPill(
+                    t('admin.feeChargeStatNeedCheckShort'),
+                    String(chargeNeedDataCount),
+                    false,
+                  )}
                 </div>
-              ) : chargeState === 'calc_impossible' ? (
-                <div className="mt-4" data-capital-charge-state="calc_impossible">
-                  <AdminInlineAlert tone="warning">{t(noticeKey ?? 'admin.capitalChargeImpossible')}</AdminInlineAlert>
-                </div>
-              ) : chargeState === 'all_charged' ? (
-                <div className="mt-4" data-capital-charge-state="all_charged">
-                  <AdminInlineAlert tone="info">{t(noticeKey ?? 'admin.capitalChargeAllCharged')}</AdminInlineAlert>
-                </div>
-              ) : chargeState === 'remaining' && ctx ? (
-                <p className="mt-4 text-sm text-secondary" data-capital-charge-state="remaining">
-                  {t('admin.capitalChargeRemaining', {
-                    n: String(ctx.apartmentsRemaining),
-                    total: String(ctx.apartmentsTotal),
-                  })}
-                </p>
-              ) : null}
-
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <AdminPrimaryButton
-                  type="button"
-                  disabled={!bulkEnabled}
-                  onClick={() => void handleBulkCharge()}
-                >
-                  {bulkBusy ? t('common.saving') : t('admin.capitalChargeAll')}
-                </AdminPrimaryButton>
               </div>
-              {bulkResult ? <p className="mt-3 text-sm text-secondary">{bulkResult}</p> : null}
-            </>
-          )}
+
+              <div className="hidden w-px shrink-0 self-stretch bg-border lg:block" aria-hidden />
+
+              <div className="flex w-full min-w-0 flex-col gap-2 lg:w-auto lg:shrink-0 lg:pl-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
+                  <div className="min-w-0">
+                    <p className={paramLabel}>{t('admin.feeChargeToPostLabel')}</p>
+                    <p className={`mt-2 ${valueStrong}`}>
+                      {yearCtxLoading || tariffLoading
+                        ? '…'
+                        : chargeState === 'launch_blocked' || chargePreviewSum <= 0
+                          ? '—'
+                          : formatEur(chargePreviewSum, locale)}
+                    </p>
+                    <p className="mt-1 text-xs text-muted">
+                      {t('admin.feeChargeForApts', {
+                        n: yearCtxLoading ? '…' : String(chargePreviewCount),
+                      })}
+                    </p>
+                  </div>
+                  <AdminPrimaryButton
+                    type="button"
+                    className="inline-flex w-full shrink-0 sm:w-auto"
+                    disabled={!bulkEnabled}
+                    onClick={() => void handleBulkCharge()}
+                  >
+                    {bulkBusy ? t('common.saving') : t('admin.capitalChargeAll')}
+                  </AdminPrimaryButton>
+                </div>
+                {bulkResult ? <p className="text-xs text-secondary">{bulkResult}</p> : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-lg bg-surface-secondary px-3 py-2 text-xs text-secondary">
+            {t('admin.feeChargeKeepExisting')}
+          </div>
         </div>
+
+        {renderChargesRegister()}
       </div>
     );
   }
@@ -2118,11 +2366,10 @@ export function AdminCapital({
   }
 
   const showCard =
-    !financeOnly &&
-    panelTab === 'overview' &&
     view === 'card' &&
     propertyId !== '' &&
-    payPopupId === '';
+    payPopupId === '' &&
+    (financeOnly || panelTab === 'overview' || panelTab === 'payments');
 
   function renderActiveTab() {
     if (panelTab === 'overview') return renderOverview();
@@ -2135,8 +2382,14 @@ export function AdminCapital({
     return (
       <div className="space-y-4">
         {dialog}
-        {alerts}
-        {renderPayments()}
+        {showCard ? (
+          renderCard()
+        ) : (
+          <>
+            {alerts}
+            {renderPayments()}
+          </>
+        )}
       </div>
     );
   }

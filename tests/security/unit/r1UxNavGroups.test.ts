@@ -79,8 +79,10 @@ describe('R1-UX admin/staff navigation groups', () => {
     expect(groups.find((g) => g.id === 'objects')?.items).not.toContain('блокировка');
     expect(groups.find((g) => g.id === 'system')?.items).not.toContain('активация');
     expect(groups.find((g) => g.id === 'finance')?.items).toContain('такса');
+    expect(groups.find((g) => g.id === 'finance')?.items).toContain('капремонт');
     expect(groups.find((g) => g.id === 'economy')?.items).toEqual([
       'такса',
+      'капремонт',
       'расходы',
       'бюджет',
       'тарифы',
@@ -94,6 +96,7 @@ describe('R1-UX admin/staff navigation groups', () => {
     const groups = buildAdminNavGroups({
       ...allOn,
       showSupportFee: false,
+      showCapital: false,
       showExpenses: false,
       showBudget: false,
       showTariffs: false,
@@ -103,7 +106,6 @@ describe('R1-UX admin/staff navigation groups', () => {
     });
     expect(groups.find((g) => g.id === 'economy')).toBeUndefined();
     expect(groups.find((g) => g.id === 'finance')?.items).toEqual([
-      'капремонт',
       'вода',
       'электроэнергия',
       'интернет',

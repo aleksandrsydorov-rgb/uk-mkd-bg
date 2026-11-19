@@ -481,12 +481,15 @@ export function buildInternetRegisterRows(
   return base.map((row) => {
     const p = byId.get(row.propertyId);
     const sub = subs.get(row.propertyId);
+    const connectionStatus = sub?.status || 'none';
+    // Complex tariff is shown only when a subscription exists — never imply a plan for «none».
+    const hasSubscription = Boolean(sub) && connectionStatus !== 'none';
     return {
       ...row,
       sectionCode: String(p?.section_code ?? '').trim(),
       blockCode: String(p?.block_code ?? '').trim(),
-      connectionStatus: sub?.status || 'none',
-      tariffLabel,
+      connectionStatus,
+      tariffLabel: hasSubscription ? tariffLabel : null,
     };
   });
 }

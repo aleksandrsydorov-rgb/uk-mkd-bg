@@ -85,6 +85,7 @@ import {
 import type { PaymentReceiptRow } from '@/lib/paymentReceipts/types';
 import { PropertyIdentityLink } from '@/components/admin/PropertyIdentityLink';
 import { RegisterPaymentIconButton } from '@/components/admin/RegisterPaymentIconButton';
+import { StatusBadge } from '@/components/account/ownerUi';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 
@@ -202,9 +203,11 @@ export function AdminUtilityFinanceWorkplace({
   extraCardActions,
   onModuleTotals,
   showDebtorsSignal = 0,
+  connectionFilterSignal = null,
   ledgerKinds,
   listPaymentAction = false,
   urlFilterNs = 'uf',
+  registerRowOpensCard = true,
 }: {
   service: UtilityFinanceService;
   supabase: SupabaseClient<Database>;
@@ -218,6 +221,8 @@ export function AdminUtilityFinanceWorkplace({
   onModuleTotals?: (totals: UtilityModuleTotals | null) => void;
   /** Increment to filter the register to complex debtors (water overview debt card). */
   showDebtorsSignal?: number;
+  /** Internet overview: set connection status filter (active / pending_enable / …). */
+  connectionFilterSignal?: { status: string; nonce: number } | null;
   /** When set, ops history shows only these ledger kinds (e.g. payment / payment_reversal). */
   ledgerKinds?: readonly string[];
   /** Water Payments / Finance: per-row «Register payment» opens the existing pay form in a modal. */
@@ -227,6 +232,8 @@ export function AdminUtilityFinanceWorkplace({
    * `uf` = Коммунальные → Вода (overview/payments); `ff` = Финансы → Вода.
    */
   urlFilterNs?: UtilityFinanceUrlFilterNs;
+  /** When false, register rows stay list-only (apartment name still opens PropertyIdentityLink). */
+  registerRowOpensCard?: boolean;
 }) {
   const { t, locale } = useI18n();
   const { confirm, dialog: confirmDialog } = useAppConfirm(t('common.close'));
@@ -620,6 +627,30 @@ export function AdminUtilityFinanceWorkplace({
     });
   }, [showDebtorsSignal, onPropertyChange]);
 
+  const lastConnectionFilterNonceRef = useRef(0);
+  useEffect(() => {
+    if (!connectionFilterSignal) return;
+    if (connectionFilterSignal.nonce === lastConnectionFilterNonceRef.current) return;
+    lastConnectionFilterNonceRef.current = connectionFilterSignal.nonce;
+    userFilterEditRef.current = true;
+    preferRegisterRef.current = true;
+    setView('register');
+    setPropertyId('');
+    onPropertyChange?.('');
+    setFilters((f) => ({
+      ...f,
+      connection: connectionFilterSignal.status,
+      sort: 'section_apartment',
+    }));
+    const scroll = () => {
+      registerAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    requestAnimationFrame(() => {
+      scroll();
+      window.setTimeout(scroll, 80);
+    });
+  }, [connectionFilterSignal, onPropertyChange]);
+
   const sectionOptions = useMemo(() => listSectionsFromProperties(properties), [properties]);
   const blockOptions = useMemo(
     () => listBlocksFromProperties(properties, filters.section),
@@ -758,7 +789,7 @@ export function AdminUtilityFinanceWorkplace({
 
   if (view === 'register' || listPaymentAction) {
     const rowClickProps = (propertyId: number) =>
-      listPaymentAction
+      listPaymentAction || !registerRowOpensCard
         ? {
             className: adminTableRowClass,
           }
@@ -898,18 +929,14 @@ export function AdminUtilityFinanceWorkplace({
           },
           options: sectionOptions.map((s) => ({ value: s, label: s })),
         }}
-        block={
-          service === 'water' || service === 'electricity'
-            ? {
-                value: filters.block,
-                onChange: (block) => {
-                  userFilterEditRef.current = true;
-                  setFilters((f) => ({ ...f, block }));
-                },
-                options: blockOptions.map((b) => ({ value: b, label: b })),
-              }
-            : undefined
-        }
+        block={{
+          value: filters.block,
+          onChange: (block) => {
+            userFilterEditRef.current = true;
+            setFilters((f) => ({ ...f, block }));
+          },
+          options: blockOptions.map((b) => ({ value: b, label: b })),
+        }}
         periodFrom={
           service === 'water' || service === 'electricity'
             ? {
@@ -969,16 +996,6 @@ export function AdminUtilityFinanceWorkplace({
         id={service === 'water' ? 'utility-water-register' : undefined}
         className="space-y-4"
       >
-        {service === 'internet' ? (
-          <div className="flex flex-wrap items-end justify-between gap-2 border-b border-border pb-2">
-            <div>
-              <h2 className="text-base font-semibold tracking-tight text-foreground">
-                {t(registerTitleKey(service))}
-              </h2>
-              <p className="mt-0.5 text-xs text-muted">{t('admin.utilRegRegisterHint')}</p>
-            </div>
-          </div>
-        ) : null}
         {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
         {filterBar}
         {registerLoading ? (
@@ -1241,11 +1258,12 @@ export function AdminUtilityFinanceWorkplace({
                     nowrap: true,
                   },
                 ];
+                const rowProps = rowClickProps(row.propertyId);
                 return (
                   <li
                     key={row.propertyId}
-                    className="min-w-0 max-w-full rounded-[14px] border border-border bg-surface p-3 shadow-card"
-                    {...rowClickProps(row.propertyId)}
+                    {...rowProps}
+                    className={`min-w-0 max-w-full rounded-[14px] border border-border bg-surface p-3 shadow-card ${rowProps.className ?? ''}`}
                   >
                     <div className="min-w-0 text-sm font-medium">
                       {aptCell(row.propertyId, row.apartmentNumber, { numberOnly: true })}
@@ -1280,48 +1298,130 @@ export function AdminUtilityFinanceWorkplace({
             </ul>
           </>
         ) : (
-          <AdminTableShell>
-            <table className="w-full min-w-[56rem] text-sm">
-              <thead>
-                <tr className={adminTableHeadRowClass}>
-                  <th className={adminTableCellClass}>{t('admin.utilRegColSection')}</th>
-                  <th className={adminTableCellClass}>{t('admin.utilRegColApt')}</th>
-                  <th className={adminTableCellClass}>{t('form.colOwner')}</th>
-                  <th className={adminTableCellClass}>{t('admin.utilRegColConnection')}</th>
-                  <th className={adminTableCellClass}>{t('admin.utilRegColTariff')}</th>
-                  <th className={adminTableCellClass}>{t('admin.utilRegColCharged')}</th>
-                  <th className={adminTableCellClass}>{t('admin.utilRegColPaid')}</th>
-                  <th className={adminTableCellClass}>{t('admin.utilRegColBalanceEur')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleInternet.map((row) => (
-                  <tr key={row.propertyId} {...rowClickProps(row.propertyId)}>
-                    <td className={adminTableCellClass}>
-                      {formatSectionBlock(row.sectionCode, row.blockCode)}
-                    </td>
-                    <td className={adminTableCellClass}>{aptCell(row.propertyId, row.apartmentNumber)}</td>
-                    <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
-                    <td className={adminTableCellClass}>
-                      {connectionStatusLabel(row.connectionStatus, t)}
-                    </td>
-                    <td className={`${adminTableCellClass} tabular-nums`}>
-                      {row.tariffLabel ?? internetTariffLabel ?? '—'}
-                    </td>
-                    <td className={`${adminTableCellClass} tabular-nums`}>
-                      {formatEur(row.chargedEur, locale)}
-                    </td>
-                    <td className={`${adminTableCellClass} tabular-nums`}>
-                      {formatEur(row.paidEur, locale)}
-                    </td>
-                    <td className={balanceClass(row.status)}>
-                      {formatEur(Math.abs(row.balanceEur), locale)}
-                    </td>
+          <>
+            <AdminTableShell className="hidden md:block">
+              <table className="w-full min-w-[52rem] table-auto text-sm">
+                <thead>
+                  <tr className={adminTableHeadRowClass}>
+                    <th className={`${adminTableCellClass} text-left`}>{t('admin.utilRegColApt')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('admin.utilRegColSection')}</th>
+                    <th className={`${adminTableCellClass} text-left`}>{t('form.colOwner')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('admin.utilRegColConnection')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('admin.utilRegColTariff')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('admin.utilRegColCharged')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('admin.utilRegColPaid')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('admin.utilRegColBalanceEur')}</th>
+                    {listPaymentAction ? (
+                      <th className={`${adminTableCellClass} text-center`}>
+                        <span className="sr-only">{t('admin.recordPayment')}</span>
+                      </th>
+                    ) : null}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </AdminTableShell>
+                </thead>
+                <tbody>
+                  {visibleInternet.map((row) => (
+                    <tr key={row.propertyId} {...rowClickProps(row.propertyId)}>
+                      <td className={`${adminTableCellClass} text-left`}>
+                        {aptCell(row.propertyId, row.apartmentNumber)}
+                      </td>
+                      <td className={`${adminTableCellClass} text-center whitespace-nowrap`}>
+                        {formatSectionBlock(row.sectionCode, row.blockCode) || '—'}
+                      </td>
+                      <td className={`${adminTableCellClass} text-left`}>{row.ownerName ?? '—'}</td>
+                      <td className={`${adminTableCellClass} text-center`}>
+                        <StatusBadge
+                          label={connectionStatusLabel(row.connectionStatus, t)}
+                          tone={
+                            row.connectionStatus === 'active'
+                              ? 'success'
+                              : row.connectionStatus === 'pending_enable' ||
+                                  row.connectionStatus === 'pending_disable'
+                                ? 'warning'
+                                : 'neutral'
+                          }
+                        />
+                      </td>
+                      <td className={`${adminTableCellClass} text-center tabular-nums whitespace-nowrap`}>
+                        {row.tariffLabel ?? '—'}
+                      </td>
+                      <td className={`${adminTableCellClass} text-center tabular-nums whitespace-nowrap`}>
+                        {formatEur(row.chargedEur, locale)}
+                      </td>
+                      <td className={`${adminTableCellClass} text-center tabular-nums whitespace-nowrap`}>
+                        {formatEur(row.paidEur, locale)}
+                      </td>
+                      <td
+                        className={`${adminTableCellClass} text-center tabular-nums whitespace-nowrap ${
+                          row.status === 'debt'
+                            ? 'text-danger'
+                            : row.status === 'credit'
+                              ? 'text-success'
+                              : ''
+                        }`}
+                      >
+                        {formatEur(Math.abs(row.balanceEur), locale)}
+                      </td>
+                      {listPaymentAction ? (
+                        <td className={`${adminTableCellClass} text-center`}>
+                          <div className="flex justify-center">
+                            <RegisterPaymentIconButton
+                              onClick={(e) => openPayPopup(row.propertyId, e.currentTarget)}
+                            />
+                          </div>
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </AdminTableShell>
+            <ul className="space-y-2 md:hidden">
+              {visibleInternet.map((row) => {
+                const rowProps = rowClickProps(row.propertyId);
+                return (
+                <li
+                  key={row.propertyId}
+                  {...rowProps}
+                  className={`rounded-[14px] border border-border bg-surface p-3 shadow-card ${rowProps.className ?? ''}`}
+                >
+                  <div className="text-sm font-medium">
+                    {aptCell(row.propertyId, row.apartmentNumber, { numberOnly: true })}
+                  </div>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {formatSectionBlock(row.sectionCode, row.blockCode) || '—'}
+                    {row.ownerName ? ` · ${row.ownerName}` : ''}
+                  </p>
+                  <p className="mt-1 text-sm">
+                    {connectionStatusLabel(row.connectionStatus, t)}
+                    {' · '}
+                    <span className="tabular-nums whitespace-nowrap">{row.tariffLabel ?? '—'}</span>
+                  </p>
+                  <p className="mt-1 text-sm tabular-nums whitespace-nowrap">
+                    {formatEur(row.chargedEur, locale)} / {formatEur(row.paidEur, locale)} /{' '}
+                    <span
+                      className={
+                        row.status === 'debt'
+                          ? 'text-danger'
+                          : row.status === 'credit'
+                            ? 'text-success'
+                            : ''
+                      }
+                    >
+                      {formatEur(Math.abs(row.balanceEur), locale)}
+                    </span>
+                  </p>
+                  {listPaymentAction ? (
+                    <div className="mt-3 flex justify-center">
+                      <RegisterPaymentIconButton
+                        onClick={(e) => openPayPopup(row.propertyId, e.currentTarget)}
+                      />
+                    </div>
+                  ) : null}
+                </li>
+                );
+              })}
+            </ul>
+          </>
         )}
 
         {listPaymentAction ? (

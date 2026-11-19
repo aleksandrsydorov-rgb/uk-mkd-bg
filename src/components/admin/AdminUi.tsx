@@ -67,8 +67,8 @@ export function AdminMetricCard({
 }) {
   const centered = align === 'center';
   const interactive = typeof onClick === 'function';
-  const className = `${adminCardClass} flex h-full w-full flex-col px-3 py-2.5 ${
-    centered ? 'items-center text-center' : 'text-left'
+  const className = `${adminCardClass} flex h-full min-h-[5.5rem] w-full flex-col px-3 py-2.5 ${
+    centered ? 'items-center justify-center text-center' : 'text-left'
   } ${
     interactive
       ? 'cursor-pointer hover:bg-hover/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2'
@@ -78,11 +78,13 @@ export function AdminMetricCard({
     <>
       <span className="text-xs text-muted">{label}</span>
       <span
-        className={`mt-1 text-xl font-semibold tabular-nums leading-none ${alert ? 'text-danger' : 'text-foreground'}`}
+        className={`mt-1 whitespace-nowrap text-xl font-semibold tabular-nums leading-none ${alert ? 'text-danger' : 'text-foreground'}`}
       >
         {value}
       </span>
-      {secondary ? <span className="mt-1 text-xs text-secondary">{secondary}</span> : null}
+      {secondary ? (
+        <span className={`mt-1 text-xs text-secondary ${centered ? 'max-w-full' : ''}`}>{secondary}</span>
+      ) : null}
     </>
   );
   if (interactive) {
@@ -269,6 +271,8 @@ export const ADMIN_UTILITY_TABS = [
   'history',
   'tariff',
   'finance',
+  /** Internet: Подключения (connections register). */
+  'connections',
 ] as const;
 export type AdminUtilityTab = (typeof ADMIN_UTILITY_TABS)[number];
 

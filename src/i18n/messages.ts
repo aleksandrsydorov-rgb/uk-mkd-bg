@@ -3727,6 +3727,22 @@ export const ru = {
     utilRegInternetTariff: 'Тариф интернета',
     utilRegInternetConnected: 'Подключено',
     utilRegInternetBalance: 'Баланс интернета',
+    internetTabConnections: 'Подключения',
+    internetActiveConnections: 'Активных подключений',
+    internetTariffPerMonth: 'месяц',
+    internetConnectionsActions: 'Действия',
+    internetConnectionsOpen: 'Управление подключением',
+    internetHistoryRangeHintShort:
+      'Диапазон дат — для колонки «Последняя запись» по событиям подключения.',
+    internetHistoryRangeHint:
+      'Диапазон дат относится к событиям подключения интернета: меняет колонку «Последняя запись» и передаётся в журнал апартамента. Апартаменты без событий в диапазоне остаются в списке.',
+    internetHistoryTabConnections: 'История подключений',
+    internetHistoryConnectionsLead:
+      'Заявки, включения, отключения и периоды подключения выбранного апартамента.',
+    internetHistoryFinanceLead:
+      'Начисления и оплаты за интернет. Для платежей за несколько услуг показана доля интернета. Квитанции — при оформленном документе.',
+    internetHistoryEventSubscription: 'Подписка',
+    internetHistoryEventPeriod: 'Период подключения',
     internetStatusNone: 'Нет подписки',
     utilMeterHistory: 'История замен',
     utilNoMeterHistory: 'Замен пока нет.',
@@ -9776,6 +9792,22 @@ export const en: Messages = {
     utilRegInternetTariff: 'Internet tariff',
     utilRegInternetConnected: 'Connected',
     utilRegInternetBalance: 'Internet balance',
+    internetTabConnections: 'Connections',
+    internetActiveConnections: 'Active connections',
+    internetTariffPerMonth: 'month',
+    internetConnectionsActions: 'Actions',
+    internetConnectionsOpen: 'Manage connection',
+    internetHistoryRangeHintShort:
+      'Date range applies to the Last entry column for connection events.',
+    internetHistoryRangeHint:
+      'The date range applies to internet connection events: it changes the Last entry column and is passed into the apartment journal. Apartments with no events in the range stay listed.',
+    internetHistoryTabConnections: 'Connection history',
+    internetHistoryConnectionsLead:
+      'Requests, activations, deactivations and connection periods for the selected apartment.',
+    internetHistoryFinanceLead:
+      'Internet charges and payments. For multi-service payments only the internet share is shown. Receipts are available when a document was issued.',
+    internetHistoryEventSubscription: 'Subscription',
+    internetHistoryEventPeriod: 'Connection period',
     internetStatusNone: 'No subscription',
     utilMeterHistory: 'Replacement history',
     utilNoMeterHistory: 'No replacements yet.',
@@ -15834,6 +15866,22 @@ export const bg: Messages = {
     utilRegInternetTariff: 'Тарифа за интернет',
     utilRegInternetConnected: 'Включени',
     utilRegInternetBalance: 'Салдо за интернет',
+    internetTabConnections: 'Връзки',
+    internetActiveConnections: 'Активни връзки',
+    internetTariffPerMonth: 'месец',
+    internetConnectionsActions: 'Действия',
+    internetConnectionsOpen: 'Управление на връзката',
+    internetHistoryRangeHintShort:
+      'Диапазонът от дати е за колоната „Последен запис“ по събития на връзката.',
+    internetHistoryRangeHint:
+      'Диапазонът от дати се отнася за събитията на интернет връзката: променя колоната „Последен запис“ и се предава в журнала. Апартаменти без събития в диапазона остават в списъка.',
+    internetHistoryTabConnections: 'История на връзките',
+    internetHistoryConnectionsLead:
+      'Заявки, включвания, изключвания и периоди на връзката за избрания апартамент.',
+    internetHistoryFinanceLead:
+      'Начисления и плащания за интернет. При плащане за няколко услуги се показва само делът за интернет. Квитанции — при издаден документ.',
+    internetHistoryEventSubscription: 'Абонамент',
+    internetHistoryEventPeriod: 'Период на връзката',
     internetStatusNone: 'Няма абонамент',
     utilMeterHistory: 'История на замените',
     utilNoMeterHistory: 'Все още няма замени.',

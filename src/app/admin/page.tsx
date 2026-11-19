@@ -4669,6 +4669,8 @@ function AdminPortal() {
 
       case 'интернет': {
         const internetTab = searchParams.get('tab');
+        // Финансы → Интернет uses tab=finance (payments only, ff* filters).
+        // Legacy tab=operations maps to connections inside AdminInternet.
         const internetPanel =
           internetTab === 'finance'
             ? 'finance'
@@ -4680,7 +4682,10 @@ function AdminPortal() {
             supabase={supabase}
             properties={properties}
             staffRole={staffRole}
+            staffActive={staffActive}
             panel={internetPanel}
+            tab={internetTab}
+            onTabChange={(next) => openSectionTab('интернет', next)}
           />
         );
       }
@@ -6929,8 +6934,9 @@ function AdminPortal() {
             return;
           }
           if (key === 'интернет') {
-            // Redesigned register is the finance panel; keep operations reachable via tab=operations.
-            openSectionTab('интернет', 'finance');
+            // Utilities → overview (four tabs). Finance → Интернет = payments register.
+            const defaultTab = groupId === 'finance' ? 'finance' : 'overview';
+            openSectionTab('интернет', defaultTab);
             return;
           }
           navigateAdminSection(key);

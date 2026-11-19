@@ -38,6 +38,7 @@ import {
   LifeBuoy,
   LogOut,
   Bell,
+  BriefcaseBusiness,
   type LucideProps,
 } from 'lucide-react';
 
@@ -55,6 +56,7 @@ const GROUP_ICON_CLASS: Record<string, string> = {
   finance: 'text-emerald-600',
   economy: 'text-indigo-600',
   utilities: 'text-amber-600',
+  services: 'text-stone-600',
   operations: 'text-orange-600',
   maintenance: 'text-orange-600',
   mytasks: 'text-violet-600',
@@ -160,6 +162,7 @@ const GROUP_ICON_CHIP: Record<string, string> = {
   finance: 'bg-emerald-500/12',
   economy: 'bg-indigo-500/12',
   utilities: 'bg-amber-500/12',
+  services: 'bg-stone-500/12',
   operations: 'bg-orange-500/12',
   maintenance: 'bg-orange-500/12',
   mytasks: 'bg-violet-500/12',
@@ -188,6 +191,7 @@ const GROUP_ICONS: Record<string, LucideIcon> = {
   finance: Wallet,
   economy: ChartNoAxesCombined,
   utilities: Gauge,
+  services: BriefcaseBusiness,
   operations: Wrench,
   maintenance: Wrench,
   mytasks: ListTodo,

@@ -145,14 +145,20 @@ export function buildAdminNavGroups(f: AdminNavFlags): AdminNavGroup[] {
       ]),
     },
     {
+      id: 'services',
+      labelKey: 'menuServices',
+      items: nonempty([
+        ...(f.showSecurity ? (['охрана'] as const) : []),
+        ...(f.showCleaning ? (['уборка'] as const) : []),
+      ]),
+    },
+    {
       id: 'operations',
       labelKey: 'menuOperations',
       items: nonempty([
         ...(f.showRequests ? (['заявки'] as const) : []),
         ...(f.showWorkOrders ? (['рабочие_задачи'] as const) : []),
         ...(f.showMyTasks ? (['мои_задачи'] as const) : []),
-        ...(f.showCleaning ? (['уборка'] as const) : []),
-        ...(f.showSecurity ? (['охрана'] as const) : []),
         ...(f.showInventory ? (['инвентарь'] as const) : []),
         ...(f.showInventoryStaff ? (['моя_инвентаризация'] as const) : []),
       ]),
@@ -247,9 +253,16 @@ export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
         ...(f.showWater ? (['вода'] as const) : []),
         ...(f.showElectricity ? (['электроэнергия'] as const) : []),
         ...(f.showInternet ? (['интернет'] as const) : []),
-        ...(f.showCleaning ? (['уборка'] as const) : []),
-        ...(f.showSecurity ? (['охрана'] as const) : []),
         ...(f.showInventory ? (['инвентарь'] as const) : []),
+      ]),
+    },
+    {
+      // After metering group when present; staff has no separate utilities group.
+      id: 'services',
+      labelKey: 'menuServices',
+      items: nonempty([
+        ...(f.showSecurity ? (['охрана'] as const) : []),
+        ...(f.showCleaning ? (['уборка'] as const) : []),
       ]),
     },
     {
@@ -284,6 +297,7 @@ export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
     'finance',
     'economy',
     'maintenance',
+    'services',
     'comms',
     'settings',
   ];

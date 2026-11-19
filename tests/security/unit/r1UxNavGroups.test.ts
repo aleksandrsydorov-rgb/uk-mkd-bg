@@ -55,12 +55,16 @@ describe('R1-UX admin/staff navigation groups', () => {
       'finance',
       'economy',
       'utilities',
+      'services',
       'operations',
       'comms',
       'docs',
       'system',
     ]);
-    expect(groups).toHaveLength(9);
+    expect(groups).toHaveLength(10);
+    expect(groups.find((g) => g.id === 'services')?.items).toEqual(['охрана', 'уборка']);
+    expect(groups.find((g) => g.id === 'operations')?.items).not.toContain('охрана');
+    expect(groups.find((g) => g.id === 'operations')?.items).not.toContain('уборка');
     // RC8+: Meetings is a docs leaf when enabled; decisions stay out of top nav.
     const leaves = groups.flatMap((g) => g.items);
     expect(leaves).toContain('собрания');
@@ -136,6 +140,19 @@ describe('R1-UX admin/staff navigation groups', () => {
     expect(groups.find((g) => g.id === 'docs')).toBeUndefined();
     expect(groups.find((g) => g.id === 'comms')).toBeUndefined();
     expect(groups.find((g) => g.id === 'utilities')).toBeUndefined();
+    // Services remains when security/cleaning are still on.
+    expect(groups.find((g) => g.id === 'services')?.items).toEqual(['охрана', 'уборка']);
+  });
+
+  it('omits services group when security and cleaning are off', () => {
+    const groups = buildAdminNavGroups({
+      ...allOn,
+      showSecurity: false,
+      showCleaning: false,
+    });
+    expect(groups.find((g) => g.id === 'services')).toBeUndefined();
+    expect(groups.find((g) => g.id === 'operations')?.items).not.toContain('охрана');
+    expect(groups.find((g) => g.id === 'operations')?.items).not.toContain('уборка');
   });
 
   it('admin shows Meetings alone under docs when documents module is off', () => {

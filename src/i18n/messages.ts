@@ -1596,6 +1596,9 @@ export const ru = {
     feeChargeForYear: 'Начислить за {year} год',
     feeChargeOpensConfirm: 'Откроется проверка и подтверждение.',
     feeChargeConfirmBefore: 'Проверка и подтверждение перед начислением',
+    feeChargePreviewTableNote:
+      'Для неначисленных сумм показан предварительный расчёт. Задолженность появится после подтверждения начисления.',
+    feeChargeRowNeedCheck: 'Требует проверки',
     feeChargeCtxLoadError: 'Не удалось загрузить данные начисления за выбранный год.',
     feeChargeNeedDataBlock:
       'Есть апартаменты без данных для расчёта. Уточните площадь или тариф — начисление доступно только для готовых строк.',
@@ -7732,6 +7735,9 @@ export const en: Messages = {
     feeChargeForYear: 'Charge for {year}',
     feeChargeOpensConfirm: 'Opens review and confirmation.',
     feeChargeConfirmBefore: 'Review and confirmation before charging',
+    feeChargePreviewTableNote:
+      'Amounts not yet charged show a preliminary estimate. Debt appears after charge confirmation.',
+    feeChargeRowNeedCheck: 'Needs review',
     feeChargeCtxLoadError: 'Could not load charge data for the selected year.',
     feeChargeNeedDataBlock:
       'Some apartments are missing data for the calculation. Clarify area or tariff — charging is available only for ready rows.',
@@ -13854,6 +13860,9 @@ export const bg: Messages = {
     feeChargeForYear: 'Начисли за {year} година',
     feeChargeOpensConfirm: 'Ще се отвори проверка и потвърждение.',
     feeChargeConfirmBefore: 'Проверка и потвърждение преди начисление',
+    feeChargePreviewTableNote:
+      'За неначислените суми е показан предварителен разчёт. Задължението се появява след потвърждение на начислението.',
+    feeChargeRowNeedCheck: 'Изисква проверка',
     feeChargeCtxLoadError: 'Неуспешно зареждане на данни за начисление за избраната година.',
     feeChargeNeedDataBlock:
       'Има апартаменти без данни за изчисление. Уточнете площ или тарифа — начислението е достъпно само за готовите редове.',

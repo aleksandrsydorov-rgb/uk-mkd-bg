@@ -26,6 +26,11 @@ export type PropertyIdentityLinkProps = {
    * title / aria-label keep the full identity.
    */
   numberOnly?: boolean;
+  /**
+   * Visible label is «Апартамент №N» without section/block.
+   * title / aria-label keep the full identity.
+   */
+  aptOnly?: boolean;
   /** Open this card tab (or module alias). */
   cardTab?: ApartmentCardTab | string | null;
   module?: Parameters<typeof cardTabForModule>[0];
@@ -83,6 +88,7 @@ export function PropertyIdentityLink({
   property,
   compact = false,
   numberOnly = false,
+  aptOnly = false,
   cardTab,
   module,
   showOpenAction = false,
@@ -94,14 +100,18 @@ export function PropertyIdentityLink({
   const searchParams = useSearchParams();
   const fullIdentity = formatPropertyIdentity(property, t);
   const n = propertyApartmentNumber(property);
-  const label = numberOnly
+  const label = aptOnly
     ? n
-      ? `№${n}`
-      : '—'
-    : compact
-      ? formatPropertyIdentityCompact(property, t)
-      : fullIdentity;
-  const a11yLabel = numberOnly ? fullIdentity : label;
+      ? t('property.identityApt', { n })
+      : t('property.identityAptUnknown')
+    : numberOnly
+      ? n
+        ? `№${n}`
+        : '—'
+      : compact
+        ? formatPropertyIdentityCompact(property, t)
+        : fullIdentity;
+  const a11yLabel = aptOnly || numberOnly ? fullIdentity : label;
   const tab = cardTab ?? (module ? cardTabForModule(module) : 'инфо');
   const path = pathname || '/admin';
   // Prefer the live browser query: register filters may be written via replaceState

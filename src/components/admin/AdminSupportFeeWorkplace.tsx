@@ -37,6 +37,7 @@ import {
   sofiaCalendarYear,
   type SupportFeeAssessment,
 } from '@/lib/supportFeeAnnual';
+import { formatMoneyNumber } from '@/lib/utilities';
 import {
   meterKindFromSignedAmount,
   parseMeterOpeningAmount,
@@ -2045,7 +2046,7 @@ export function AdminSupportFeeWorkplace({
 
           {/* Row 2 — check result + sum + action */}
           <div className="mt-4 border-t border-border pt-4">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-0">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:gap-0">
               <div className="min-w-0 flex-1 lg:pr-4">
                 <p className={paramLabel}>{t('admin.feeChargeCheckResult')}</p>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -2069,29 +2070,35 @@ export function AdminSupportFeeWorkplace({
 
               <div className="hidden w-px shrink-0 self-stretch bg-border lg:block" aria-hidden />
 
-              <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between lg:pl-4">
-                <div className="min-w-0">
-                  <p className={paramLabel}>{t('admin.feeChargeToPostLabel')}</p>
-                  <p className={`mt-2 ${valueStrong}`}>
-                    {yearCtxLoading
-                      ? '…'
-                      : isLaunchState
-                        ? '—'
-                        : previewSum != null && readyNew != null && readyNew > 0
-                          ? formatEurAmount(previewSum, locale)
-                          : '—'}
-                  </p>
-                  <p className="mt-1 text-xs text-muted">
-                    {t('admin.feeChargeForApts', {
-                      n: yearCtxLoading ? '…' : String(readyNew ?? 0),
-                    })}
-                  </p>
-                </div>
-                <div className="flex w-full flex-col items-stretch gap-1 sm:w-auto sm:items-end">
+              <div className="flex w-full min-w-0 flex-col gap-2 lg:w-auto lg:shrink-0 lg:pl-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
+                  <div className="min-w-0">
+                    <p className={paramLabel}>{t('admin.feeChargeToPostLabel')}</p>
+                    <p className={`mt-2 ${valueStrong}`}>
+                      {yearCtxLoading
+                        ? '…'
+                        : isLaunchState
+                          ? '—'
+                          : previewSum != null && readyNew != null && readyNew > 0
+                            ? formatEurAmount(previewSum, locale)
+                            : '—'}
+                    </p>
+                    <p className="mt-1 text-xs text-muted">
+                      {t('admin.feeChargeForApts', {
+                        n: yearCtxLoading ? '…' : String(readyNew ?? 0),
+                      })}
+                    </p>
+                  </div>
                   <AdminPrimaryButton
                     type="button"
-                    className="inline-flex w-full gap-1.5 sm:w-auto"
+                    className="inline-flex w-full shrink-0 gap-1.5 sm:w-auto"
                     disabled={!canRunCharge}
+                    title={t('admin.feeChargeConfirmBefore')}
+                    aria-label={`${
+                      chargeBusy
+                        ? t('admin.feeCharging')
+                        : t('admin.feeChargeForYear', { year: String(chargeYear) })
+                    }. ${t('admin.feeChargeConfirmBefore')}`}
                     onClick={() => void handleBulkCharge()}
                   >
                     {chargeBusy
@@ -2101,18 +2108,13 @@ export function AdminSupportFeeWorkplace({
                       <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden />
                     ) : null}
                   </AdminPrimaryButton>
-                  <p className="text-center text-[11px] text-muted sm:text-right">
-                    {t('admin.feeChargeConfirmBefore')}
-                  </p>
-                  {bulkResult ? (
-                    <p className="text-center text-xs text-secondary sm:text-right">{bulkResult}</p>
-                  ) : null}
-                  {!yearCtxLoading && !canRunCharge && chargeBlockedReason && !isLaunchState ? (
-                    <p className="max-w-xs text-center text-xs text-muted sm:text-right">
-                      {chargeBlockedReason}
-                    </p>
-                  ) : null}
                 </div>
+                {bulkResult ? (
+                  <p className="text-xs text-secondary sm:text-right">{bulkResult}</p>
+                ) : null}
+                {!yearCtxLoading && !canRunCharge && chargeBlockedReason && !isLaunchState ? (
+                  <p className="max-w-sm text-xs text-muted sm:text-right">{chargeBlockedReason}</p>
+                ) : null}
               </div>
             </div>
           </div>
@@ -2188,77 +2190,160 @@ export function AdminSupportFeeWorkplace({
       'section_apartment',
     );
 
+    const cellPad = `${adminTableCellClass} px-3 py-3`;
+    const cellCenter = `${cellPad} text-center`;
+    const moneyCell = `${cellCenter} tabular-nums whitespace-nowrap`;
+
+    const renderStateCell = (row: (typeof chargeRows)[number]) => {
+      if (row.state === 'charged') {
+        return <StatusBadge label={t('admin.feeStatusCharged')} tone="success" />;
+      }
+      if (row.state === 'preview') {
+        return <StatusBadge label={t('admin.feeStatusNotCharged')} tone="warning" />;
+      }
+      return (
+        <div className="inline-flex items-center justify-center gap-1.5">
+          <StatusBadge label={t('admin.feeChargeRowNeedCheck')} tone="danger" />
+          {row.needDataReason ? (
+            <button
+              type="button"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-muted hover:bg-surface-secondary hover:text-foreground"
+              title={row.needDataReason}
+              aria-label={row.needDataReason}
+              onClick={() => openCard(row.propertyId)}
+            >
+              <Info className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+            </button>
+          ) : null}
+        </div>
+      );
+    };
+
+    const renderTariff = (rate: number | null) => {
+      if (rate == null) return '—';
+      return (
+        <div className="leading-tight">
+          <span className="whitespace-nowrap tabular-nums">{formatEurAmount(rate, locale)}</span>
+          <span className="mt-0.5 block text-[10px] text-muted whitespace-nowrap">
+            {t('admin.feePerSqmCompact')}
+          </span>
+        </div>
+      );
+    };
+
     return (
-      <AdminTableShell>
-        <table className="w-full min-w-[48rem] text-sm">
-          <thead>
-            <tr className={adminTableHeadRowClass}>
-              <th className={adminTableCellClass}>{t('admin.utilRegColApt')}</th>
-              <th className={adminTableCellClass}>{t('admin.utilRegColSection')}</th>
-              <th className={adminTableCellClass}>{t('form.colOwner')}</th>
-              <th className={`${adminTableCellClass} text-right`}>{t('admin.feeAreaSqm')}</th>
-              <th className={`${adminTableCellClass} text-right`}>{t('admin.feeAppliedTariff')}</th>
-              <th className={`${adminTableCellClass} text-right`}>{t('admin.amount')}</th>
-              <th className={adminTableCellClass}>{t('admin.feeColState')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {chargeRows.map((row) => {
-              const property = properties.find((p) => p.id === row.propertyId) ?? null;
-              return (
-                <tr key={row.propertyId} className={adminTableRowClass}>
-                  <td className={adminTableCellClass}>
+      <div className="space-y-3">
+        <p className="text-xs text-secondary">{t('admin.feeChargePreviewTableNote')}</p>
+
+        <div className="hidden rounded-[14px] border border-border bg-surface shadow-card md:block">
+          <table className="w-full table-fixed text-sm">
+            <colgroup>
+              <col className="w-[18%]" />
+              <col className="w-[10%]" />
+              <col className="w-[20%]" />
+              <col className="w-[10%]" />
+              <col className="w-[14%]" />
+              <col className="w-[12%]" />
+              <col className="w-[16%]" />
+            </colgroup>
+            <thead>
+              <tr className={adminTableHeadRowClass}>
+                <th className={`${cellPad} text-left`}>{t('admin.utilRegColApt')}</th>
+                <th className={cellCenter}>{t('admin.utilRegColSection')}</th>
+                <th className={`${cellPad} text-left`}>{t('form.colOwner')}</th>
+                <th className={cellCenter}>{t('admin.feeAreaSqm')}</th>
+                <th className={cellCenter}>{t('admin.feeAppliedTariff')}</th>
+                <th className={cellCenter}>{t('admin.amountEur')}</th>
+                <th className={cellCenter}>{t('admin.feeColState')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {chargeRows.map((row) => {
+                const property = properties.find((p) => p.id === row.propertyId) ?? null;
+                return (
+                  <tr key={row.propertyId} className={adminTableRowClass}>
+                    <td className={`${cellPad} text-left`}>
+                      {property ? (
+                        <PropertyIdentityLink property={property} module="support" aptOnly />
+                      ) : (
+                        row.apartmentNumber
+                          ? t('property.identityApt', { n: row.apartmentNumber })
+                          : '—'
+                      )}
+                    </td>
+                    <td className={cellCenter}>
+                      {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
+                    </td>
+                    <td className={`${cellPad} text-left`}>
+                      <span className="break-words">{row.ownerName ?? '—'}</span>
+                    </td>
+                    <td className={moneyCell}>
+                      {row.areaSqm == null ? '—' : formatMoneyNumber(Number(row.areaSqm), locale)}
+                    </td>
+                    <td className={cellCenter}>{renderTariff(row.appliedRate)}</td>
+                    <td className={moneyCell}>
+                      {row.amountEur == null ? '—' : formatEurAmount(row.amountEur, locale)}
+                    </td>
+                    <td className={cellCenter}>{renderStateCell(row)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <ul className="space-y-2 md:hidden">
+          {chargeRows.map((row) => {
+            const property = properties.find((p) => p.id === row.propertyId) ?? null;
+            return (
+              <li
+                key={row.propertyId}
+                className="rounded-[14px] border border-border bg-surface p-3 shadow-card"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
                     {property ? (
-                      <PropertyIdentityLink property={property} module="support" />
+                      <PropertyIdentityLink property={property} module="support" aptOnly />
                     ) : (
-                      `№ ${row.apartmentNumber}`
+                      <span className="font-medium">
+                        {row.apartmentNumber
+                          ? t('property.identityApt', { n: row.apartmentNumber })
+                          : '—'}
+                      </span>
                     )}
-                  </td>
-                  <td className={adminTableCellClass}>
-                    {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
-                  </td>
-                  <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
-                  <td className={`${adminTableCellClass} text-right tabular-nums`}>
-                    {row.areaSqm == null ? '—' : Number(row.areaSqm).toFixed(2)}
-                  </td>
-                  <td className={`${adminTableCellClass} text-right`}>
-                    {row.appliedRate == null
-                      ? '—'
-                      : formatEurAmount(row.appliedRate, locale)}
-                  </td>
-                  <td className={`${adminTableCellClass} text-right`}>
-                    {row.amountEur == null ? '—' : formatEurAmount(row.amountEur, locale)}
-                  </td>
-                  <td className={adminTableCellClass}>
-                    {row.state === 'charged' ? (
-                      <StatusBadge label={t('admin.feeStatusCharged')} tone="success" />
-                    ) : row.state === 'preview' ? (
-                      <div>
-                        <StatusBadge label={t('admin.feeStatusNotCharged')} tone="warning" />
-                        <p className="mt-1 text-[10px] text-muted">{t('admin.feePreviewNotDebt')}</p>
-                      </div>
-                    ) : (
-                      <div>
-                        <StatusBadge label={t('admin.feeStatusNeedData')} tone="danger" />
-                        {row.needDataReason ? (
-                          <p className="mt-1 text-[10px] text-muted">{row.needDataReason}</p>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="mt-1 text-[11px] font-medium text-accent underline-offset-2 hover:underline"
-                          onClick={() => openCard(row.propertyId)}
-                        >
-                          {t('admin.feeOpenApartmentCard')}
-                        </button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </AdminTableShell>
+                    <p className="mt-0.5 text-xs text-muted">
+                      {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
+                    </p>
+                  </div>
+                  {renderStateCell(row)}
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+                  <div>
+                    <dt className="text-xs text-muted">{t('form.colOwner')}</dt>
+                    <dd className="break-words">{row.ownerName ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted">{t('admin.feeAreaSqm')}</dt>
+                    <dd className="tabular-nums">
+                      {row.areaSqm == null ? '—' : formatMoneyNumber(Number(row.areaSqm), locale)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted">{t('admin.feeAppliedTariff')}</dt>
+                    <dd>{renderTariff(row.appliedRate)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted">{t('admin.amountEur')}</dt>
+                    <dd className="whitespace-nowrap tabular-nums">
+                      {row.amountEur == null ? '—' : formatEurAmount(row.amountEur, locale)}
+                    </dd>
+                  </div>
+                </dl>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     );
   }
 

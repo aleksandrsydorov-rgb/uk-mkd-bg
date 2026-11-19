@@ -120,7 +120,11 @@ export function AdminElectricity({
               : new URLSearchParams();
           params.set('section', 'электроэнергия');
           params.set('tab', item.id);
+          // Register list only — drop module shells and apartment-card overlay params.
           params.delete('property');
+          params.delete('cardProperty');
+          params.delete('cardTab');
+          params.delete('meter');
           return {
             id: item.id,
             label: item.label,

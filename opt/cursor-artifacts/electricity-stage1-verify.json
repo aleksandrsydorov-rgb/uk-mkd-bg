@@ -1,32 +1,106 @@
 {
   "results": [
     {
+      "check": "login",
+      "ok": true
+    },
+    {
+      "check": "opened via left menu",
+      "ok": true,
+      "detail": "http://127.0.0.1:3078/admin?section=%D1%8D%D0%BB%D0%B5%D0%BA%D1%82%D1%80%D0%BE%D1%8D%D0%BD%D0%B5%D1%80%D0%B3%D0%B8%D1%8F&tab=overview"
+    },
+    {
       "check": "SectionPanelTabs five items",
       "ok": true,
-      "detail": "5"
+      "detail": "Обзор | Счётчики | Показания | Оплаты | История"
     },
     {
-      "check": "No duplicate AdminPageHeader h1 in main work area",
+      "check": "single page title (no duplicate header in body)",
       "ok": true,
-      "detail": "1"
+      "detail": "Электроэнергия"
     },
     {
-      "check": "Overview three cards",
-      "ok": true,
-      "detail": "3"
+      "check": "no big apartment picker chrome above tabs",
+      "ok": true
+    },
+    {
+      "check": "mode card has select or label",
+      "ok": true
     },
     {
       "check": "Register table 12 headers",
       "ok": true,
-      "detail": "12"
+      "detail": "Апартамент | Секция / блок | Владелец | Предыдущие · день, кВт·ч | Предыдущие · ночь, кВт·ч | Текущие · день, кВт·ч | Текущие · ночь, кВт·ч | Расход · день, кВт·ч | Расход · ночь, кВт·ч | Начислено, € | Оплачено, € | Баланс, €"
     },
     {
-      "check": "PropertyIdentityLink contains cardProperty",
+      "check": "column order starts Apt → Section → Owner",
+      "ok": true,
+      "detail": "Апартамент | Секция / блок | Владелец"
+    },
+    {
+      "check": "all apartments listed (no empty table)",
+      "ok": true,
+      "detail": "115"
+    },
+    {
+      "check": "overview has no workplace shell from leftover property",
+      "ok": true
+    },
+    {
+      "check": "PropertyIdentityLink uses cardProperty overlay",
       "ok": true,
       "detail": "/admin?section=%D1%8D%D0%BB%D0%B5%D0%BA%D1%82%D1%80%D0%BE%D1%8D%D0%BD%D0%B5%D1%80%D0%B3%D0%B8%D1%8F&tab=overview&cardProperty=5&cardTab=%D1%81%D1%87%D1%91%D1%82%D1%87%D0%B8%D0%BA%D0%B8"
     },
     {
-      "check": "Water overview tabs still render",
+      "check": "apartment card keeps electricity section",
+      "ok": true,
+      "detail": "/admin?section=%D1%8D%D0%BB%D0%B5%D0%BA%D1%82%D1%80%D0%BE%D1%8D%D0%BD%D0%B5%D1%80%D0%B3%D0%B8%D1%8F&tab=overview&cardProperty=5&cardTab=%D1%81%D1%87%D1%91%D1%82%D1%87%D0%B8%D0%BA%D0%B8"
+    },
+    {
+      "check": "tab /Счётчик|Meter|Брояч/i no auto shell",
+      "ok": true,
+      "detail": "?section=%D1%8D%D0%BB%D0%B5%D0%BA%D1%82%D1%80%D0%BE%D1%8D%D0%BD%D0%B5%D1%80%D0%B3%D0%B8%D1%8F&tab=meter"
+    },
+    {
+      "check": "tab /Показан|Reading|Показан/i no auto shell",
+      "ok": true,
+      "detail": "?section=%D1%8D%D0%BB%D0%B5%D0%BA%D1%82%D1%80%D0%BE%D1%8D%D0%BD%D0%B5%D1%80%D0%B3%D0%B8%D1%8F&tab=readings"
+    },
+    {
+      "check": "tab /Оплат|Payment|Плащан/i no auto shell",
+      "ok": true,
+      "detail": "?section=%D1%8D%D0%BB%D0%B5%D0%BA%D1%82%D1%80%D0%BE%D1%8D%D0%BD%D0%B5%D1%80%D0%B3%D0%B8%D1%8F&tab=payments"
+    },
+    {
+      "check": "tab /Истори|History|История/i no auto shell",
+      "ok": true,
+      "detail": "?section=%D1%8D%D0%BB%D0%B5%D0%BA%D1%82%D1%80%D0%BE%D1%8D%D0%BD%D0%B5%D1%80%D0%B3%D0%B8%D1%8F&tab=history"
+    },
+    {
+      "check": "mobile overview renders table",
+      "ok": true
+    },
+    {
+      "check": "EN owner header",
+      "ok": true,
+      "detail": "Apartment | Section / block | Owner | Previous · day, kWh"
+    },
+    {
+      "check": "BG owner header",
+      "ok": true,
+      "detail": "Апартамент | Секция / блок | Собственик | Предишни · ден, кВт·ч"
+    },
+    {
+      "check": "RU owner header",
+      "ok": true,
+      "detail": "Апартамент | Секция / блок | Владелец | Предыдущие · день, кВт·ч"
+    },
+    {
+      "check": "form.colOwner present RU/EN/BG in messages",
+      "ok": true
+    },
+    {
+      "check": "Water overview tabs still 5",
       "ok": true,
       "detail": "5"
     }

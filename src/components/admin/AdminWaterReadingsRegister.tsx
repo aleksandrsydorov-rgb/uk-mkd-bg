@@ -208,7 +208,7 @@ export function AdminWaterReadingsRegister({
         countLabel={countLabel}
         primaryAction={
           canSubmit ? (
-            <SubmitReadingIconButton onClick={() => onOpenSubmit()} />
+            <SubmitReadingIconButton tone="accent" onClick={() => onOpenSubmit()} />
           ) : null
         }
         search={{
@@ -257,7 +257,7 @@ export function AdminWaterReadingsRegister({
         />
       ) : (
         <>
-          <AdminTableShell className="hidden md:block">
+          <AdminTableShell className="hidden overflow-x-auto overflow-y-visible md:block">
             <table className="w-full min-w-[64rem] text-sm">
               <thead>
                 <tr className={adminTableHeadRowClass}>
@@ -269,7 +269,7 @@ export function AdminWaterReadingsRegister({
                   <th className={adminTableCellClass}>{t('admin.waterReadingsColDate')}</th>
                   <th className={adminTableCellClass}>{t('admin.waterReadingsColWho')}</th>
                   {canSubmit ? (
-                    <th className={adminTableCellClass}>
+                    <th className={`${adminTableCellClass} w-[3.25rem] text-center`}>
                       <span className="sr-only">{t('admin.waterReadingsSubmit')}</span>
                     </th>
                   ) : null}
@@ -328,9 +328,10 @@ export function AdminWaterReadingsRegister({
                         {row.submittedByEmail?.trim() ? row.submittedByEmail : '—'}
                       </td>
                       {canSubmit ? (
-                        <td className={`${adminTableCellClass} text-center`}>
+                        <td className={`${adminTableCellClass} overflow-visible text-center`}>
                           <div className="flex justify-center">
                             <SubmitReadingIconButton
+                              tone="quiet"
                               onClick={(e) => onSubmitReading(row, e.currentTarget)}
                             />
                           </div>
@@ -378,6 +379,7 @@ export function AdminWaterReadingsRegister({
                   {canSubmit ? (
                     <div className="mt-2 flex justify-center">
                       <SubmitReadingIconButton
+                        tone="quiet"
                         onClick={(e) => onSubmitReading(row, e.currentTarget)}
                       />
                     </div>

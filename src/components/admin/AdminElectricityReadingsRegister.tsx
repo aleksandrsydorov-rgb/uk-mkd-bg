@@ -218,7 +218,7 @@ export function AdminElectricityReadingsRegister({
         countLabel={countLabel}
         primaryAction={
           canSubmit ? (
-            <SubmitReadingIconButton onClick={() => onOpenSubmit()} />
+            <SubmitReadingIconButton tone="accent" onClick={() => onOpenSubmit()} />
           ) : null
         }
         search={{
@@ -267,7 +267,7 @@ export function AdminElectricityReadingsRegister({
         />
       ) : (
         <>
-          <div className="hidden rounded-[14px] border border-border bg-surface shadow-card xl:block">
+          <div className="hidden min-w-0 overflow-x-visible rounded-[14px] border border-border bg-surface shadow-card xl:block">
             <table className="w-full table-fixed text-[13px]">
               <colgroup>
                 <col className="w-[12%]" />
@@ -279,7 +279,7 @@ export function AdminElectricityReadingsRegister({
                 <col className="w-[9%]" />
                 <col className="w-[10%]" />
                 <col className="w-[12%]" />
-                {canSubmit ? <col className="w-[52px]" /> : null}
+                {canSubmit ? <col className="w-[3.25rem]" /> : null}
               </colgroup>
               <thead>
                 <tr className={`${adminTableHeadRowClass} text-center`}>
@@ -351,6 +351,7 @@ export function AdminElectricityReadingsRegister({
                         <td className="overflow-visible px-0.5 py-1 align-middle text-center">
                           <div className="flex justify-center">
                             <SubmitReadingIconButton
+                              tone="quiet"
                               onClick={(e) => onSubmitReading(row, e.currentTarget)}
                             />
                           </div>
@@ -428,6 +429,7 @@ export function AdminElectricityReadingsRegister({
                   {canSubmit ? (
                     <div className="mt-3 flex justify-center">
                       <SubmitReadingIconButton
+                        tone="quiet"
                         onClick={(e) => onSubmitReading(row, e.currentTarget)}
                       />
                     </div>

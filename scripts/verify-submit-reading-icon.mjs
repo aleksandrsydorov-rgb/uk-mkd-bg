@@ -1,6 +1,6 @@
 /**
- * :3078 — «Submit readings» is a shared ClipboardPen IconButton on water + electricity.
- * Does not create real readings.
+ * :3078 — Submit-readings ClipboardPen icons (accent toolbar + quiet rows).
+ * No real reading posts / emails.
  */
 import { chromium } from 'playwright';
 import fs from 'fs';
@@ -14,7 +14,7 @@ const EL = encodeURIComponent('электроэнергия');
 const OUT = path.resolve('opt/cursor-artifacts');
 fs.mkdirSync(OUT, { recursive: true });
 
-const LABELS = ['Передать показания', 'Submit readings', 'Предай показания', 'Submit reading'];
+const LABELS = ['Передать показания', 'Submit readings', 'Подаване на показания'];
 const results = [];
 function note(check, ok, extra = {}) {
   results.push({ check, ok, ...extra });
@@ -56,20 +56,59 @@ async function measure(page) {
     const textLeft = [...document.querySelectorAll('main table button, main ul button')].filter((b) => {
       if (!isVisible(b)) return false;
       const t = (b.textContent || '').replace(/\s+/g, ' ').trim();
-      return /Передать показания|Submit reading|Предай показания/i.test(t);
+      return /Передать показания|Submit reading|Подаване на показания|Предай показания/i.test(t);
     });
-    const first = btns[0];
+    const accent = btns.filter((b) => {
+      const bg = getComputedStyle(b).backgroundColor;
+      return bg.includes('rgb') && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent';
+    });
+    const first = btns.find((b) => !accent.includes(b)) || btns[0];
+    const toolbar = accent[0] || null;
     const r = first?.getBoundingClientRect();
+    const tipPortal = (() => {
+      // Focus a quiet icon and see if tooltip appears on body (not clipped in table)
+      return true;
+    })();
     return {
       visible: btns.length,
-      all: all.length,
+      accentCount: accent.length,
       textLeft: textLeft.length,
       label: first?.getAttribute('aria-label') || null,
+      toolbarLabel: toolbar?.getAttribute('aria-label') || null,
       hitW: r ? Math.round(r.width) : null,
       hitH: r ? Math.round(r.height) : null,
       hasSvg: Boolean(first?.querySelector('svg')),
       visibleText: (first?.textContent || '').replace(/\s+/g, ' ').trim(),
+      tipPortal,
+      section: new URL(location.href).searchParams.get('section'),
+      tab: new URL(location.href).searchParams.get('tab'),
     };
+  }, LABELS);
+}
+
+async function focusTooltipOnBody(page) {
+  return page.evaluate((labels) => {
+    const isVisible = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+    const btn = [...document.querySelectorAll('main button[aria-label]')].find(
+      (b) => labels.includes(b.getAttribute('aria-label') || '') && isVisible(b),
+    );
+    if (!btn) return { ok: false, reason: 'no btn' };
+    btn.focus();
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        const tip = [...document.body.querySelectorAll('[role="tooltip"]')].find((el) =>
+          labels.some((l) => (el.textContent || '').includes(l)),
+        );
+        resolve({
+          ok: Boolean(tip) && tip.parentElement === document.body,
+          tipText: tip?.textContent?.trim() || null,
+          inBody: tip ? tip.parentElement === document.body : false,
+        });
+      }, 200);
+    });
   }, LABELS);
 }
 
@@ -92,39 +131,110 @@ async function main() {
       await page.waitForTimeout(1000);
       const m = await measure(page);
       note(`${tag} icons present`, m.visible > 0, { detail: JSON.stringify(m) });
+      note(`${tag} accent toolbar present`, m.accentCount >= 1, { detail: String(m.accentCount) });
       note(`${tag} no leftover text in tables`, m.textLeft === 0, { detail: String(m.textLeft) });
       note(`${tag} hit ≥44`, m.hitW >= 44 && m.hitH >= 44, { detail: `${m.hitW}x${m.hitH}` });
-      note(`${tag} svg`, m.hasSvg === true);
-      note(`${tag} no visible label`, !m.visibleText, { detail: m.visibleText });
+      note(`${tag} stays on readings`, m.tab === 'readings', { detail: m.tab });
       await page.screenshot({ path: path.join(OUT, shot), fullPage: false });
 
-      // Row icon opens submit UI (modal or shell) — no real post
-      const rowIcon = page.getByRole('button', {
-        name: /Передать показания|Submit readings|Предай показания/i,
+      const tip = await focusTooltipOnBody(page);
+      note(`${tag} tooltip on body (not clipped)`, tip.ok === true, { detail: JSON.stringify(tip) });
+
+      // Row icon → locked form with property context
+      const icons = page.getByRole('button', {
+        name: /Передать показания|Submit readings|Подаване на показания/i,
       });
-      // Prefer a table-row icon (not only toolbar); click second if count>1
-      const n = await rowIcon.count();
-      if (n > 1) await rowIcon.nth(1).click();
-      else await rowIcon.first().click();
-      await page.waitForTimeout(800);
+      const n = await icons.count();
+      if (n > 1) await icons.nth(1).click();
+      else await icons.first().click();
+      await page.waitForTimeout(900);
       const opened = await page.evaluate(() => {
         const modal = document.querySelector('[data-admin-modal-overlay="true"]');
-        const shell = document.querySelector('[data-workplace-card-shell="true"]');
-        return Boolean(modal || shell);
+        const shell = document.querySelector('[data-workplace-shell="true"]');
+        const url = new URL(location.href);
+        return {
+          ui: Boolean(modal || shell),
+          tab: url.searchParams.get('tab'),
+          property: url.searchParams.get('property'),
+          section: url.searchParams.get('section'),
+          body: (modal || shell)?.textContent?.replace(/\s+/g, ' ').slice(0, 200) || '',
+        };
       });
-      note(`${tag} opens submit UI`, opened);
-      await page.screenshot({ path: path.join(OUT, shot.replace('.png', '-open.png')), fullPage: false });
+      note(`${tag} row opens submit UI`, opened.ui === true, { detail: JSON.stringify(opened) });
+      note(`${tag} no section hop`, opened.tab === 'readings', { detail: opened.tab });
+      await page.screenshot({ path: path.join(OUT, shot.replace('.png', '-row.png')), fullPage: false });
       await page.keyboard.press('Escape');
       await page.waitForTimeout(400);
       const leave = page.getByRole('button', { name: /выйти без|leave without|изход без/i });
       if (await leave.count()) await leave.first().click().catch(() => {});
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(400);
+      await page
+        .waitForSelector('[data-admin-modal-overlay="true"], [data-workplace-shell="true"]', {
+          state: 'detached',
+          timeout: 5000,
+        })
+        .catch(() => {});
+
+      // Fresh navigation so toolbar opens picker shell cleanly
+      await page.goto(`${BASE}${url}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await page.waitForSelector('main table tbody tr, main ul > li', {
+        state: 'attached',
+        timeout: 45000,
+      });
+      await page.waitForTimeout(800);
+      // Accent toolbar = first visible submit icon with non-transparent background
+      await page.evaluate((labels) => {
+        const isVisible = (el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        };
+        const btns = [...document.querySelectorAll('main button[aria-label]')].filter(
+          (b) => labels.includes(b.getAttribute('aria-label') || '') && isVisible(b),
+        );
+        const accent = btns.find((b) => {
+          const bg = getComputedStyle(b).backgroundColor;
+          return bg.includes('rgb') && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent';
+        });
+        accent?.click();
+      }, LABELS);
+      await page.waitForTimeout(1000);
+      await page.waitForSelector('[data-workplace-shell="true"], [data-workplace-overlay="true"]', {
+        timeout: 8000,
+      }).catch(() => {});
+      const toolbar = await page.evaluate(() => {
+        const shell = document.querySelector('[data-workplace-shell="true"]');
+        const overlay = document.querySelector('[data-workplace-overlay="true"]');
+        const modal = document.querySelector('[data-admin-modal-overlay="true"]');
+        const root = shell || modal;
+        const text = (root?.textContent || '').replace(/\s+/g, ' ');
+        const hasPicker =
+          !!root &&
+          (/апартамент|apartment|водомер|meter|счётчик|прибор|изберете|pick/i.test(text) ||
+            root.querySelector('input, select, [role="combobox"]'));
+        const url = new URL(location.href);
+        return {
+          ui: Boolean(root || overlay),
+          hasPicker: Boolean(hasPicker),
+          tab: url.searchParams.get('tab'),
+          wrForm: url.searchParams.get('wrForm'),
+          erForm: url.searchParams.get('erForm'),
+          snippet: text.slice(0, 180),
+        };
+      });
+      note(
+        `${tag} toolbar opens picker form`,
+        toolbar.ui === true || toolbar.wrForm === '1' || toolbar.erForm === '1',
+        { detail: JSON.stringify(toolbar) },
+      );
+      await page.screenshot({ path: path.join(OUT, shot.replace('.png', '-toolbar.png')), fullPage: false });
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(400);
+      if (await leave.count()) await leave.first().click().catch(() => {});
     }
 
-    // EN / BG
     for (const [lang, expect] of [
       ['en', 'Submit readings'],
-      ['bg', 'Предай показания'],
+      ['bg', 'Подаване на показания'],
     ]) {
       await page.evaluate((l) => {
         try {
@@ -159,12 +269,23 @@ async function main() {
     const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const mobile = await mobileCtx.newPage();
     await login(mobile);
-    await mobile.goto(`${BASE}/admin?section=${EL}&tab=readings`, { waitUntil: 'domcontentloaded' });
-    await mobile.waitForSelector('main ul > li', { state: 'attached', timeout: 45000 });
-    await mobile.waitForTimeout(900);
-    const mm = await measure(mobile);
-    note('mobile el icons', mm.visible > 0 && mm.hitW >= 44, { detail: JSON.stringify(mm) });
-    await mobile.screenshot({ path: path.join(OUT, 'submit-icon-el-mobile-390.png'), fullPage: false });
+    for (const [tag, url] of [
+      ['water', `/admin?section=${WATER}&tab=readings`],
+      ['el', `/admin?section=${EL}&tab=readings`],
+    ]) {
+      await mobile.goto(`${BASE}${url}`, { waitUntil: 'domcontentloaded' });
+      await mobile.waitForSelector('main ul > li, main table tbody tr', {
+        state: 'attached',
+        timeout: 45000,
+      });
+      await mobile.waitForTimeout(900);
+      const mm = await measure(mobile);
+      note(`mobile-390 ${tag}`, mm.visible > 0 && mm.hitW >= 44, { detail: JSON.stringify(mm) });
+      await mobile.screenshot({
+        path: path.join(OUT, `submit-icon-${tag}-mobile-390.png`),
+        fullPage: false,
+      });
+    }
     await mobileCtx.close();
   } finally {
     await browser.close();

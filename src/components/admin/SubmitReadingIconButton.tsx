@@ -7,6 +7,8 @@ import { IconButton } from '@/components/ui/IconButton';
 
 type Props = {
   onClick: (e: MouseEvent<HTMLButtonElement>) => void;
+  /** `accent` — toolbar primary; `quiet` — table/mobile row (default, matches payment icon). */
+  tone?: 'accent' | 'quiet';
   disabled?: boolean;
   busy?: boolean;
   className?: string;
@@ -15,12 +17,16 @@ type Props = {
   'children' | 'aria-label' | 'title' | 'onClick' | 'type'
 >;
 
+const accentClass =
+  'bg-accent text-white hover:bg-accent-hover hover:text-white focus-visible:ring-accent/60';
+
 /**
- * Shared «Submit reading» control — ClipboardPen icon, localized tooltip/aria, ≥44×44 hit area.
+ * Shared «Submit readings» control — ClipboardPen, localized tooltip/aria, ≥44×44 hit area.
  * Opens the existing submit form; does not post readings itself.
  */
 export function SubmitReadingIconButton({
   onClick,
+  tone = 'quiet',
   disabled = false,
   busy = false,
   className = '',
@@ -35,7 +41,7 @@ export function SubmitReadingIconButton({
       label={label}
       disabled={disabled}
       busy={busy}
-      className={className}
+      className={[tone === 'accent' ? accentClass : '', className].filter(Boolean).join(' ')}
       onClick={(e) => {
         e.stopPropagation();
         onClick(e);

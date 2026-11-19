@@ -15661,7 +15661,7 @@ export const bg: Messages = {
     elReadingsRangeHint:
       'Диапазонът от дати избира последното показание на всеки уред в периода. Ден и нощ идват от свързаната двойка на същия уред.',
     waterReadingsEmpty: 'Няма водомери за показване',
-    waterReadingsSubmit: 'Предай показания',
+    waterReadingsSubmit: 'Подаване на показания',
     waterReadingsColDate: 'Дата на показание',
     waterReadingsColWho: 'Въвел',
     waterReadingsColStatus: 'Статус',

@@ -769,17 +769,33 @@ export function AdminUtilityFinanceWorkplace({
         status === 'debt' ? 'text-danger' : status === 'credit' ? 'text-success' : ''
       }`;
 
-    const aptCell = (propertyId: number, apartmentNumber: string | number) => {
+    const aptCell = (
+      propertyId: number,
+      apartmentNumber: string | number,
+      opts?: { numberOnly?: boolean },
+    ) => {
       const prop = properties.find((p) => p.id === propertyId);
       return prop ? (
         <PropertyIdentityLink
           property={prop}
+          numberOnly={opts?.numberOnly}
           module={service === 'water' ? 'water' : service === 'electricity' ? 'electricity' : 'internet'}
         />
       ) : (
         `№ ${apartmentNumber}`
       );
     };
+
+    const elHdrClass =
+      'px-1 py-1.5 text-center align-middle text-[10px] font-medium uppercase leading-tight tracking-wide text-muted';
+    const elCellLeft = 'px-1.5 py-1.5 align-middle text-left text-[13px]';
+    const elCellCenter = 'px-1 py-1.5 align-middle text-center text-[13px] tabular-nums whitespace-nowrap';
+    const elTwoLineHdr = (top: string, bottom: string) => (
+      <th className={elHdrClass} title={`${top} · ${bottom}`}>
+        <span className="block whitespace-normal">{top}</span>
+        <span className="mt-0.5 block whitespace-normal font-normal normal-case tracking-normal">{bottom}</span>
+      </th>
+    );
 
     const filterExtras = (
       <>
@@ -1009,69 +1025,216 @@ export function AdminUtilityFinanceWorkplace({
             </table>
           </AdminTableShell>
         ) : service === 'electricity' ? (
-          <AdminTableShell>
-            <table className="w-full min-w-[78rem] text-sm">
-              <thead>
-                <tr className={adminTableHeadRowClass}>
-                  <th className={adminTableCellClass}>{t('admin.utilRegColApt')}</th>
-                  <th className={adminTableCellClass}>{t('admin.utilRegColSection')}</th>
-                  <th className={adminTableCellClass}>{t('form.colOwner')}</th>
-                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilRegColPrevDay')}</th>
-                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilRegColPrevNight')}</th>
-                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilRegColCurrDay')}</th>
-                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilRegColCurrNight')}</th>
-                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilRegColConsDay')}</th>
-                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilRegColConsNight')}</th>
-                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilRegColCharged')}</th>
-                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilRegColPaid')}</th>
-                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilRegColBalanceEur')}</th>
-                  {listPaymentAction ? (
-                    <th className={adminTableCellClass}>
-                      <span className="sr-only">{t('admin.recordPayment')}</span>
+          <>
+            {/* Desktop / wide tablet: all 12 columns in the work area, no horizontal scroll */}
+            <div className="hidden rounded-[14px] border border-border bg-surface shadow-card xl:block">
+              <table className="w-full table-fixed text-[13px]">
+                <colgroup>
+                  <col className="w-[6%]" />
+                  <col className="w-[7%]" />
+                  <col className="w-[14%]" />
+                  <col className="w-[7%]" />
+                  <col className="w-[7%]" />
+                  <col className="w-[7%]" />
+                  <col className="w-[7%]" />
+                  <col className="w-[7%]" />
+                  <col className="w-[7%]" />
+                  <col className="w-[8%]" />
+                  <col className="w-[8%]" />
+                  <col className="w-[8%]" />
+                  {listPaymentAction ? <col className="w-[7%]" /> : null}
+                </colgroup>
+                <thead>
+                  <tr className={`${adminTableHeadRowClass} text-center`}>
+                    <th className={elHdrClass}>{t('admin.utilRegColApt')}</th>
+                    <th className={elHdrClass}>{t('admin.utilRegColSection')}</th>
+                    <th className={elHdrClass}>{t('form.colOwner')}</th>
+                    {elTwoLineHdr(t('admin.utilRegHdrPrevious'), t('admin.utilRegHdrDayKwh'))}
+                    {elTwoLineHdr(t('admin.utilRegHdrPrevious'), t('admin.utilRegHdrNightKwh'))}
+                    {elTwoLineHdr(t('admin.utilRegHdrCurrent'), t('admin.utilRegHdrDayKwh'))}
+                    {elTwoLineHdr(t('admin.utilRegHdrCurrent'), t('admin.utilRegHdrNightKwh'))}
+                    {elTwoLineHdr(t('admin.utilRegHdrConsumption'), t('admin.utilRegHdrDayKwh'))}
+                    {elTwoLineHdr(t('admin.utilRegHdrConsumption'), t('admin.utilRegHdrNightKwh'))}
+                    <th className={elHdrClass}>
+                      <span className="block whitespace-normal">{t('admin.utilRegColCharged')}</span>
                     </th>
-                  ) : null}
-                </tr>
-              </thead>
-              <tbody>
-                {visibleElectricity.map((row) => (
-                  <tr key={row.propertyId} {...rowClickProps(row.propertyId)}>
-                    <td className={adminTableCellClass}>{aptCell(row.propertyId, row.apartmentNumber)}</td>
-                    <td className={adminTableCellClass}>
-                      {formatSectionBlock(row.sectionCode, row.blockCode)}
-                    </td>
-                    <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
-                    <td className={`${adminTableCellClass} text-right tabular-nums`}>
-                      {row.previousDay == null ? '—' : formatKwh(row.previousDay, locale)}
-                    </td>
-                    <td className={`${adminTableCellClass} text-right tabular-nums`}>
-                      {row.previousNight == null ? '—' : formatKwh(row.previousNight, locale)}
-                    </td>
-                    <td className={`${adminTableCellClass} text-right tabular-nums`}>
-                      {row.currentDay == null ? '—' : formatKwh(row.currentDay, locale)}
-                    </td>
-                    <td className={`${adminTableCellClass} text-right tabular-nums`}>
-                      {row.currentNight == null ? '—' : formatKwh(row.currentNight, locale)}
-                    </td>
-                    <td className={`${adminTableCellClass} text-right tabular-nums`}>
-                      {row.consumptionDay == null ? '—' : formatKwh(row.consumptionDay, locale)}
-                    </td>
-                    <td className={`${adminTableCellClass} text-right tabular-nums`}>
-                      {row.consumptionNight == null ? '—' : formatKwh(row.consumptionNight, locale)}
-                    </td>
-                    <td className={`${adminTableCellClass} text-right tabular-nums whitespace-nowrap`}>
-                      {formatEur(row.chargedEur, locale)}
-                    </td>
-                    <td className={`${adminTableCellClass} text-right tabular-nums whitespace-nowrap`}>
-                      {formatEur(row.paidEur, locale)}
-                    </td>
-                    <td className={`${balanceClass(row.status)} text-right whitespace-nowrap`}>
-                      {formatEur(Math.abs(row.balanceEur), locale)}
-                    </td>
+                    <th className={elHdrClass}>
+                      <span className="block whitespace-normal">{t('admin.utilRegColPaid')}</span>
+                    </th>
+                    <th className={elHdrClass}>
+                      <span className="block whitespace-normal">{t('admin.utilRegColBalanceEur')}</span>
+                    </th>
                     {listPaymentAction ? (
-                      <td className={`${adminTableCellClass} whitespace-nowrap`}>
+                      <th className={elHdrClass}>
+                        <span className="sr-only">{t('admin.recordPayment')}</span>
+                      </th>
+                    ) : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleElectricity.map((row) => (
+                    <tr key={row.propertyId} {...rowClickProps(row.propertyId)}>
+                      <td className={elCellLeft}>
+                        {aptCell(row.propertyId, row.apartmentNumber, { numberOnly: true })}
+                      </td>
+                      <td className={elCellCenter}>
+                        {formatSectionBlock(row.sectionCode, row.blockCode)}
+                      </td>
+                      <td className={`${elCellLeft} break-words whitespace-normal`}>
+                        {row.ownerName ?? '—'}
+                      </td>
+                      <td className={elCellCenter}>
+                        {row.previousDay == null ? '—' : formatKwh(row.previousDay, locale)}
+                      </td>
+                      <td className={elCellCenter}>
+                        {row.previousNight == null ? '—' : formatKwh(row.previousNight, locale)}
+                      </td>
+                      <td className={elCellCenter}>
+                        {row.currentDay == null ? '—' : formatKwh(row.currentDay, locale)}
+                      </td>
+                      <td className={elCellCenter}>
+                        {row.currentNight == null ? '—' : formatKwh(row.currentNight, locale)}
+                      </td>
+                      <td className={elCellCenter}>
+                        {row.consumptionDay == null ? '—' : formatKwh(row.consumptionDay, locale)}
+                      </td>
+                      <td className={elCellCenter}>
+                        {row.consumptionNight == null ? '—' : formatKwh(row.consumptionNight, locale)}
+                      </td>
+                      <td className={elCellCenter}>{formatEur(row.chargedEur, locale)}</td>
+                      <td className={elCellCenter}>{formatEur(row.paidEur, locale)}</td>
+                      <td
+                        className={`${elCellCenter} ${
+                          row.status === 'debt'
+                            ? 'text-danger'
+                            : row.status === 'credit'
+                              ? 'text-success'
+                              : ''
+                        }`}
+                      >
+                        {formatEur(Math.abs(row.balanceEur), locale)}
+                      </td>
+                      {listPaymentAction ? (
+                        <td className="px-1 py-1.5 align-middle text-center whitespace-nowrap">
+                          <button
+                            type="button"
+                            className={`${adminBtnSecondaryClass} px-2 py-1 text-[11px] leading-tight`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openPayPopup(row.propertyId, e.currentTarget);
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                          >
+                            {t('admin.recordPayment')}
+                          </button>
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Phone / tablet: labeled stacked rows, no horizontal scroll */}
+            <ul className="w-full min-w-0 space-y-2 xl:hidden">
+              {visibleElectricity.map((row) => {
+                const moneyTone =
+                  row.status === 'debt'
+                    ? 'text-danger'
+                    : row.status === 'credit'
+                      ? 'text-success'
+                      : '';
+                const fields: {
+                  label: string;
+                  value: string;
+                  tone?: string;
+                  nowrap?: boolean;
+                }[] = [
+                  {
+                    label: t('admin.utilRegColSection'),
+                    value: formatSectionBlock(row.sectionCode, row.blockCode) || '—',
+                    nowrap: true,
+                  },
+                  { label: t('form.colOwner'), value: row.ownerName ?? '—', nowrap: false },
+                  {
+                    label: `${t('admin.utilRegHdrPrevious')} · ${t('admin.utilRegHdrDayKwh')}`,
+                    value: row.previousDay == null ? '—' : formatKwh(row.previousDay, locale),
+                    nowrap: true,
+                  },
+                  {
+                    label: `${t('admin.utilRegHdrPrevious')} · ${t('admin.utilRegHdrNightKwh')}`,
+                    value: row.previousNight == null ? '—' : formatKwh(row.previousNight, locale),
+                    nowrap: true,
+                  },
+                  {
+                    label: `${t('admin.utilRegHdrCurrent')} · ${t('admin.utilRegHdrDayKwh')}`,
+                    value: row.currentDay == null ? '—' : formatKwh(row.currentDay, locale),
+                    nowrap: true,
+                  },
+                  {
+                    label: `${t('admin.utilRegHdrCurrent')} · ${t('admin.utilRegHdrNightKwh')}`,
+                    value: row.currentNight == null ? '—' : formatKwh(row.currentNight, locale),
+                    nowrap: true,
+                  },
+                  {
+                    label: `${t('admin.utilRegHdrConsumption')} · ${t('admin.utilRegHdrDayKwh')}`,
+                    value: row.consumptionDay == null ? '—' : formatKwh(row.consumptionDay, locale),
+                    nowrap: true,
+                  },
+                  {
+                    label: `${t('admin.utilRegHdrConsumption')} · ${t('admin.utilRegHdrNightKwh')}`,
+                    value:
+                      row.consumptionNight == null ? '—' : formatKwh(row.consumptionNight, locale),
+                    nowrap: true,
+                  },
+                  {
+                    label: t('admin.utilRegColCharged'),
+                    value: formatEur(row.chargedEur, locale),
+                    nowrap: true,
+                  },
+                  {
+                    label: t('admin.utilRegColPaid'),
+                    value: formatEur(row.paidEur, locale),
+                    nowrap: true,
+                  },
+                  {
+                    label: t('admin.utilRegColBalanceEur'),
+                    value: formatEur(Math.abs(row.balanceEur), locale),
+                    tone: moneyTone,
+                    nowrap: true,
+                  },
+                ];
+                return (
+                  <li
+                    key={row.propertyId}
+                    className="min-w-0 max-w-full rounded-[14px] border border-border bg-surface p-3 shadow-card"
+                    {...rowClickProps(row.propertyId)}
+                  >
+                    <div className="min-w-0 text-sm font-medium">
+                      {aptCell(row.propertyId, row.apartmentNumber, { numberOnly: true })}
+                    </div>
+                    <dl className="mt-2 space-y-1.5 text-sm">
+                      {fields.map((f) => (
+                        <div
+                          key={f.label}
+                          className="flex min-w-0 items-baseline justify-between gap-3"
+                        >
+                          <dt className="min-w-0 flex-1 text-muted break-words">{f.label}</dt>
+                          <dd
+                            className={`min-w-0 text-right tabular-nums ${
+                              f.nowrap === false ? 'break-words' : 'shrink-0 whitespace-nowrap'
+                            } ${f.tone ?? ''}`.trim()}
+                          >
+                            {f.value}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                    {listPaymentAction ? (
+                      <div className="mt-3">
                         <button
                           type="button"
-                          className={`${adminBtnSecondaryClass} px-2.5 py-1.5 text-xs`}
+                          className={`${adminBtnSecondaryClass} w-full px-2.5 py-1.5 text-xs`}
                           onClick={(e) => {
                             e.stopPropagation();
                             openPayPopup(row.propertyId, e.currentTarget);
@@ -1080,13 +1243,13 @@ export function AdminUtilityFinanceWorkplace({
                         >
                           {t('admin.recordPayment')}
                         </button>
-                      </td>
+                      </div>
                     ) : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </AdminTableShell>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         ) : (
           <AdminTableShell>
             <table className="w-full min-w-[56rem] text-sm">

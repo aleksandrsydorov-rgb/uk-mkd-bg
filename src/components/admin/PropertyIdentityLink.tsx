@@ -13,6 +13,7 @@ import {
 import {
   formatPropertyIdentity,
   formatPropertyIdentityCompact,
+  propertyApartmentNumber,
   type PropertyIdentityFields,
 } from '@/lib/propertyIdentity';
 
@@ -20,6 +21,11 @@ export type PropertyIdentityLinkProps = {
   property: PropertyIdentityFields & { id: number };
   /** Prefer compact in dense tables. */
   compact?: boolean;
+  /**
+   * Visible label is only «№N» (section lives in a neighbour column).
+   * title / aria-label keep the full identity.
+   */
+  numberOnly?: boolean;
   /** Open this card tab (or module alias). */
   cardTab?: ApartmentCardTab | string | null;
   module?: Parameters<typeof cardTabForModule>[0];
@@ -76,6 +82,7 @@ function openOverlayFromClick(
 export function PropertyIdentityLink({
   property,
   compact = false,
+  numberOnly = false,
   cardTab,
   module,
   showOpenAction = false,
@@ -85,9 +92,16 @@ export function PropertyIdentityLink({
   const { t } = useI18n();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const label = compact
-    ? formatPropertyIdentityCompact(property, t)
-    : formatPropertyIdentity(property, t);
+  const fullIdentity = formatPropertyIdentity(property, t);
+  const n = propertyApartmentNumber(property);
+  const label = numberOnly
+    ? n
+      ? `№${n}`
+      : '—'
+    : compact
+      ? formatPropertyIdentityCompact(property, t)
+      : fullIdentity;
+  const a11yLabel = numberOnly ? fullIdentity : label;
   const tab = cardTab ?? (module ? cardTabForModule(module) : 'инфо');
   const path = pathname || '/admin';
   // Prefer the live browser query: register filters may be written via replaceState
@@ -120,8 +134,8 @@ export function PropertyIdentityLink({
         <Link
           href={href}
           className={linkClass}
-          title={label}
-          aria-label={t('property.openCardAria', { label })}
+          title={a11yLabel}
+          aria-label={t('property.openCardAria', { label: a11yLabel })}
           onClick={(e) => e.stopPropagation()}
         >
           {label}
@@ -130,8 +144,8 @@ export function PropertyIdentityLink({
         <a
           href={href}
           className={linkClass}
-          title={label}
-          aria-label={t('property.openCardAria', { label })}
+          title={a11yLabel}
+          aria-label={t('property.openCardAria', { label: a11yLabel })}
           data-apartment-card-overlay="true"
           onClick={overlayClick}
         >

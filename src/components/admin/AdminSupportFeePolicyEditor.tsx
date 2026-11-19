@@ -50,6 +50,7 @@ export function AdminSupportFeePolicyEditor({
   onError: _onError,
   onChanged,
   initialYear,
+  onYearChange,
 }: {
   supabase: SupabaseClient<Database>;
   /** Only the canonical administration role edits the policy. */
@@ -60,6 +61,8 @@ export function AdminSupportFeePolicyEditor({
   onChanged?: () => void | Promise<void>;
   /** Prefer this billing year when opened from «Начисления» for the same year. */
   initialYear?: number | null;
+  /** Keep host year (e.g. charges tab) aligned when the operator changes year here. */
+  onYearChange?: (year: number) => void;
 }) {
   void _onError;
   const { t, locale } = useI18n();
@@ -286,8 +289,10 @@ export function AdminSupportFeePolicyEditor({
         <select
           value={year}
           onChange={(e) => {
+            const next = Number(e.target.value);
             setYearTouched(true);
-            setYear(Number(e.target.value));
+            setYear(next);
+            if (Number.isFinite(next)) onYearChange?.(Math.floor(next));
           }}
           className={`mt-1 block w-full ${adminFieldClass}`}
         >

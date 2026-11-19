@@ -1747,7 +1747,7 @@ function AdminPortal() {
     if (!raw) return;
     const allowedTabs =
       sectionQuery === 'такса'
-        ? ['overview', 'charges', 'payments', 'history', 'finance', 'register']
+        ? ['overview', 'terms', 'charges', 'payments', 'history', 'finance', 'register', 'policy', 'annual_policy']
         : sectionQuery === 'тарифы'
           ? ['current', 'scheduled', 'history', 'annual_policy']
           : [...CAPITAL_ADMIN_TABS];
@@ -6904,6 +6904,7 @@ function AdminPortal() {
               supabase={supabase}
               properties={properties}
               staffRole={staffRole}
+              staffActive={staffActive}
               supportFeeMissing={supportFeeMissing}
               panel={feePanel}
               tab={feeTabRaw}
@@ -6923,6 +6924,7 @@ function AdminPortal() {
               onOpenTariffs={(opts) => {
                 const params = new URLSearchParams(searchParams.toString());
                 params.set('section', 'тарифы');
+                // Rate edits stay in Tariffs; annual policy also remains reachable there.
                 params.set('tab', opts?.focus === 'rate' ? 'current' : 'annual_policy');
                 if (opts?.year != null && Number.isFinite(opts.year)) {
                   params.set('year', String(Math.floor(opts.year)));

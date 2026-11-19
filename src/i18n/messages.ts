@@ -1492,6 +1492,7 @@ export const ru = {
     feeTabOperations: 'Начисления и оплаты',
     feeTabRegister: 'Реестр апартаментов',
     feeTabCharges: 'Начисления',
+    feeTabTerms: 'Условия начисления',
     feeTabPayments: 'Оплаты',
     feeLaunchNotice:
       'Комплекс запущен в {launch} году. Начисления и оплаты за этот год внесены при настройке. Первое новое годовое начисление можно провести за {next} год.',
@@ -7630,6 +7631,7 @@ export const en: Messages = {
     feeTabOperations: 'Charges and payments',
     feeTabRegister: 'Apartment register',
     feeTabCharges: 'Charges',
+    feeTabTerms: 'Assessment terms',
     feeTabPayments: 'Payments',
     feeLaunchNotice:
       'The complex launched in {launch}. Charges and payments for that year were entered during setup. The first new annual charge can be posted for {next}.',
@@ -13755,6 +13757,7 @@ export const bg: Messages = {
     feeTabOperations: 'Начисления и плащания',
     feeTabRegister: 'Регистър на апартаменти',
     feeTabCharges: 'Начисления',
+    feeTabTerms: 'Условия за начисляване',
     feeTabPayments: 'Плащания',
     feeLaunchNotice:
       'Комплексът е пуснат през {launch} г. Начисленията и плащанията за тази година са въведени при настройката. Първото ново годишно начисление може да се направи за {next} г.',

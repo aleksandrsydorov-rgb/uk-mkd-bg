@@ -123,11 +123,14 @@ import {
 import type { PaymentReceiptRow } from '@/lib/paymentReceipts/types';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { PropertyIdentityLink } from '@/components/admin/PropertyIdentityLink';
+import { AdminSupportFeePolicyEditor } from '@/components/admin/AdminSupportFeePolicyEditor';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
+import { canPublishSupportTariff } from '@/lib/tariffs';
 
 /** URL-routable tabs. `register` aliases `overview` for legacy deep links. `finance` is Финансы entry. */
 export type SupportFeeWorkplaceTab =
   | 'overview'
+  | 'terms'
   | 'charges'
   | 'payments'
   | 'history'
@@ -136,6 +139,7 @@ export type SupportFeeWorkplaceTab =
 
 export const SUPPORT_FEE_WORKPLACE_TABS: SupportFeeWorkplaceTab[] = [
   'overview',
+  'terms',
   'charges',
   'payments',
   'history',
@@ -145,6 +149,7 @@ export const SUPPORT_FEE_WORKPLACE_TABS: SupportFeeWorkplaceTab[] = [
 
 const SUPPORT_FEE_PANEL_TABS: readonly SupportFeeWorkplaceTab[] = [
   'overview',
+  'terms',
   'charges',
   'payments',
   'history',
@@ -152,6 +157,7 @@ const SUPPORT_FEE_PANEL_TABS: readonly SupportFeeWorkplaceTab[] = [
 
 export function parseSupportFeeWorkplaceTab(raw: string | null | undefined): SupportFeeWorkplaceTab {
   if (raw === 'register') return 'overview';
+  if (raw === 'policy' || raw === 'annual_policy') return 'terms';
   if (SUPPORT_FEE_WORKPLACE_TABS.includes(raw as SupportFeeWorkplaceTab)) {
     return raw as SupportFeeWorkplaceTab;
   }
@@ -160,7 +166,7 @@ export function parseSupportFeeWorkplaceTab(raw: string | null | undefined): Sup
 
 export function resolveSupportFeeDisplayTab(
   tab: SupportFeeWorkplaceTab,
-): 'overview' | 'charges' | 'payments' | 'history' | 'finance' {
+): 'overview' | 'terms' | 'charges' | 'payments' | 'history' | 'finance' {
   if (tab === 'register') return 'overview';
   return tab;
 }
@@ -234,6 +240,7 @@ export function AdminSupportFeeWorkplace({
   supabase,
   properties,
   staffRole,
+  staffActive = true,
   supportFeeMissing = false,
   panel = 'all',
   tab: tabRaw,
@@ -246,6 +253,8 @@ export function AdminSupportFeeWorkplace({
   supabase: SupabaseClient<Database>;
   properties: PropertyOption[];
   staffRole: string;
+  /** Used for annual-policy edit ACL (same gate as «Тарифы»). */
+  staffActive?: boolean;
   supportFeeMissing?: boolean;
   /** finance = Финансы → Такса (payments only); all = economy chrome with tabs */
   panel?: 'finance' | 'all';
@@ -253,7 +262,7 @@ export function AdminSupportFeeWorkplace({
   onTabChange: (tab: SupportFeeWorkplaceTab) => void;
   focusPropertyId?: number | '';
   onPropertyChange?: (id: number | '') => void;
-  /** Opens «Финансы → Тарифы» — policy tab by default, optional year for annual policy. */
+  /** Opens «Тарифы» for rate focus (policy lives on the terms tab inside this module). */
   onOpenTariffs: (opts?: { year?: number; focus?: 'policy' | 'rate' }) => void;
   /** Refresh page-level support-fee caches (debt, ledger) after a financial change. */
   onReload?: () => Promise<void> | void;
@@ -266,6 +275,7 @@ export function AdminSupportFeeWorkplace({
   const urlFilterNs: SupportFeeUrlFilterNs = financeOnly ? 'ff' : 'sf';
   const canPay = canRecordSupportPayments(staffRole);
   const canReverse = canReverseOrVoidSupportFees(staffRole);
+  const canEditPolicy = canPublishSupportTariff(staffRole, staffActive);
 
   const [view, setView] = useState<'register' | 'card'>('register');
   const [propertyId, setPropertyId] = useState<number | ''>(
@@ -1470,14 +1480,16 @@ export function AdminSupportFeeWorkplace({
       const label =
         id === 'overview'
           ? t('admin.utilTabOverview')
-          : id === 'charges'
-            ? t('admin.feeTabCharges')
-            : id === 'payments'
-              ? t('admin.waterTabPayments')
-              : t('admin.waterTabHistory');
+          : id === 'terms'
+            ? t('admin.feeTabTerms')
+            : id === 'charges'
+              ? t('admin.feeTabCharges')
+              : id === 'payments'
+                ? t('admin.waterTabPayments')
+                : t('admin.waterTabHistory');
       return { id, label, href: `/admin?${params.toString()}` };
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuild when tab changes
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuild when tab changes
   }, [t, tab]);
 
   const tabBar = financeOnly ? null : (
@@ -1898,7 +1910,10 @@ export function AdminSupportFeeWorkplace({
       (previewSum ?? 0) > 0 &&
       !chargeBlockedReason;
 
-    const openConditions = () => onOpenTariffs({ year: chargeYear, focus: 'policy' });
+    const openConditions = () => {
+      setChargeYearTouched(true);
+      handleTab('terms');
+    };
 
     const paramLabel = 'text-xs font-medium text-muted';
     const valueStrong =
@@ -3191,7 +3206,7 @@ export function AdminSupportFeeWorkplace({
     <div className="space-y-4">
       {dialog}
       {tabBar}
-      {tab !== 'charges' ? launchNotice : null}
+      {tab !== 'charges' && tab !== 'terms' ? launchNotice : null}
       {showCard ? (
         renderCard()
       ) : (
@@ -3205,7 +3220,25 @@ export function AdminSupportFeeWorkplace({
                 ? renderPayments()
                 : tab === 'history'
                   ? renderHistory()
-                  : renderOverview()}
+                  : tab === 'terms'
+                    ? null
+                    : renderOverview()}
+          {/* Keep policy editor mounted across SF tabs so draft edits are not lost. */}
+          <div className={tab === 'terms' ? 'block' : 'hidden'} aria-hidden={tab !== 'terms'}>
+            <AdminSupportFeePolicyEditor
+              supabase={supabase}
+              canRate={canEditPolicy}
+              initialYear={chargeYear}
+              onYearChange={(y) => {
+                setChargeYearTouched(true);
+                setChargeYear(y);
+              }}
+              onChanged={async () => {
+                await loadYearCtx(chargeYear);
+                await onReload?.();
+              }}
+            />
+          </div>
         </>
       )}
       {/* Keep popup mounted when opened from payments while card is closed */}

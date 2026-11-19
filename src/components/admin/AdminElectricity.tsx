@@ -301,7 +301,7 @@ export function AdminElectricity({
         supabase={supabase}
         properties={sorted}
         canOperate={canFinance}
-        focusPropertyId={focusPropertyId ?? ''}
+        focusPropertyId=""
         onPropertyChange={(id) => onPropertyChange?.(id)}
         onModuleTotals={setModuleTotals}
         ledgerKinds={['payment', 'payment_reversal']}
@@ -351,7 +351,7 @@ export function AdminElectricity({
             supabase={supabase}
             properties={sorted}
             canOperate={canFinance}
-            focusPropertyId={focusPropertyId ?? ''}
+            focusPropertyId=""
             onPropertyChange={(id) => onPropertyChange?.(id)}
             onModuleTotals={setModuleTotals}
             ledgerKinds={['payment', 'payment_reversal']}

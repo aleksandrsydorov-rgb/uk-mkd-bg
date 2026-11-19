@@ -49,6 +49,7 @@ import {
   type UtilityModuleRegisterFilters,
   type WaterRegisterRow,
 } from '@/lib/utilityModuleRegister';
+import { listBlocksFromProperties } from '@/lib/waterMetersRegister';
 import {
   AdminEmptyState,
   AdminInlineAlert,
@@ -156,6 +157,7 @@ export function readUtilityFiltersFromSearch(
   const status: UtilityModuleRegisterFilters['status'] =
     statusRaw === 'debt' || statusRaw === 'credit' || statusRaw === 'settled' ? statusRaw : 'all';
   const section = (params.get(filterParam(ns, 'Section')) ?? '').trim();
+  const block = (params.get(filterParam(ns, 'Block')) ?? '').trim();
   const periodYm = (params.get(filterParam(ns, 'Period')) ?? '').trim();
   const clamped = clampWaterPeriodRange(
     (params.get(filterParam(ns, 'From')) ?? '').trim(),
@@ -167,6 +169,7 @@ export function readUtilityFiltersFromSearch(
     query,
     status,
     section,
+    block,
     periodYm,
     periodFrom: clamped.periodFrom,
     periodTo: clamped.periodTo,
@@ -180,6 +183,7 @@ function utilityFiltersEqual(a: UtilityModuleRegisterFilters, b: UtilityModuleRe
     a.query === b.query &&
     a.status === b.status &&
     a.section === b.section &&
+    a.block === b.block &&
     a.periodYm === b.periodYm &&
     a.periodFrom === b.periodFrom &&
     a.periodTo === b.periodTo &&
@@ -284,7 +288,9 @@ export function AdminUtilityFinanceWorkplace({
     else params.delete(filterParam(ns, 'Status'));
     if (filters.section) params.set(filterParam(ns, 'Section'), filters.section);
     else params.delete(filterParam(ns, 'Section'));
-    if (service === 'water') {
+    if (filters.block) params.set(filterParam(ns, 'Block'), filters.block);
+    else params.delete(filterParam(ns, 'Block'));
+    if (service === 'water' || service === 'electricity') {
       params.delete(filterParam(ns, 'Period'));
       if (filters.periodFrom) params.set(filterParam(ns, 'From'), filters.periodFrom);
       else params.delete(filterParam(ns, 'From'));
@@ -313,6 +319,7 @@ export function AdminUtilityFinanceWorkplace({
     filters.query,
     filters.status,
     filters.section,
+    filters.block,
     filters.periodYm,
     filters.periodFrom,
     filters.periodTo,
@@ -614,6 +621,10 @@ export function AdminUtilityFinanceWorkplace({
   }, [showDebtorsSignal, onPropertyChange]);
 
   const sectionOptions = useMemo(() => listSectionsFromProperties(properties), [properties]);
+  const blockOptions = useMemo(
+    () => listBlocksFromProperties(properties, filters.section),
+    [properties, filters.section],
+  );
 
   const visibleWater = useMemo(
     () => sortUtilityModuleRows(filterUtilityModuleRows(waterRows, filters), filters.sort),
@@ -876,10 +887,29 @@ export function AdminUtilityFinanceWorkplace({
           value: filters.section,
           onChange: (section) => {
             userFilterEditRef.current = true;
-            setFilters((f) => ({ ...f, section }));
+            setFilters((f) => ({
+              ...f,
+              section,
+              // Drop block when it is no longer valid for the chosen section.
+              block: section && f.block && !listBlocksFromProperties(properties, section).includes(f.block)
+                ? ''
+                : f.block,
+            }));
           },
           options: sectionOptions.map((s) => ({ value: s, label: s })),
         }}
+        block={
+          service === 'water' || service === 'electricity'
+            ? {
+                value: filters.block,
+                onChange: (block) => {
+                  userFilterEditRef.current = true;
+                  setFilters((f) => ({ ...f, block }));
+                },
+                options: blockOptions.map((b) => ({ value: b, label: b })),
+              }
+            : undefined
+        }
         periodFrom={
           service === 'water' || service === 'electricity'
             ? {
@@ -1027,28 +1057,47 @@ export function AdminUtilityFinanceWorkplace({
         ) : service === 'electricity' ? (
           <>
             {/* Desktop / wide tablet: all 12 columns in the work area, no horizontal scroll */}
-            <div className="hidden rounded-[14px] border border-border bg-surface shadow-card xl:block">
+            <div className="hidden min-w-0 overflow-x-visible rounded-[14px] border border-border bg-surface shadow-card xl:block">
               <table className="w-full table-fixed text-[13px]">
                 <colgroup>
-                  <col className="w-[6%]" />
-                  <col className="w-[7%]" />
-                  <col className="w-[14%]" />
-                  <col className="w-[7%]" />
-                  <col className="w-[7%]" />
-                  <col className="w-[7%]" />
-                  <col className="w-[7%]" />
-                  <col className="w-[7%]" />
-                  <col className="w-[7%]" />
-                  <col className="w-[8%]" />
-                  <col className="w-[8%]" />
-                  <col className="w-[8%]" />
-                  {listPaymentAction ? <col className="w-[7%]" /> : null}
+                  {listPaymentAction ? (
+                    <>
+                      <col className="w-[5%]" />
+                      <col className="w-[6%]" />
+                      <col className="w-[11%]" />
+                      <col className="w-[6%]" />
+                      <col className="w-[6%]" />
+                      <col className="w-[6%]" />
+                      <col className="w-[6%]" />
+                      <col className="w-[6%]" />
+                      <col className="w-[6%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[15%]" />
+                    </>
+                  ) : (
+                    <>
+                      <col className="w-[6%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[14%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[8%]" />
+                    </>
+                  )}
                 </colgroup>
                 <thead>
                   <tr className={`${adminTableHeadRowClass} text-center`}>
-                    <th className={elHdrClass}>{t('admin.utilRegColApt')}</th>
+                    <th className={`${elHdrClass} text-left`}>{t('admin.utilRegColApt')}</th>
                     <th className={elHdrClass}>{t('admin.utilRegColSection')}</th>
-                    <th className={elHdrClass}>{t('form.colOwner')}</th>
+                    <th className={`${elHdrClass} text-left`}>{t('form.colOwner')}</th>
                     {elTwoLineHdr(t('admin.utilRegHdrPrevious'), t('admin.utilRegHdrDayKwh'))}
                     {elTwoLineHdr(t('admin.utilRegHdrPrevious'), t('admin.utilRegHdrNightKwh'))}
                     {elTwoLineHdr(t('admin.utilRegHdrCurrent'), t('admin.utilRegHdrDayKwh'))}
@@ -1115,17 +1164,19 @@ export function AdminUtilityFinanceWorkplace({
                         {formatEur(Math.abs(row.balanceEur), locale)}
                       </td>
                       {listPaymentAction ? (
-                        <td className="px-1 py-1.5 align-middle text-center whitespace-nowrap">
+                        <td className="overflow-visible px-1 py-1.5 align-middle text-center">
                           <button
                             type="button"
-                            className={`${adminBtnSecondaryClass} px-2 py-1 text-[11px] leading-tight`}
+                            title={t('admin.recordPayment')}
+                            aria-label={t('admin.recordPayment')}
+                            className={`${adminBtnSecondaryClass} max-w-full whitespace-normal px-1.5 py-1 text-center text-[11px] leading-tight`}
                             onClick={(e) => {
                               e.stopPropagation();
                               openPayPopup(row.propertyId, e.currentTarget);
                             }}
                             onKeyDown={(e) => e.stopPropagation()}
                           >
-                            {t('admin.recordPayment')}
+                            {t('admin.recordPaymentDense')}
                           </button>
                         </td>
                       ) : null}

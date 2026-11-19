@@ -17,6 +17,8 @@ export type UtilityModuleRegisterFilters = {
   query: string;
   status: UtilityFinanceStatusFilter;
   section: string; // '' = all
+  /** Block within section; '' = all. Options come from the property book. */
+  block: string;
   /** Electricity month filter: '' = latest overall; 'YYYY-MM' filters reading snapshot only. */
   periodYm: string;
   /** Water reading range start (YYYY-MM-DD, inclusive). Empty = unbounded / no range filter. */
@@ -31,6 +33,7 @@ export const EMPTY_UTILITY_MODULE_FILTERS: UtilityModuleRegisterFilters = {
   query: '',
   status: 'all',
   section: '',
+  block: '',
   periodYm: '',
   periodFrom: '',
   periodTo: '',
@@ -497,10 +500,9 @@ export function listSectionsFromProperties(
   return [...set].sort(compareSectionCodes);
 }
 
-export function filterUtilityModuleRows<T extends UtilityFinanceRegisterRow & { sectionCode?: string }>(
-  rows: T[],
-  filters: UtilityModuleRegisterFilters,
-): T[] {
+export function filterUtilityModuleRows<
+  T extends UtilityFinanceRegisterRow & { sectionCode?: string; blockCode?: string },
+>(rows: T[], filters: UtilityModuleRegisterFilters): T[] {
   const q = String(filters.query ?? '').trim().toLowerCase();
   return rows.filter((row) => {
     if (q) {
@@ -513,6 +515,7 @@ export function filterUtilityModuleRows<T extends UtilityFinanceRegisterRow & { 
     if (filters.status === 'credit' && row.status !== 'credit') return false;
     if (filters.status === 'settled' && row.status !== 'settled') return false;
     if (filters.section && String(row.sectionCode ?? '') !== filters.section) return false;
+    if (filters.block && String(row.blockCode ?? '') !== filters.block) return false;
     return true;
   });
 }
@@ -545,6 +548,7 @@ export function utilityModuleFiltersActive(f: UtilityModuleRegisterFilters): boo
     f.status !== 'all' ||
     Boolean(String(f.query ?? '').trim()) ||
     Boolean(f.section) ||
+    Boolean(f.block) ||
     Boolean(f.periodYm) ||
     Boolean(f.periodFrom) ||
     Boolean(f.periodTo) ||

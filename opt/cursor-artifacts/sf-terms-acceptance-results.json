@@ -1,0 +1,52 @@
+{
+  "commit_base": "c8411e6",
+  "acceptance_at": "2026-11-19T23:24:00+02:00",
+  "props": 115,
+  "checks": [
+    {
+      "id": "year_targeted_rpc",
+      "expected": "record_support_payment(..., p_billing_year=2027) allocates only to 2027; old debt unchanged",
+      "actual": "PASS alloc_new=half, old_alloc=0, old_remaining unchanged"
+    },
+    {
+      "id": "preview_matches_saved",
+      "expected": "2027 remaining decreases by payment amount",
+      "actual": "PASS"
+    },
+    {
+      "id": "cumulative_early_via_rpc",
+      "expected": "two year-targeted RPC payments grant one early_discount",
+      "actual": "PASS disc_ledgers=1; re-apply idempotent"
+    },
+    {
+      "id": "payment_idempotent_replay",
+      "expected": "same idempotency key returns idempotent",
+      "actual": "PASS"
+    },
+    {
+      "id": "admin_locked_before_year_start",
+      "expected": "admin set_terms before Jan1 → terms_locked_until_year_start",
+      "actual": "PASS"
+    },
+    {
+      "id": "accountant_can_pay_not_terms",
+      "expected": "бухгалтер record_support_payment OK; set_terms denied",
+      "actual": "PASS"
+    },
+    {
+      "id": "cron_missed_run",
+      "expected": "process_support_fee_late_penalties after downtime applies once; second run 0",
+      "actual": "PASS applied1=113 applied2=0 (ROLLBACK); calls apply_support_fee_late_penalty"
+    },
+    {
+      "id": "no_window_time_hook",
+      "expected": "__SF_TERMS_TEST_NOW__ absent in shipped UI",
+      "actual": "PASS (removed; previewNow prop for tests only)"
+    }
+  ],
+  "limits": [
+    "pg_cron extension not installed on stand — scheduling not verified; processor function verified in-session with ROLLBACK",
+    "FIFO unchanged when p_billing_year is null",
+    "No real payments left (ROLLBACK); no push/deploy"
+  ]
+}

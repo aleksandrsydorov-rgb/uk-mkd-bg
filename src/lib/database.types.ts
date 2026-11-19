@@ -5224,6 +5224,11 @@ export interface Database {
           p_amount: number;
           p_note: string | null;
           p_idempotency_key: string;
+          p_effective_at?: string | null;
+          p_waive_assessment_id?: string | null;
+          p_waive_reason?: string | null;
+          p_waive_idempotency_key?: string | null;
+          p_billing_year?: number | null;
         };
         Returns: Json;
       };

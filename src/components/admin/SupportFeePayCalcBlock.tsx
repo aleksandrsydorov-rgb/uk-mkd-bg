@@ -119,6 +119,8 @@ export function SupportFeeIndividualTermsEditor({
   onReason,
   onSave,
   onCancel,
+  /** Test/mock clock only — never wired from window/URL/localStorage in app. */
+  previewNow,
 }: {
   billingYear: number;
   canEdit: boolean;
@@ -131,9 +133,10 @@ export function SupportFeeIndividualTermsEditor({
   onReason: (r: string) => void;
   onSave: () => void;
   onCancel?: () => void;
+  previewNow?: Date;
 }) {
   const { t } = useI18n();
-  const unlocked = supportFeeTermsUnlockedClient(billingYear);
+  const unlocked = supportFeeTermsUnlockedClient(billingYear, previewNow ?? new Date());
   const disabled = !canEdit || !unlocked || busy;
 
   return (

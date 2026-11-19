@@ -1230,6 +1230,19 @@ export function AdminSupportFeeWorkplace({
     );
   }
 
+  function payPreferredBillingYear(forPropertyId: number): number | null {
+    const prefer = filters.year ?? chargeYear;
+    if (!(prefer >= 2000 && prefer <= 2100)) return null;
+    const hasYear = assessments.some(
+      (a) =>
+        a.property_id === forPropertyId &&
+        Number(a.billing_year) === prefer &&
+        isActiveSupportAssessmentStatus(a.status) &&
+        !a.opening_import,
+    );
+    return hasYear ? prefer : null;
+  }
+
   async function handlePay(e: React.FormEvent) {
     e.preventDefault();
     if (!canPay || propertyId === '' || payBusy) return;
@@ -1250,11 +1263,12 @@ export function AdminSupportFeeWorkplace({
       setError(t('admin.errReverseReasonRequired'));
       return;
     }
+    const billingYear = payPreferredBillingYear(Number(propertyId));
     const sig = supportPaymentIdempotencySignature({
       mode: 'regular',
       propertyId: Number(propertyId),
       amount,
-      note: `${note}|${ymd}|${waiveId}`,
+      note: `${note}|${ymd}|${waiveId}|y${billingYear ?? ''}`,
     });
     if (!payKeyRef.current || payKeyRef.current.sig !== sig) {
       payKeyRef.current = { key: crypto.randomUUID(), sig };
@@ -1275,6 +1289,7 @@ export function AdminSupportFeeWorkplace({
         p_waive_assessment_id: waiveId || null,
         p_waive_reason: waiveId ? payWaiveReason.trim() : null,
         p_waive_idempotency_key: waiveId ? crypto.randomUUID() : null,
+        p_billing_year: billingYear,
       });
       if (rpcErr) throw rpcErr;
       const ledgerId = ledgerIdFromPaymentRpc(payData);
@@ -2880,6 +2895,7 @@ export function AdminSupportFeeWorkplace({
                 const preview = previewSupportFeePaymentAllocation({
                   amount: Number(String(payAmount).replace(',', '.')) || 0,
                   assessments: own,
+                  preferredBillingYear: payPreferredBillingYear(pid),
                 });
                 if (!(Number(String(payAmount).replace(',', '.')) > 0)) return null;
                 return (

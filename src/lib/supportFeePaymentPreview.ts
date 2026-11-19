@@ -31,6 +31,8 @@ export type SupportFeePayPreviewLine = {
 export function previewSupportFeePaymentAllocation(input: {
   amount: number;
   assessments: SupportFeePayPreviewAssessment[];
+  /** When set, mirror year-targeted RPC (only that year; leftover → overpayment). */
+  preferredBillingYear?: number | null;
 }): {
   lines: SupportFeePayPreviewLine[];
   appliedToDebt: number;
@@ -38,12 +40,22 @@ export function previewSupportFeePaymentAllocation(input: {
   expectedOutstanding: number;
 } {
   const pay = roundMoney(Math.max(0, Number(input.amount) || 0));
+  const prefer =
+    input.preferredBillingYear != null && Number.isFinite(Number(input.preferredBillingYear))
+      ? Math.floor(Number(input.preferredBillingYear))
+      : null;
   const open = [...input.assessments]
     .filter((a) => {
       const st = String(a.status ?? 'open').toLowerCase();
-      return st !== 'void' && st !== 'corrected' && roundMoney(a.remaining_due) > 0;
+      if (st === 'void' || st === 'corrected' || roundMoney(a.remaining_due) <= 0) return false;
+      if (prefer != null && Number(a.billing_year) !== prefer) return false;
+      return true;
     })
-    .sort((a, b) => a.billing_year - b.billing_year || String(a.id).localeCompare(String(b.id)));
+    .sort((a, b) =>
+      prefer != null
+        ? String(a.id).localeCompare(String(b.id))
+        : a.billing_year - b.billing_year || String(a.id).localeCompare(String(b.id)),
+    );
 
   let left = pay;
   const lines: SupportFeePayPreviewLine[] = [];
@@ -68,11 +80,21 @@ export function previewSupportFeePaymentAllocation(input: {
     }
   }
   const appliedToDebt = roundMoney(pay - left);
+  // When year-targeted, other years' remaining stay outstanding.
+  let otherOutstanding = 0;
+  if (prefer != null) {
+    for (const a of input.assessments) {
+      const st = String(a.status ?? 'open').toLowerCase();
+      if (st === 'void' || st === 'corrected') continue;
+      if (Number(a.billing_year) === prefer) continue;
+      otherOutstanding = roundMoney(otherOutstanding + roundMoney(a.remaining_due));
+    }
+  }
   return {
     lines,
     appliedToDebt,
     overpaymentCreated: left,
-    expectedOutstanding: roundMoney(Math.max(0, outstanding - appliedToDebt)),
+    expectedOutstanding: roundMoney(Math.max(0, outstanding - appliedToDebt) + otherOutstanding),
   };
 }
 

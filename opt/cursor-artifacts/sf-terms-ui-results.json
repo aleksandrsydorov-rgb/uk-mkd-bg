@@ -1,82 +1,55 @@
 {
-  "at": "2026-11-19T21:16:45.154Z",
-  "unlockMockIso": "2026-12-31T22:05:00.000Z",
-  "note": "Unlocked UI uses Date mock only; server lock uses uk.support_fee_test_as_of (ROLLBACK).",
+  "at": "2026-11-19T21:24:30.182Z",
   "results": [
     {
-      "check": "opened_pay_locked_2027",
+      "check": "opened_pay",
       "ok": true,
       "detail": ""
     },
     {
-      "check": "calc_locked",
+      "check": "calc_present",
       "ok": true,
-      "detail": "Год обязательства: 2027Расчёт по обязательству 2027Базовая такса606,20 €Стандартная скидка 10% (предварительно)− 60,62 €(предварительно)Надбавка—Итоговое обязательство606,20 €Уже оплачено0,00 €Остаток606,20 €До срока для"
+      "detail": "Год обязательства: 2027Расчёт по обязательству 2027Базовая такса606,20 €Стандартная скидка 10%− 60,62 €Надбавка—Итоговое обязательство545,58 €Уже оплачено545,58 €Остаток0,00 €Индивидуальные условияФункционал будет доступ"
     },
     {
-      "check": "terms_locked_attr",
-      "ok": true,
-      "detail": "unlocked=0"
-    },
-    {
-      "check": "terms_locked_msg",
-      "ok": true,
-      "detail": "Функционал будет доступен с 01 января 2027"
-    },
-    {
-      "check": "terms_locked_disabled",
-      "ok": true,
-      "detail": "disabled=true"
-    },
-    {
-      "check": "obligation_year_label",
+      "check": "terms_locked",
       "ok": true,
       "detail": ""
     },
     {
-      "check": "received_amount_label",
+      "check": "terms_disabled",
       "ok": true,
       "detail": ""
     },
     {
-      "check": "opened_finance_pay",
+      "check": "no_window_time_hook",
       "ok": true,
       "detail": ""
     },
     {
-      "check": "finance_calc_present",
+      "check": "obligation_year",
       "ok": true,
-      "detail": "Год обязательства: 2027Расчёт по обязательству 2027Базовая такса606,20 €Стандартная скидка 10% (предварительно)− 60,62 €(предварительно)Надбавка—Итоговое обязательство606,20 €Уже оплачено0,00 €Остаток606,20 €До срока для"
+      "detail": ""
     },
     {
-      "check": "finance_terms_present",
+      "check": "received_amount",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "finance_opened_pay",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "finance_calc",
       "ok": true,
       "detail": ""
     },
     {
       "check": "finance_terms_locked",
       "ok": true,
-      "detail": "unlocked=0"
-    },
-    {
-      "check": "opened_pay_unlocked_mock",
-      "ok": true,
       "detail": ""
-    },
-    {
-      "check": "terms_unlocked_attr",
-      "ok": true,
-      "detail": "unlocked=1"
-    },
-    {
-      "check": "terms_unlocked_no_msg",
-      "ok": true,
-      "detail": ""
-    },
-    {
-      "check": "terms_unlocked_enabled",
-      "ok": true,
-      "detail": "disabled=false"
     }
   ]
 }

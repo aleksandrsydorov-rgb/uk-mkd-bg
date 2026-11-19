@@ -11,29 +11,19 @@ export function supportFeeTermsUnlockLabel(billingYear: number): string {
 /**
  * Client preview of unlock. Server re-checks with support_fee_clock_now /
  * support_fee_year_start — do not trust this alone.
- *
- * Optional window.__SF_TERMS_TEST_NOW__ (ISO string) is a Playwright-only
- * preview hook; it does not unlock RPCs or change server clock.
+ * Pass `now` from tests/mocks; never read window/URL/localStorage clocks.
  */
 export function supportFeeTermsUnlockedClient(
   billingYear: number,
   now: Date = new Date(),
 ): boolean {
-  let clock = now;
-  if (typeof window !== 'undefined') {
-    const injected = (window as unknown as { __SF_TERMS_TEST_NOW__?: string }).__SF_TERMS_TEST_NOW__;
-    if (injected) {
-      const parsed = new Date(injected);
-      if (!Number.isNaN(parsed.getTime())) clock = parsed;
-    }
-  }
   // Approximate: compare Sofia calendar date to Jan 1 billingYear.
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Sofia',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).formatToParts(clock);
+  }).formatToParts(now);
   const y = Number(parts.find((p) => p.type === 'year')?.value);
   const m = Number(parts.find((p) => p.type === 'month')?.value);
   const d = Number(parts.find((p) => p.type === 'day')?.value);

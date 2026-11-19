@@ -152,6 +152,8 @@ import { AdminPropertyBook } from '@/components/admin/AdminPropertyBook';
 import { AdminDocumentsDecisions } from '@/components/admin/AdminDocumentsDecisions';
 import { AdminElectricity } from '@/components/admin/AdminElectricity';
 import { AdminElectricityLegalQueue } from '@/components/admin/AdminElectricityLegalQueue';
+import { AdminElectricityMetersRegister } from '@/components/admin/AdminElectricityMetersRegister';
+import type { ElectricityMeterRegisterRow } from '@/lib/electricityMetersRegister';
 import { AdminMeterCorrectionPanel } from '@/components/admin/AdminMeterCorrectionPanel';
 import { MeterReadingHistory } from '@/components/meters/MeterReadingHistory';
 import { buildElectricityHistoryEntries } from '@/lib/meterReadingHistory';
@@ -257,6 +259,7 @@ import {
   canManageElectricityMeter,
   canCorrectElectricityReading,
   activeElectricityMeter,
+  electricityActiveMeterReadings,
   electricityPairIsActive,
   estimateElectricityCorrectionDeltaEur,
   latestCorrectableElectricityPair,
@@ -881,7 +884,27 @@ function AdminPortal() {
   const [elReadingNotice, setElReadingNotice] = useState<string | null>(null);
   const [elPendingOnly, setElPendingOnly] = useState(false);
   const [elPendingIds, setElPendingIds] = useState<number[]>([]);
-  const [elMeterPropertyId, setElMeterPropertyId] = useState('');
+  const [elMeterPropertyId, setElMeterPropertyId] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const p = new URLSearchParams(window.location.search);
+    const section = p.get('section') ?? '';
+    const tab = p.get('tab') ?? '';
+    const onMeterTab = section === 'счётчики' || (section === 'электроэнергия' && tab === 'meter');
+    if (!onMeterTab) return '';
+    return (p.get('property') ?? '').trim();
+  });
+  const [elDetailMeterId, setElDetailMeterId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const p = new URLSearchParams(window.location.search);
+    const section = p.get('section') ?? '';
+    const tab = p.get('tab') ?? '';
+    const onMeterTab = section === 'счётчики' || (section === 'электроэнергия' && tab === 'meter');
+    if (!onMeterTab) return null;
+    return (p.get('meter') ?? '').trim() || null;
+  });
+  const elMetersListScrollRef = useRef<HTMLDivElement | null>(null);
+  const elMetersListScrollTopRef = useRef(0);
+  const elMeterReturnFocusRef = useRef<HTMLElement | null>(null);
   const [showElAssign, setShowElAssign] = useState(false);
   const [showElReplace, setShowElReplace] = useState(false);
   const [elMeterBusy, setElMeterBusy] = useState(false);
@@ -1527,13 +1550,19 @@ function AdminPortal() {
       params.set('section', key);
       params.set('tab', nextTab);
       // Tab chrome always opens the register list — drop detail/action commands only.
-      // Keep per-register filter params (wm*, wr*, wh*, uf*).
+      // Keep per-register filter params (wm*, wr*, wh*, uf*, em*).
       params.delete('property');
       params.delete('meter');
       params.delete('wrForm');
       params.delete('wrReading');
       params.delete('wrMeter');
       clearApartmentCardParams(params);
+      if (key === 'электроэнергия') {
+        setElMeterPropertyId('');
+        setElDetailMeterId(null);
+        setShowElAssign(false);
+        setShowElReplace(false);
+      }
       const qs = params.toString();
       const current =
         typeof window !== 'undefined'
@@ -4761,151 +4790,356 @@ function AdminPortal() {
           </div>
         );
 
-        const meterPanel = !selectedElId ? (
-          <div className="space-y-3">
-            {elAptPicker}
-            <AdminEmptyState title={t('form.pickApt')} />
-          </div>
-        ) : (() => {
-              const canElMeter = canManageElectricityMeter(staffRole, staffActive);
-              const fieldClass = adminFieldClass;
-              const elNeedsInitial =
-                !activeEl ||
-                (activeEl as { opening_confirmed_at?: string | null }).opening_confirmed_at == null;
-              return (
-                <div className="space-y-3">
-                {elAptPicker}
-                <div className="rounded-[14px] border border-border bg-background px-4 py-3">
-                  <p className="text-[11px] uppercase tracking-wider text-muted">{t('account.elMeter')}</p>
-                  {elNeedsInitial ? (
-                    <div className="mt-3">
-                      <AdminInlineAlert tone="warning">
-                        {t('admin.openingStatus_needs_initial_readings')}
-                      </AdminInlineAlert>
+        const detailElMeter = (() => {
+          if (!selectedElId) return null;
+          if (elDetailMeterId) {
+            return (
+              selectedElMeters.find((m) => m.id === elDetailMeterId && !m.retired_at) ??
+              selectedElMeters.find((m) => m.id === elDetailMeterId) ??
+              activeEl
+            );
+          }
+          return activeEl;
+        })();
+        const elShellReadings = electricityActiveMeterReadings(elPairs, detailElMeter);
+        const elDetailProperty = selectedElId
+          ? properties.find((p) => String(p.id) === selectedElId) ?? null
+          : null;
+        const elDetailTitle = elDetailProperty
+          ? formatPropertyIdentity(
+              {
+                apartment_number: elDetailProperty.apartment_number,
+                section_code: elDetailProperty.section_code,
+                block_code: elDetailProperty.block_code,
+              },
+              t,
+            )
+          : t('account.elMeter');
+        const elDetailTitleMeta = detailElMeter
+          ? displayElectricityMeterNumber(detailElMeter.meter_number) || detailElMeter.meter_number
+          : undefined;
+
+        const writeElMeterDetailToUrl = (meterId: string | null, property: number | '') => {
+          if (typeof window === 'undefined') return;
+          const params = new URLSearchParams(window.location.search);
+          params.set('section', 'электроэнергия');
+          params.set('tab', 'meter');
+          if (meterId) params.set('meter', meterId);
+          else params.delete('meter');
+          if (property === '' || property == null) params.delete('property');
+          else params.set('property', String(property));
+          const qs = params.toString();
+          const url = qs ? `${pathname}?${qs}` : pathname;
+          window.history.replaceState(window.history.state, '', url);
+        };
+
+        const openElMeterDetail = (row: ElectricityMeterRegisterRow, rowEl: HTMLElement | null) => {
+          elMetersListScrollTopRef.current =
+            elMetersListScrollRef.current?.scrollTop ?? window.scrollY;
+          elMeterReturnFocusRef.current = rowEl;
+          setShowElAssign(false);
+          setShowElReplace(false);
+          setElMeterPropertyId(String(row.propertyId));
+          setElDetailMeterId(row.meterId);
+          writeElMeterDetailToUrl(row.meterId, row.propertyId);
+        };
+
+        const closeElMeterDetail = (opts?: { keepScroll?: boolean }) => {
+          setElDetailMeterId(null);
+          setElMeterPropertyId('');
+          setShowElAssign(false);
+          setShowElReplace(false);
+          writeElMeterDetailToUrl(null, '');
+          const keepScroll = opts?.keepScroll !== false;
+          if (keepScroll) {
+            requestAnimationFrame(() => {
+              if (elMetersListScrollRef.current) {
+                elMetersListScrollRef.current.scrollTop = elMetersListScrollTopRef.current;
+              } else {
+                window.scrollTo({ top: elMetersListScrollTopRef.current });
+              }
+            });
+          }
+        };
+
+        const canElMeter = canManageElectricityMeter(staffRole, staffActive);
+        const fieldClass = adminFieldClass;
+        const elNeedsInitial =
+          !!detailElMeter &&
+          (detailElMeter as { opening_confirmed_at?: string | null }).opening_confirmed_at == null;
+        const elMeterDetailOpen = Boolean(selectedElId);
+
+        const meterPanel = (
+          <>
+            <AdminElectricityMetersRegister
+              supabase={supabase}
+              properties={properties}
+              canOperate
+              focusMeterId={elDetailMeterId}
+              listScrollRef={elMetersListScrollRef}
+              onOpenMeter={openElMeterDetail}
+            />
+            <WorkplaceCardShell
+              open={elMeterDetailOpen}
+              entityKey={elDetailMeterId ?? `apt-${selectedElId || 'meter'}`}
+              title={elDetailTitle}
+              titleMeta={elDetailTitleMeta}
+              closeLabel={t('admin.waterMetersDetailClose')}
+              onClose={() => closeElMeterDetail()}
+              onRequestClose={() => closeElMeterDetail()}
+              returnFocusRef={elMeterReturnFocusRef}
+            >
+              <div className="space-y-4">
+                <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
+                  {t('account.elMeter')}
+                </p>
+                {elNeedsInitial ? (
+                  <AdminInlineAlert tone="warning">
+                    {t('admin.openingStatus_needs_initial_readings')}
+                  </AdminInlineAlert>
+                ) : null}
+                {!detailElMeter ? (
+                  <AdminEmptyState title={t('admin.noElectricityMeter')} />
+                ) : (
+                  <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                    <div>
+                      <div className="text-[11px] text-muted">{t('account.elMeterNumber')}</div>
+                      <div className="mt-0.5 font-semibold tabular-nums">
+                        {displayElectricityMeterNumber(detailElMeter.meter_number) || '—'}
+                      </div>
                     </div>
-                  ) : null}
-                  {!activeEl ? (
-                    <div className="mt-3">
-                      <AdminEmptyState
-                        title={
-                          elNeedsInitial
-                            ? t('admin.openingStatus_needs_initial_readings')
-                            : t('admin.noElectricityMeter')
-                        }
-                      />
-                    </div>
-                  ) : (
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-sm">
-                      <div>
-                        <div className="text-[11px] text-muted">{t('account.elMeterNumber')}</div>
-                        <div className="mt-0.5 font-semibold tabular-nums">{displayElectricityMeterNumber(activeEl.meter_number)}</div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] text-muted">{t('account.elInstalledAt')}</div>
-                        <div className="mt-0.5 tabular-nums">{formatOwnerDate(activeEl.installed_at)}</div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] text-muted">{t('account.elInitialDay')}</div>
-                        <div className="mt-0.5 tabular-nums">{formatKwh(Number(activeEl.initial_day_reading), locale)}</div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] text-muted">{t('account.elInitialNight')}</div>
-                        <div className="mt-0.5 tabular-nums">{formatKwh(Number(activeEl.initial_night_reading), locale)}</div>
+                    <div>
+                      <div className="text-[11px] text-muted">{t('account.elInstalledAt')}</div>
+                      <div className="mt-0.5 tabular-nums">
+                        {formatOwnerDate(detailElMeter.installed_at)}
                       </div>
                     </div>
-                  )}
-                  {canElMeter && (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {!activeEl && (
-                        <button
-                          type="button"
-                          onClick={() => { setShowElAssign((v) => !v); setShowElReplace(false); if (!elMeterPropertyId) setElMeterPropertyId(selectedElId); }}
-                          className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover"
-                        >
-                          {t('account.elAssignMeter')}
-                        </button>
-                      )}
-                      {activeEl && (
-                        <button
-                          type="button"
-                          onClick={() => { setShowElReplace((v) => !v); setShowElAssign(false); if (!elMeterPropertyId) setElMeterPropertyId(selectedElId); }}
-                          className="rounded-xl border border-border px-4 py-2 text-sm text-secondary hover:bg-hover"
-                        >
-                          {t('account.elReplaceMeter')}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {canElMeter && showElAssign && (
-                    <form onSubmit={handleAssignElectricityMeter} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                      <input className={fieldClass} placeholder={t('account.elMeterNumber')} value={elMeterNumber} onChange={(e) => setElMeterNumber(e.target.value)} required />
-                      <input className={fieldClass} type="number" min="0" step="0.001" placeholder={t('account.elInitialDay')} value={elInitialDay} onChange={(e) => setElInitialDay(e.target.value)} required />
-                      <input className={fieldClass} type="number" min="0" step="0.001" placeholder={t('account.elInitialNight')} value={elInitialNight} onChange={(e) => setElInitialNight(e.target.value)} required />
-                      <input className={fieldClass} type="date" max={todayIsoDate()} value={elInstalledAt} onChange={(e) => setElInstalledAt(e.target.value)} required />
-                      <div className="flex gap-2 sm:col-span-2 lg:col-span-4">
-                        <button type="submit" disabled={elMeterBusy} className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50">
-                          {elMeterBusy ? t('common.saving') : t('common.save')}
-                        </button>
-                        <button type="button" onClick={() => setShowElAssign(false)} className="rounded-lg border border-border px-4 py-2 text-sm text-secondary hover:bg-hover">
-                          {t('common.cancel')}
-                        </button>
+                    <div>
+                      <div className="text-[11px] text-muted">{t('account.elInitialDay')}</div>
+                      <div className="mt-0.5 tabular-nums">
+                        {formatKwh(Number(detailElMeter.initial_day_reading), locale)}
                       </div>
-                    </form>
-                  )}
-                  {canElMeter && showElReplace && activeEl && (
-                    <form onSubmit={handleReplaceElectricityMeter} className="mt-4 grid gap-3 sm:grid-cols-2">
-                      <input className={fieldClass} placeholder={t('admin.newMeterNumber')} value={elReplaceNumber} onChange={(e) => setElReplaceNumber(e.target.value)} required />
-                      <input className={fieldClass} type="number" min="0" step="0.001" placeholder={t('account.elInitialDay')} value={elReplaceDay} onChange={(e) => setElReplaceDay(e.target.value)} required />
-                      <input className={fieldClass} type="number" min="0" step="0.001" placeholder={t('account.elInitialNight')} value={elReplaceNight} onChange={(e) => setElReplaceNight(e.target.value)} required />
-                      <input className={fieldClass} type="date" max={todayIsoDate()} value={elReplaceDate} onChange={(e) => setElReplaceDate(e.target.value)} required />
-                      <input className={fieldClass} placeholder={t('account.elReplaceReason')} value={elReplaceReason} onChange={(e) => setElReplaceReason(e.target.value)} required />
-                      <div className="flex gap-2 sm:col-span-2">
-                        <button type="submit" disabled={elMeterBusy} className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50">
-                          {elMeterBusy ? t('common.saving') : t('common.save')}
-                        </button>
-                        <button type="button" onClick={() => setShowElReplace(false)} className="rounded-lg border border-border px-4 py-2 text-sm text-secondary hover:bg-hover">
-                          {t('common.cancel')}
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                  <p className="mt-5 text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('admin.utilMeterHistory')}</p>
-                  {retiredEl.length === 0 ? (
-                    <div className="mt-3">
-                      <AdminEmptyState title={t('admin.utilNoMeterHistory')} />
                     </div>
-                  ) : (
-                    <div className="mt-3 overflow-x-auto">
-                      <table className="w-full min-w-[28rem] text-sm">
-                        <thead>
-                          <tr className="text-left text-xs text-muted">
-                            <th className="py-2 pr-3">{t('account.elMeterNumber')}</th>
-                            <th className="py-2 pr-3">{t('account.elInstalledAt')}</th>
-                            <th className="py-2 pr-3">{t('account.elInitialDay')}</th>
-                            <th className="py-2 pr-3">{t('account.elInitialNight')}</th>
-                            <th className="py-2 pr-3">{t('admin.date')}</th>
-                            <th className="py-2 pr-3">{t('admin.note')}</th>
+                    <div>
+                      <div className="text-[11px] text-muted">{t('account.elInitialNight')}</div>
+                      <div className="mt-0.5 tabular-nums">
+                        {formatKwh(Number(detailElMeter.initial_night_reading), locale)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-muted">{t('admin.elLastDay')}</div>
+                      <div className="mt-0.5 tabular-nums">
+                        {elShellReadings.currentDay == null
+                          ? '—'
+                          : formatKwh(elShellReadings.currentDay, locale)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-muted">{t('admin.elLastNight')}</div>
+                      <div className="mt-0.5 tabular-nums">
+                        {elShellReadings.currentNight == null
+                          ? '—'
+                          : formatKwh(elShellReadings.currentNight, locale)}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {canElMeter ? (
+                  <div className="flex flex-wrap gap-2">
+                    {!detailElMeter || detailElMeter.retired_at ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowElAssign((v) => !v);
+                          setShowElReplace(false);
+                        }}
+                        className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover"
+                      >
+                        {t('account.elAssignMeter')}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowElReplace((v) => !v);
+                          setShowElAssign(false);
+                        }}
+                        className="rounded-xl border border-border px-4 py-2 text-sm text-secondary hover:bg-hover"
+                      >
+                        {t('account.elReplaceMeter')}
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+                {canElMeter && showElAssign ? (
+                  <form
+                    onSubmit={handleAssignElectricityMeter}
+                    className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                  >
+                    <input
+                      className={fieldClass}
+                      placeholder={t('account.elMeterNumber')}
+                      value={elMeterNumber}
+                      onChange={(e) => setElMeterNumber(e.target.value)}
+                      required
+                    />
+                    <input
+                      className={fieldClass}
+                      type="number"
+                      min="0"
+                      step="0.001"
+                      placeholder={t('account.elInitialDay')}
+                      value={elInitialDay}
+                      onChange={(e) => setElInitialDay(e.target.value)}
+                      required
+                    />
+                    <input
+                      className={fieldClass}
+                      type="number"
+                      min="0"
+                      step="0.001"
+                      placeholder={t('account.elInitialNight')}
+                      value={elInitialNight}
+                      onChange={(e) => setElInitialNight(e.target.value)}
+                      required
+                    />
+                    <input
+                      className={fieldClass}
+                      type="date"
+                      max={todayIsoDate()}
+                      value={elInstalledAt}
+                      onChange={(e) => setElInstalledAt(e.target.value)}
+                      required
+                    />
+                    <div className="flex gap-2 sm:col-span-2 lg:col-span-4">
+                      <button
+                        type="submit"
+                        disabled={elMeterBusy}
+                        className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
+                      >
+                        {elMeterBusy ? t('common.saving') : t('common.save')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowElAssign(false)}
+                        className="rounded-lg border border-border px-4 py-2 text-sm text-secondary hover:bg-hover"
+                      >
+                        {t('common.cancel')}
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+                {canElMeter && showElReplace && detailElMeter && !detailElMeter.retired_at ? (
+                  <form onSubmit={handleReplaceElectricityMeter} className="grid gap-3 sm:grid-cols-2">
+                    <input
+                      className={fieldClass}
+                      placeholder={t('admin.newMeterNumber')}
+                      value={elReplaceNumber}
+                      onChange={(e) => setElReplaceNumber(e.target.value)}
+                      required
+                    />
+                    <input
+                      className={fieldClass}
+                      type="number"
+                      min="0"
+                      step="0.001"
+                      placeholder={t('account.elInitialDay')}
+                      value={elReplaceDay}
+                      onChange={(e) => setElReplaceDay(e.target.value)}
+                      required
+                    />
+                    <input
+                      className={fieldClass}
+                      type="number"
+                      min="0"
+                      step="0.001"
+                      placeholder={t('account.elInitialNight')}
+                      value={elReplaceNight}
+                      onChange={(e) => setElReplaceNight(e.target.value)}
+                      required
+                    />
+                    <input
+                      className={fieldClass}
+                      type="date"
+                      max={todayIsoDate()}
+                      value={elReplaceDate}
+                      onChange={(e) => setElReplaceDate(e.target.value)}
+                      required
+                    />
+                    <input
+                      className={fieldClass}
+                      placeholder={t('account.elReplaceReason')}
+                      value={elReplaceReason}
+                      onChange={(e) => setElReplaceReason(e.target.value)}
+                      required
+                    />
+                    <div className="flex gap-2 sm:col-span-2">
+                      <button
+                        type="submit"
+                        disabled={elMeterBusy}
+                        className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
+                      >
+                        {elMeterBusy ? t('common.saving') : t('common.save')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowElReplace(false)}
+                        className="rounded-lg border border-border px-4 py-2 text-sm text-secondary hover:bg-hover"
+                      >
+                        {t('common.cancel')}
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+                <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
+                  {t('admin.utilMeterHistory')}
+                </p>
+                {retiredEl.length === 0 ? (
+                  <AdminEmptyState title={t('admin.utilNoMeterHistory')} />
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[28rem] text-sm">
+                      <thead>
+                        <tr className="text-left text-xs text-muted">
+                          <th className="py-2 pr-3">{t('account.elMeterNumber')}</th>
+                          <th className="py-2 pr-3">{t('account.elInstalledAt')}</th>
+                          <th className="py-2 pr-3">{t('account.elInitialDay')}</th>
+                          <th className="py-2 pr-3">{t('account.elInitialNight')}</th>
+                          <th className="py-2 pr-3">{t('admin.date')}</th>
+                          <th className="py-2 pr-3">{t('admin.note')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {retiredEl.map((row) => (
+                          <tr key={row.id} className="border-t border-border">
+                            <td className="py-2 pr-3 tabular-nums">
+                              {displayElectricityMeterNumber(row.meter_number)}
+                            </td>
+                            <td className="py-2 pr-3 tabular-nums">
+                              {formatOwnerDate(row.installed_at)}
+                            </td>
+                            <td className="py-2 pr-3 tabular-nums">
+                              {formatKwh(Number(row.initial_day_reading), locale)}
+                            </td>
+                            <td className="py-2 pr-3 tabular-nums">
+                              {formatKwh(Number(row.initial_night_reading), locale)}
+                            </td>
+                            <td className="py-2 pr-3 tabular-nums">
+                              {formatOwnerDate(row.retired_at)}
+                            </td>
+                            <td className="py-2 pr-3 text-secondary">
+                              {row.replacement_reason ?? '—'}
+                            </td>
                           </tr>
-                        </thead>
-                        <tbody>
-                          {retiredEl.map((row) => (
-                            <tr key={row.id} className="border-t border-border">
-                              <td className="py-2 pr-3 tabular-nums">{displayElectricityMeterNumber(row.meter_number)}</td>
-                              <td className="py-2 pr-3 tabular-nums">{formatOwnerDate(row.installed_at)}</td>
-                              <td className="py-2 pr-3 tabular-nums">{formatKwh(Number(row.initial_day_reading), locale)}</td>
-                              <td className="py-2 pr-3 tabular-nums">{formatKwh(Number(row.initial_night_reading), locale)}</td>
-                              <td className="py-2 pr-3 tabular-nums">{formatOwnerDate(row.retired_at)}</td>
-                              <td className="py-2 pr-3 text-secondary">{row.replacement_reason ?? '—'}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-                </div>
-              );
-            })();
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </WorkplaceCardShell>
+          </>
+        );
 
         const readingsHistoryBlock = (
           <div className="space-y-3">
@@ -5102,8 +5336,13 @@ function AdminPortal() {
               if (typeof window === 'undefined') return;
               const params = new URLSearchParams(window.location.search);
               params.set('section', 'электроэнергия');
-              if (id === '' || id == null) params.delete('property');
-              else params.set('property', String(id));
+              if (id === '' || id == null) {
+                params.delete('property');
+                params.delete('meter');
+                setElDetailMeterId(null);
+              } else {
+                params.set('property', String(id));
+              }
               const qs = params.toString();
               const url = qs ? `${pathname}?${qs}` : pathname;
               window.history.replaceState(window.history.state, '', url);

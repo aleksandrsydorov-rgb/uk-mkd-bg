@@ -56,10 +56,14 @@ async function pageState(page) {
   return page.evaluate(() => {
     const url = new URL(window.location.href);
     const tabs = document.querySelector('.section-panel-tabs-scroll, [role="tablist"]');
-    const payBtns = [...document.querySelectorAll('button')].filter((b) =>
-      /оплат|payment|плащане/i.test(b.textContent || '') &&
-      /зарег|record|рег/i.test(b.textContent || ''),
-    );
+    const payBtns = [...document.querySelectorAll('button')].filter((b) => {
+      const aria = b.getAttribute('aria-label') || '';
+      const text = b.textContent || '';
+      return (
+        /Зарегистрировать оплату|Register payment|Регистриране на плащане/i.test(aria) ||
+        (/оплат|payment|плащане/i.test(text) && /зарег|record|рег/i.test(text))
+      );
+    });
     const table = document.querySelector('main table');
     const modal = document.querySelector('[data-admin-modal-overlay="true"]');
     const cardShell = document.querySelector('[data-workplace-card-shell="true"], [data-apartment-card-overlay="true"]');

@@ -85,6 +85,7 @@ import {
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
+import { RegisterPaymentIconButton } from '@/components/admin/RegisterPaymentIconButton';
 import {
   emptyReceiptPayFields,
   PaymentReceiptPayFields,
@@ -1937,8 +1938,7 @@ export function AdminSupportFeeWorkplace({
             </div>
           </dl>
           <div className="mt-4">
-            <AdminPrimaryButton
-              type="button"
+            <RegisterPaymentIconButton
               disabled={!canPay || supportFeeMissing}
               onClick={() => {
                 setPayOpen((open) => {
@@ -1947,9 +1947,7 @@ export function AdminSupportFeeWorkplace({
                   return next;
                 });
               }}
-            >
-              {t('admin.feeRegisterPay')}
-            </AdminPrimaryButton>
+            />
             {!canPay ? <p className="mt-2 text-xs text-warning">{t('admin.feePayWho')}</p> : null}
           </div>
           {lastPayAmountLabel ? (

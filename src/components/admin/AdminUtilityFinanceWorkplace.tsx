@@ -57,7 +57,6 @@ import {
   AdminPrimaryButton,
   AdminSecondaryButton,
   AdminTableShell,
-  adminBtnSecondaryClass,
   adminCardClass,
   adminFieldClass,
   adminTableCellClass,
@@ -85,6 +84,7 @@ import {
 } from '@/lib/paymentReceipts/afterPayment';
 import type { PaymentReceiptRow } from '@/lib/paymentReceipts/types';
 import { PropertyIdentityLink } from '@/components/admin/PropertyIdentityLink';
+import { RegisterPaymentIconButton } from '@/components/admin/RegisterPaymentIconButton';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 
@@ -1035,18 +1035,12 @@ export function AdminUtilityFinanceWorkplace({
                       {formatEur(Math.abs(row.balanceEur), locale)}
                     </td>
                     {listPaymentAction ? (
-                      <td className={`${adminTableCellClass} whitespace-nowrap`}>
-                        <button
-                          type="button"
-                          className={`${adminBtnSecondaryClass} px-2.5 py-1.5 text-xs`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openPayPopup(row.propertyId, e.currentTarget);
-                          }}
-                          onKeyDown={(e) => e.stopPropagation()}
-                        >
-                          {t('admin.recordPayment')}
-                        </button>
+                      <td className={`${adminTableCellClass} text-center`}>
+                        <div className="flex justify-center">
+                          <RegisterPaymentIconButton
+                            onClick={(e) => openPayPopup(row.propertyId, e.currentTarget)}
+                          />
+                        </div>
                       </td>
                     ) : null}
                   </tr>
@@ -1063,18 +1057,18 @@ export function AdminUtilityFinanceWorkplace({
                   {listPaymentAction ? (
                     <>
                       <col className="w-[5%]" />
-                      <col className="w-[6%]" />
-                      <col className="w-[11%]" />
-                      <col className="w-[6%]" />
-                      <col className="w-[6%]" />
-                      <col className="w-[6%]" />
-                      <col className="w-[6%]" />
-                      <col className="w-[6%]" />
-                      <col className="w-[6%]" />
                       <col className="w-[7%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[15%]" />
+                      <col className="w-[12%]" />
+                      <col className="w-[6.5%]" />
+                      <col className="w-[6.5%]" />
+                      <col className="w-[6.5%]" />
+                      <col className="w-[6.5%]" />
+                      <col className="w-[6.5%]" />
+                      <col className="w-[6.5%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[52px]" />
                     </>
                   ) : (
                     <>
@@ -1164,20 +1158,12 @@ export function AdminUtilityFinanceWorkplace({
                         {formatEur(Math.abs(row.balanceEur), locale)}
                       </td>
                       {listPaymentAction ? (
-                        <td className="overflow-visible px-1 py-1.5 align-middle text-center">
-                          <button
-                            type="button"
-                            title={t('admin.recordPayment')}
-                            aria-label={t('admin.recordPayment')}
-                            className={`${adminBtnSecondaryClass} max-w-full whitespace-normal px-1.5 py-1 text-center text-[11px] leading-tight`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openPayPopup(row.propertyId, e.currentTarget);
-                            }}
-                            onKeyDown={(e) => e.stopPropagation()}
-                          >
-                            {t('admin.recordPaymentDense')}
-                          </button>
+                        <td className="overflow-visible px-0.5 py-1 align-middle text-center">
+                          <div className="flex justify-center">
+                            <RegisterPaymentIconButton
+                              onClick={(e) => openPayPopup(row.propertyId, e.currentTarget)}
+                            />
+                          </div>
                         </td>
                       ) : null}
                     </tr>
@@ -1282,18 +1268,10 @@ export function AdminUtilityFinanceWorkplace({
                       ))}
                     </dl>
                     {listPaymentAction ? (
-                      <div className="mt-3">
-                        <button
-                          type="button"
-                          className={`${adminBtnSecondaryClass} w-full px-2.5 py-1.5 text-xs`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openPayPopup(row.propertyId, e.currentTarget);
-                          }}
-                          onKeyDown={(e) => e.stopPropagation()}
-                        >
-                          {t('admin.recordPayment')}
-                        </button>
+                      <div className="mt-3 flex justify-center">
+                        <RegisterPaymentIconButton
+                          onClick={(e) => openPayPopup(row.propertyId, e.currentTarget)}
+                        />
                       </div>
                     ) : null}
                   </li>

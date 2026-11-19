@@ -1,13 +1,13 @@
 'use client';
 
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Tooltip } from '@/components/ui/Tooltip';
 
 type Props = {
   icon: LucideIcon;
   label: string;
-  onClick?: () => void;
+  onClick?: (e: MouseEvent<HTMLButtonElement>) => void;
   disabled?: boolean;
   busy?: boolean;
   className?: string;

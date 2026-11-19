@@ -83,6 +83,7 @@ import {
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
+import { RegisterPaymentIconButton } from '@/components/admin/RegisterPaymentIconButton';
 import { readBulkAccrualSummary } from '@/lib/bulkAccrual';
 import {
   emptyReceiptPayFields,
@@ -1765,9 +1766,9 @@ export function AdminCapital({
             )}
           </dl>
           <div className="mt-4">
-            <AdminPrimaryButton
-              type="button"
+            <RegisterPaymentIconButton
               disabled={payBusy}
+              busy={payBusy}
               onClick={() => {
                 setPayOpen((open) => {
                   const next = !open;
@@ -1777,9 +1778,7 @@ export function AdminCapital({
                   return next;
                 });
               }}
-            >
-              {t('admin.capitalRegisterPay')}
-            </AdminPrimaryButton>
+            />
           </div>
           {lastPayAmountLabel ? (
             <div className="mt-3">

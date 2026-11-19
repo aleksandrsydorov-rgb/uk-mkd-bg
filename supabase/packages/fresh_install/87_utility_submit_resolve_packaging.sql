@@ -498,7 +498,8 @@ create or replace function public.submit_electricity_reading(
   p_day_reading numeric,
   p_night_reading numeric,
   p_reading_date date,
-  p_idempotency_key uuid
+  p_idempotency_key uuid,
+  p_meter_id uuid default null
 )
 returns table (
   day_reading_id bigint,
@@ -541,6 +542,7 @@ declare
   v_night_id bigint;
   v_now timestamptz := now();
   v_meter public.electricity_meters%rowtype;
+  v_meter_count integer;
   v_resolved record;
   v_version_id uuid;
   v_day_rate numeric;
@@ -627,15 +629,39 @@ begin
     raise exception 'Property not found.';
   end if;
 
-  select m.*
-    into v_meter
-  from public.electricity_meters as m
-  where m.property_id = p_property_id
-    and m.retired_at is null
-  for update;
+  if p_meter_id is not null then
+    select m.*
+      into v_meter
+    from public.electricity_meters as m
+    where m.id = p_meter_id
+      and m.property_id = p_property_id
+      and m.retired_at is null
+    for update;
 
-  if not found then
-    raise exception 'Electricity meter is not assigned.';
+    if not found then
+      raise exception 'Electricity meter not found for property.';
+    end if;
+  else
+    select count(*)::integer
+      into v_meter_count
+    from public.electricity_meters as m
+    where m.property_id = p_property_id
+      and m.retired_at is null;
+
+    if v_meter_count = 0 then
+      raise exception 'Electricity meter is not assigned.';
+    end if;
+
+    if v_meter_count > 1 then
+      raise exception 'Multiple active electricity meters; meter_id is required.';
+    end if;
+
+    select m.*
+      into v_meter
+    from public.electricity_meters as m
+    where m.property_id = p_property_id
+      and m.retired_at is null
+    for update;
   end if;
 
   if p_reading_date < v_meter.installed_at then
@@ -662,7 +688,11 @@ begin
        or v_existing_day.value is distinct from v_day
        or v_existing_night.value is distinct from v_night
        or v_existing_day.reading_date is distinct from p_reading_date
-       or v_existing_night.reading_date is distinct from p_reading_date then
+       or v_existing_night.reading_date is distinct from p_reading_date
+       or (p_meter_id is not null and (
+            v_existing_day.electricity_meter_id is distinct from p_meter_id
+            or v_existing_night.electricity_meter_id is distinct from p_meter_id
+          )) then
       raise exception 'Idempotency key conflict.';
     end if;
 
@@ -896,8 +926,8 @@ begin
 end;
 $fn$;
 
-revoke all on function public.submit_electricity_reading(bigint, numeric, numeric, date, uuid) from public;
-revoke all on function public.submit_electricity_reading(bigint, numeric, numeric, date, uuid) from anon;
-grant execute on function public.submit_electricity_reading(bigint, numeric, numeric, date, uuid) to authenticated;
+revoke all on function public.submit_electricity_reading(bigint, numeric, numeric, date, uuid, uuid) from public;
+revoke all on function public.submit_electricity_reading(bigint, numeric, numeric, date, uuid, uuid) from anon;
+grant execute on function public.submit_electricity_reading(bigint, numeric, numeric, date, uuid, uuid) to authenticated;
 
 commit;

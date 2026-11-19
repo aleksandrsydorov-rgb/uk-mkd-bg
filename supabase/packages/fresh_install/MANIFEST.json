@@ -254,7 +254,7 @@
     "public.get_electricity_balance(bigint)",
     "public.record_electricity_payment(bigint,numeric,text,uuid)",
     "public.submit_water_reading(bigint,numeric,date,uuid)",
-    "public.submit_electricity_reading(bigint,numeric,numeric,date,uuid)",
+    "public.submit_electricity_reading(bigint,numeric,numeric,date,uuid,uuid)",
     "public.install_bootstrap_claim_first_admin(text,text)",
     "public.install_bootstrap_set_approval(text,text)",
     "public.email_core_is_ready()",

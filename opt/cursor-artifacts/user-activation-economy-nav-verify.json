@@ -1,0 +1,47 @@
+[
+  {
+    "check": "deep-link opens user activation",
+    "ok": true,
+    "detail": "http://127.0.0.1:3078/admin?section=%D0%B0%D0%BA%D1%82%D0%B8%D0%B2%D0%B0%D1%86%D0%B8%D1%8F"
+  },
+  {
+    "check": "economy expanded on activation",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "activation leaf active",
+    "ok": true,
+    "detail": "[\"Активация пользователей\"]"
+  },
+  {
+    "check": "not duplicated under system",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "activation after service lock before reporting",
+    "ok": true,
+    "detail": "Расходы УК → Бюджет → Тарифы → Блокировка услуг → Активация пользователей → Отчётность"
+  },
+  {
+    "check": "settings access hub still reaches activation",
+    "ok": true,
+    "detail": "http://127.0.0.1:3078/admin?section=%D0%B0%D0%BA%D1%82%D0%B8%D0%B2%D0%B0%D1%86%D0%B8%D1%8F"
+  },
+  {
+    "check": "mobile deep-link page loads",
+    "ok": true,
+    "detail": "http://127.0.0.1:3078/admin?section=%D0%B0%D0%BA%D1%82%D0%B8%D0%B2%D0%B0%D1%86%D0%B8%D1%8F"
+  },
+  {
+    "check": "sidebar keeps section on activation page",
+    "ok": true,
+    "detail": "{\"urlOk\":true,\"active\":true}"
+  },
+  {
+    "check": "RU/EN/BG uaTitle",
+    "ok": true,
+    "detail": ""
+  }
+]

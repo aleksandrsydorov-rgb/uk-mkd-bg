@@ -126,6 +126,8 @@ export function buildAdminNavGroups(f: AdminNavFlags): AdminNavGroup[] {
         ...(f.showTariffs ? (['тарифы'] as const) : []),
         // Service lock: same section URL/ACL; moved from Objects into Economy.
         ...(f.showServiceLock ? (['блокировка'] as const) : []),
+        // User activation: same section URL/ACL; moved from System into Economy.
+        ...(f.showUserActivation ? (['активация'] as const) : []),
         ...(f.showReporting ? (['отчётность'] as const) : []),
       ]),
     },
@@ -179,7 +181,6 @@ export function buildAdminNavGroups(f: AdminNavFlags): AdminNavGroup[] {
         ...(f.showNotifications ? (['уведомления'] as const) : []),
         ...(f.showInitialSetup ? (['начальная_настройка'] as const) : []),
         ...(f.showPlatform ? (['платформа'] as const) : []),
-        ...(f.showUserActivation ? (['активация'] as const) : []),
       ]),
     },
   ];

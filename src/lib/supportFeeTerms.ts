@@ -47,22 +47,24 @@ export function computeSupportFeeObligationBreakdown(input: {
   inStandardEarlyWindow: boolean;
 }): {
   base: number;
-  discountBasis: 'none' | 'policy_preview' | 'policy_applied' | 'individual';
+  discountBasis: 'none' | 'policy_preview' | 'policy_eligible' | 'policy_applied' | 'individual';
   discountPercent: number;
   discountAmount: number;
-  surchargeBasis: 'none' | 'policy_preview' | 'applied' | 'waived';
+  surchargeBasis: 'none' | 'policy_preview' | 'policy_eligible' | 'applied' | 'waived';
   surchargePercent: number;
   surchargeAmount: number;
   obligation: number;
   paid: number;
   remaining: number;
+  amountDue: number;
   amountNeededForEarly: number | null;
 } {
   const base = round2(input.baseAmount);
   const paid = round2(Math.max(0, input.paidTowardAssessment));
   const ind = Number(input.individualDiscountPercent) || 0;
 
-  let discountBasis: 'none' | 'policy_preview' | 'policy_applied' | 'individual' = 'none';
+  let discountBasis: 'none' | 'policy_preview' | 'policy_eligible' | 'policy_applied' | 'individual' =
+    'none';
   let discountPercent = 0;
   let discountAmount = 0;
 
@@ -75,7 +77,7 @@ export function computeSupportFeeObligationBreakdown(input: {
     discountPercent = Number(input.policyDiscountPercent) || 0;
     discountAmount = round2(input.earlyDiscountApplied);
   } else if (input.inStandardEarlyWindow && (Number(input.policyDiscountPercent) || 0) > 0) {
-    discountBasis = 'policy_preview';
+    discountBasis = 'policy_eligible';
     discountPercent = Number(input.policyDiscountPercent) || 0;
     discountAmount = round2((base * discountPercent) / 100);
   }
@@ -93,12 +95,17 @@ export function computeSupportFeeObligationBreakdown(input: {
     surchargeAmount = round2(input.surchargeAmountApplied);
   }
 
-  const obligation = round2(base + surchargeAmount - (discountBasis === 'policy_preview' ? 0 : discountAmount));
-  // Preview discount does not reduce obligation until applied; show needed-to-pay for early.
+  // Display totals always include eligible discount (form is not a ledger write).
+  const obligation = round2(base + surchargeAmount - discountAmount);
   const amountNeededForEarly =
-    discountBasis === 'policy_preview' && input.earlyAmount != null
+    (discountBasis === 'policy_preview' || discountBasis === 'policy_eligible') &&
+    input.earlyAmount != null
       ? round2(Math.max(0, Number(input.earlyAmount) - paid))
       : null;
+  const amountDue =
+    amountNeededForEarly != null
+      ? amountNeededForEarly
+      : round2(Math.max(0, input.remainingDue));
 
   return {
     base,
@@ -108,9 +115,10 @@ export function computeSupportFeeObligationBreakdown(input: {
     surchargeBasis,
     surchargePercent,
     surchargeAmount,
-    obligation: discountBasis === 'policy_preview' ? base + surchargeAmount : obligation,
+    obligation,
     paid,
-    remaining: round2(Math.max(0, input.remainingDue)),
+    remaining: amountDue,
+    amountDue,
     amountNeededForEarly,
   };
 }

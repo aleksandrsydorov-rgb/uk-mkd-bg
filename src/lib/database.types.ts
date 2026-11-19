@@ -5232,6 +5232,14 @@ export interface Database {
         };
         Returns: Json;
       };
+      quote_support_fee_year_payment: {
+        Args: {
+          p_property_id: number;
+          p_billing_year: number;
+          p_effective_at?: string | null;
+        };
+        Returns: Json;
+      };
       charge_support_fee: {
         Args: { p_property_id: number; p_period: string };
         Returns: Json;

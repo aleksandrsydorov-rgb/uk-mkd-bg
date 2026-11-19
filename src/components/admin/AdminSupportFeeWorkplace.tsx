@@ -127,7 +127,9 @@ import { AdminSupportFeePolicyEditor } from '@/components/admin/AdminSupportFeeP
 import {
   SupportFeeIndividualTermsEditor,
   SupportFeePayCalcBlock,
+  type SupportFeePayQuoteView,
 } from '@/components/admin/SupportFeePayCalcBlock';
+import { SupportFeePaymentFields } from '@/components/admin/SupportFeePaymentFields';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { canPublishSupportTariff } from '@/lib/tariffs';
 import {
@@ -135,6 +137,11 @@ import {
   type SupportFeeIndividualDiscountPct,
   type SupportFeeSurchargeMode,
 } from '@/lib/supportFeeTerms';
+import {
+  isSupportFeePayEffectiveDateAllowed,
+  sofiaCalendarYmd,
+  supportFeePayEffectiveAtIso,
+} from '@/lib/supportFeePayDate';
 
 /** URL-routable tabs. `register` aliases `overview` for legacy deep links. `finance` is Финансы entry. */
 export type SupportFeeWorkplaceTab =
@@ -394,15 +401,12 @@ export function AdminSupportFeeWorkplace({
   const [payOpen, setPayOpen] = useState(false);
   const [payBusy, setPayBusy] = useState(false);
   const [payAmount, setPayAmount] = useState('');
+  const [payAmountDirty, setPayAmountDirty] = useState(false);
   const [payNote, setPayNote] = useState('');
-  const [payEffectiveDate, setPayEffectiveDate] = useState(() =>
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Europe/Sofia',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date()),
-  );
+  const [payEffectiveDate, setPayEffectiveDate] = useState(() => sofiaCalendarYmd());
+  const [payQuote, setPayQuote] = useState<SupportFeePayQuoteView | null>(null);
+  const [payQuoteFp, setPayQuoteFp] = useState<string | null>(null);
+  const [payStaleArmed, setPayStaleArmed] = useState(false);
   const [payWaiveAssessmentId, setPayWaiveAssessmentId] = useState<string>('');
   const [payWaiveReason, setPayWaiveReason] = useState('');
   const [termsAssessmentId, setTermsAssessmentId] = useState<string>('');
@@ -841,8 +845,12 @@ export function AdminSupportFeeWorkplace({
     setTermsSurchargeMode('policy');
     setTermsDiscountPct(0);
     setPayOpen(true);
-    const due = outstandingByProperty.get(id) ?? 0;
-    setPayAmount(due > 0 ? due.toFixed(2) : '');
+    setPayEffectiveDate(sofiaCalendarYmd());
+    setPayAmountDirty(false);
+    setPayAmount('');
+    setPayQuote(null);
+    setPayQuoteFp(null);
+    setPayStaleArmed(false);
     setPayNote('');
     clearVoidPanel();
     clearRestorePanel();
@@ -1200,7 +1208,10 @@ export function AdminSupportFeeWorkplace({
           paidTowardAssessment={paid}
           remainingDue={Number(focus.remaining_due)}
           earlyAmount={Number(focus.early_amount)}
-          inStandardEarlyWindow={standardEarlyWindow}
+          inStandardEarlyWindow={payQuote?.earlyEligible ?? standardEarlyWindow}
+          quote={
+            payQuote && payQuote.billingYear === Number(focus.billing_year) ? payQuote : null
+          }
         />
         <SupportFeeIndividualTermsEditor
           billingYear={Number(focus.billing_year)}
@@ -1243,6 +1254,72 @@ export function AdminSupportFeeWorkplace({
     return hasYear ? prefer : null;
   }
 
+  const refreshPayQuote = useCallback(
+    async (forPropertyId: number, ymd: string, billingYear: number | null) => {
+      if (!(forPropertyId > 0) || billingYear == null) {
+        setPayQuote(null);
+        setPayQuoteFp(null);
+        return null;
+      }
+      const { data, error: qErr } = await supabase.rpc('quote_support_fee_year_payment', {
+        p_property_id: forPropertyId,
+        p_billing_year: billingYear,
+        p_effective_at: supportFeePayEffectiveAtIso(ymd),
+      });
+      if (qErr) {
+        console.warn('quote_support_fee_year_payment', qErr.message);
+        return null;
+      }
+      const row = (data ?? null) as Record<string, unknown> | null;
+      if (!row || row.ok === false) {
+        setPayQuote(null);
+        setPayQuoteFp(null);
+        return null;
+      }
+      const view: SupportFeePayQuoteView = {
+        billingYear: Number(row.billing_year),
+        baseAmount: Number(row.base_amount) || 0,
+        discountPercent: Number(row.discount_percent) || 0,
+        discountAmount: Number(row.discount_amount) || 0,
+        discountBasis: String(row.discount_basis ?? 'none'),
+        surchargePercent: Number(row.surcharge_percent) || 0,
+        surchargeAmount: Number(row.surcharge_amount) || 0,
+        surchargeBasis: String(row.surcharge_basis ?? 'none'),
+        obligation: Number(row.obligation) || 0,
+        paid: Number(row.paid) || 0,
+        amountDue: Number(row.amount_due) || 0,
+        otherYearsOutstanding: Number(row.other_years_outstanding) || 0,
+        earlyEligible: Boolean(row.early_eligible),
+      };
+      setPayQuote(view);
+      setPayQuoteFp(typeof row.fingerprint === 'string' ? row.fingerprint : null);
+      return { view, fingerprint: String(row.fingerprint ?? '') };
+    },
+    [supabase],
+  );
+
+  useEffect(() => {
+    const pid =
+      payPopupId !== '' ? Number(payPopupId) : propertyId !== '' ? Number(propertyId) : null;
+    if (pid == null || (!payOpen && payPopupId === '')) return;
+    const year = payPreferredBillingYear(pid);
+    const ymd = payEffectiveDate;
+    let cancelled = false;
+    void (async () => {
+      const q = await refreshPayQuote(pid, ymd, year);
+      if (cancelled || !q) return;
+      if (!payAmountDirty) {
+        const due = q.view.amountDue;
+        setPayAmount(due > 0 ? due.toFixed(2) : '');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // intentionally depend on date/year/open targets — not assessments reload spam
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payPopupId, propertyId, payOpen, payEffectiveDate, filters.year, chargeYear, refreshPayQuote]);
+
   async function handlePay(e: React.FormEvent) {
     e.preventDefault();
     if (!canPay || propertyId === '' || payBusy) return;
@@ -1257,13 +1334,31 @@ export function AdminSupportFeeWorkplace({
       setError(t('admin.sfErrPayDate'));
       return;
     }
-    const effectiveAt = `${ymd}T12:00:00+02:00`;
+    if (!isSupportFeePayEffectiveDateAllowed(ymd)) {
+      setError(t('admin.sfErrPayDateWindow'));
+      return;
+    }
+    const effectiveAt = supportFeePayEffectiveAtIso(ymd);
     const waiveId = payWaiveAssessmentId.trim();
     if (waiveId && !validateWaiveLateIncreaseReason(payWaiveReason)) {
       setError(t('admin.errReverseReasonRequired'));
       return;
     }
     const billingYear = payPreferredBillingYear(Number(propertyId));
+    const fresh = await refreshPayQuote(Number(propertyId), ymd, billingYear);
+    if (fresh && payQuoteFp && fresh.fingerprint !== payQuoteFp && !payStaleArmed) {
+      setPayStaleArmed(true);
+      if (!payAmountDirty) {
+        setPayAmount(fresh.view.amountDue > 0 ? fresh.view.amountDue.toFixed(2) : '');
+      }
+      setError(
+        t('admin.sfPayStaleConfirm', {
+          amount: formatEurAmount(fresh.view.amountDue, locale),
+        }),
+      );
+      return;
+    }
+    setPayStaleArmed(false);
     const sig = supportPaymentIdempotencySignature({
       mode: 'regular',
       propertyId: Number(propertyId),
@@ -1299,10 +1394,15 @@ export function AdminSupportFeeWorkplace({
       setLastPayReceipt(finished.receipt);
       payKeyRef.current = null;
       setPayAmount('');
+      setPayAmountDirty(false);
       setPayNote('');
       setPayWaiveAssessmentId('');
       setPayWaiveReason('');
       setPayReceiptFields(emptyReceiptPayFields());
+      setPayQuote(null);
+      setPayQuoteFp(null);
+      setPayStaleArmed(false);
+      setPayEffectiveDate(sofiaCalendarYmd());
       setPayOpen(false);
       setSuccess(
         finished.pdfError && finished.receipt
@@ -1333,6 +1433,8 @@ export function AdminSupportFeeWorkplace({
           ? String((err as { message: unknown }).message ?? '')
           : '';
       if (msg.toLowerCase().includes('idempotency key conflict')) setError(t('admin.errIdempotency'));
+      else if (/effective_at|older than 3|in the future/i.test(msg))
+        setError(t('admin.sfErrPayDateWindow'));
       else if (
         /failed to fetch|networkerror|etimedout|abort/i.test(msg) ||
         (err instanceof TypeError && /fetch/i.test(err.message))
@@ -2594,40 +2696,22 @@ export function AdminSupportFeeWorkplace({
             {canPay ? (
               <form onSubmit={handlePay} className="space-y-3">
                 {payPopupId !== '' ? renderPayCalcAndTerms(Number(payPopupId)) : null}
-                <label className="block text-xs text-secondary">
-                  {t('admin.sfPayEffectiveDate')}
-                  <input
-                    className={`mt-1 ${fieldClass}`}
-                    type="date"
-                    value={payEffectiveDate}
-                    onChange={(e) => setPayEffectiveDate(e.target.value)}
-                    required
-                    disabled={payBusy}
-                  />
-                  <span className="mt-1 block text-[10px] text-muted">{t('admin.sfPayEffectiveDateHint')}</span>
-                </label>
-                <label className="block text-xs text-secondary">
-                  {t('admin.sfReceivedAmount')}
-                  <input
-                    className={`mt-1 ${fieldClass}`}
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    value={payAmount}
-                    onChange={(e) => setPayAmount(e.target.value)}
-                    required
-                    disabled={payBusy}
-                  />
-                </label>
-                <label className="block text-xs text-secondary">
-                  {t('admin.note')}
-                  <input
-                    className={`mt-1 ${fieldClass}`}
-                    value={payNote}
-                    onChange={(e) => setPayNote(e.target.value)}
-                    disabled={payBusy}
-                  />
-                </label>
+                <SupportFeePaymentFields
+                  fieldClass={fieldClass}
+                  effectiveDate={payEffectiveDate}
+                  onEffectiveDate={(ymd) => {
+                    setPayEffectiveDate(ymd);
+                    setPayStaleArmed(false);
+                  }}
+                  amount={payAmount}
+                  onAmount={setPayAmount}
+                  amountDirty={payAmountDirty}
+                  onAmountDirty={setPayAmountDirty}
+                  suggestedDue={payQuote?.amountDue ?? null}
+                  note={payNote}
+                  onNote={setPayNote}
+                  busy={payBusy}
+                />
                 <PaymentReceiptPayFields
                   values={payReceiptFields}
                   onChange={setPayReceiptFields}
@@ -2823,7 +2907,13 @@ export function AdminSupportFeeWorkplace({
               onClick={() => {
                 setPayOpen((open) => {
                   const next = !open;
-                  if (next && !payAmount && total > 0) setPayAmount(total.toFixed(2));
+                  if (next) {
+                    setPayEffectiveDate(sofiaCalendarYmd());
+                    setPayAmountDirty(false);
+                    setPayStaleArmed(false);
+                    setPayQuote(null);
+                    setPayQuoteFp(null);
+                  }
                   return next;
                 });
               }}
@@ -2845,50 +2935,36 @@ export function AdminSupportFeeWorkplace({
             <form onSubmit={handlePay} className="mt-4 space-y-3 border-t border-border pt-4">
               <p className="text-sm text-secondary">{t('admin.feeWillRecord')}</p>
               {renderPayCalcAndTerms(pid)}
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block text-xs text-secondary">
-                  {t('admin.sfPayEffectiveDate')}
-                  <input
-                    className={`mt-1 ${fieldClass}`}
-                    type="date"
-                    value={payEffectiveDate}
-                    onChange={(e) => setPayEffectiveDate(e.target.value)}
-                    required
-                    disabled={payBusy}
-                  />
-                  <span className="mt-1 block text-[10px] text-muted">{t('admin.sfPayEffectiveDateHint')}</span>
-                </label>
-                <label className="block text-xs text-secondary">
-                  {t('admin.sfReceivedAmount')}
-                  <input
-                    className={`mt-1 ${fieldClass}`}
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    value={payAmount}
-                    onChange={(e) => setPayAmount(e.target.value)}
-                    required
-                    disabled={payBusy}
-                  />
-                </label>
-                <label className="block text-xs text-secondary sm:col-span-2">
-                  {t('admin.note')}
-                  <input
-                    className={`mt-1 ${fieldClass}`}
-                    value={payNote}
-                    onChange={(e) => setPayNote(e.target.value)}
-                    placeholder={t('admin.feeNotePh')}
-                    disabled={payBusy}
-                  />
-                </label>
-              </div>
+              <SupportFeePaymentFields
+                fieldClass={fieldClass}
+                effectiveDate={payEffectiveDate}
+                onEffectiveDate={(ymd) => {
+                  setPayEffectiveDate(ymd);
+                  setPayStaleArmed(false);
+                }}
+                amount={payAmount}
+                onAmount={setPayAmount}
+                amountDirty={payAmountDirty}
+                onAmountDirty={setPayAmountDirty}
+                suggestedDue={payQuote?.amountDue ?? null}
+                note={payNote}
+                onNote={setPayNote}
+                notePlaceholder={t('admin.feeNotePh')}
+                busy={payBusy}
+              />
               <div className="flex flex-wrap gap-2 text-xs">
                 <button
                   type="button"
                   className="rounded-full border border-border px-3 py-1 text-secondary"
-                  onClick={() => setPayAmount(total > 0 ? total.toFixed(2) : '')}
+                  onClick={() => {
+                    const due = payQuote?.amountDue ?? total;
+                    setPayAmount(due > 0 ? due.toFixed(2) : '');
+                    setPayAmountDirty(false);
+                  }}
                 >
-                  {t('admin.feeAllDebt')} ({formatEurAmount(total, locale)})
+                  {t('admin.sfPayFillDue', {
+                    amount: formatEurAmount(payQuote?.amountDue ?? total, locale),
+                  })}
                 </button>
               </div>
               {(() => {

@@ -21,7 +21,7 @@ describe('supportFeeTermsUnlockedClient', () => {
 });
 
 describe('computeSupportFeeObligationBreakdown', () => {
-  it('shows policy preview without reducing obligation', () => {
+  it('includes eligible standard discount in totals and amount due', () => {
     const b = computeSupportFeeObligationBreakdown({
       baseAmount: 600,
       policyDiscountPercent: 10,
@@ -35,10 +35,11 @@ describe('computeSupportFeeObligationBreakdown', () => {
       earlyAmount: 540,
       inStandardEarlyWindow: true,
     });
-    expect(b.discountBasis).toBe('policy_preview');
+    expect(b.discountBasis).toBe('policy_eligible');
     expect(b.discountAmount).toBe(60);
-    expect(b.obligation).toBe(600);
+    expect(b.obligation).toBe(540);
     expect(b.amountNeededForEarly).toBe(340);
+    expect(b.amountDue).toBe(340);
   });
 
   it('individual replaces policy and does not stack', () => {

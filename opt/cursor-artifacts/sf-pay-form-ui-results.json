@@ -1,0 +1,75 @@
+{
+  "at": "2026-11-19T21:56:12.669Z",
+  "results": [
+    {
+      "check": "opened_pay",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "payment_fields",
+      "ok": true,
+      "detail": "hint ok"
+    },
+    {
+      "check": "calc_block",
+      "ok": true,
+      "detail": "Расчёт по обязательству 2027Базовая такса606,20 €Стандартная скидка 10%− 60,62 €Надбавка—Итого с учётом условий545,58 €Уже оплачено545,58 €К оплате0,00 €"
+    },
+    {
+      "check": "date_min_max_set",
+      "ok": true,
+      "detail": "2026-11-16..2026-11-19"
+    },
+    {
+      "check": "date_default_today",
+      "ok": true,
+      "detail": "value=2026-11-19 max=2026-11-19"
+    },
+    {
+      "check": "hint_three_days",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "no_sofia_tech_hint",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "no_preliminary_wording",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "due_and_obligation_labels",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "amount_matches_due",
+      "ok": true,
+      "detail": "amount= due=0"
+    },
+    {
+      "check": "ui_rejects_old_date",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "finance_opened_pay",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "finance_fields",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "finance_calc",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "at": "2026-11-19T23:55:00+02:00",
+  "stand": ":3078",
+  "properties": 115,
+  "sql": "scripts/verify-support-fee-pay-date.sql → SF_PAY_DATE_CHECKS_OK (ROLLBACK)",
+  "unit": "supportFeePayDate + supportFeeTerms + supportFeePaymentPreview → 14 passed",
+  "ui": "scripts/verify-support-fee-pay-form-ui.mjs → ALL_PAY_FORM_UI_CHECKS_PASSED",
+  "screenshots": [
+    "opt/cursor-artifacts/sf-pay-form-2027.png",
+    "opt/cursor-artifacts/sf-pay-form-finance-2027.png"
+  ],
+  "migration": "20261130345700_support_fee_payment_effective_window.sql"
+}

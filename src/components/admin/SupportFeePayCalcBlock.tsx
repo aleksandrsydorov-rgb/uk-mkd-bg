@@ -10,6 +10,22 @@ import {
 } from '@/lib/supportFeeTerms';
 import { AdminPrimaryButton, AdminSecondaryButton, adminFieldClass } from '@/components/admin/AdminUi';
 
+export type SupportFeePayQuoteView = {
+  billingYear: number;
+  baseAmount: number;
+  discountPercent: number;
+  discountAmount: number;
+  discountBasis: string;
+  surchargePercent: number;
+  surchargeAmount: number;
+  surchargeBasis: string;
+  obligation: number;
+  paid: number;
+  amountDue: number;
+  otherYearsOutstanding?: number;
+  earlyEligible?: boolean;
+};
+
 export function SupportFeePayCalcBlock({
   billingYear,
   baseAmount,
@@ -23,6 +39,8 @@ export function SupportFeePayCalcBlock({
   remainingDue,
   earlyAmount,
   inStandardEarlyWindow,
+  quote,
+  otherYearsOutstanding,
 }: {
   billingYear: number;
   baseAmount: number;
@@ -36,71 +54,111 @@ export function SupportFeePayCalcBlock({
   remainingDue: number;
   earlyAmount: number | null;
   inStandardEarlyWindow: boolean;
+  /** Prefer server quote when present. */
+  quote?: SupportFeePayQuoteView | null;
+  otherYearsOutstanding?: number;
 }) {
   const { t, locale } = useI18n();
-  const b = computeSupportFeeObligationBreakdown({
-    baseAmount,
-    policyDiscountPercent,
-    policyIncreasePercent,
-    individualDiscountPercent,
-    surchargeMode,
-    surchargeAmountApplied,
-    earlyDiscountApplied,
-    paidTowardAssessment,
-    remainingDue,
-    earlyAmount,
-    inStandardEarlyWindow,
-  });
+  const b = quote
+    ? null
+    : computeSupportFeeObligationBreakdown({
+        baseAmount,
+        policyDiscountPercent,
+        policyIncreasePercent,
+        individualDiscountPercent,
+        surchargeMode,
+        surchargeAmountApplied,
+        earlyDiscountApplied,
+        paidTowardAssessment,
+        remainingDue,
+        earlyAmount,
+        inStandardEarlyWindow,
+      });
+
+  const view: SupportFeePayQuoteView = quote ?? {
+    billingYear,
+    baseAmount: b!.base,
+    discountPercent: b!.discountPercent,
+    discountAmount: b!.discountAmount,
+    discountBasis: b!.discountBasis,
+    surchargePercent: b!.surchargePercent,
+    surchargeAmount: b!.surchargeAmount,
+    surchargeBasis: b!.surchargeBasis,
+    obligation: b!.obligation,
+    paid: b!.paid,
+    amountDue: b!.amountDue,
+    otherYearsOutstanding,
+    earlyEligible: b!.discountBasis === 'policy_eligible' || b!.discountBasis === 'policy_preview',
+  };
 
   const discountLabel =
-    b.discountBasis === 'individual'
-      ? t('admin.sfCalcDiscountIndividual', { pct: String(b.discountPercent) })
-      : b.discountBasis === 'policy_applied'
-        ? t('admin.sfCalcDiscountPolicyApplied', { pct: String(b.discountPercent) })
-        : b.discountBasis === 'policy_preview'
-          ? t('admin.sfCalcDiscountPolicyPreview', { pct: String(b.discountPercent) })
-          : t('admin.sfCalcDiscountNone');
+    view.discountBasis === 'individual'
+      ? t('admin.sfCalcDiscountIndividual', { pct: String(view.discountPercent) })
+      : view.discountBasis === 'policy_applied' ||
+          view.discountBasis === 'policy_eligible' ||
+          view.discountBasis === 'policy_preview'
+        ? t('admin.sfCalcDiscountPolicyApplied', { pct: String(view.discountPercent) })
+        : t('admin.sfCalcDiscountNone');
 
   const surchargeLabel =
-    b.surchargeBasis === 'waived'
+    view.surchargeBasis === 'waived'
       ? t('admin.sfCalcSurchargeWaived')
-      : b.surchargeBasis === 'applied'
-        ? t('admin.sfCalcSurchargeApplied', { pct: String(b.surchargePercent) })
+      : view.surchargeAmount > 0 ||
+          view.surchargeBasis === 'applied' ||
+          view.surchargeBasis === 'policy_eligible'
+        ? t('admin.sfCalcSurchargeApplied', { pct: String(view.surchargePercent) })
         : t('admin.sfCalcSurchargeNone');
 
+  const other = Number(view.otherYearsOutstanding ?? otherYearsOutstanding ?? 0);
+
   return (
-    <div className="rounded-lg border border-border bg-surface-secondary/60 px-3 py-2 text-xs text-secondary">
+    <div
+      className="rounded-lg border border-border bg-surface-secondary/60 px-3 py-2 text-xs text-secondary"
+      data-testid="sf-pay-calc"
+    >
       <p className="font-medium text-foreground">
-        {t('admin.sfCalcTitle', { year: String(billingYear) })}
+        {t('admin.sfCalcTitle', { year: String(view.billingYear) })}
       </p>
       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
         <dt>{t('admin.sfCalcBase')}</dt>
-        <dd className="text-right tabular-nums whitespace-nowrap">{formatEurAmount(b.base, locale)}</dd>
+        <dd className="text-right tabular-nums whitespace-nowrap" data-testid="sf-calc-base">
+          {formatEurAmount(view.baseAmount, locale)}
+        </dd>
         <dt>{discountLabel}</dt>
-        <dd className="text-right tabular-nums whitespace-nowrap">
-          {b.discountAmount > 0 ? `− ${formatEurAmount(b.discountAmount, locale)}` : '—'}
-          {b.discountBasis === 'policy_preview' ? (
-            <span className="ml-1 text-[10px] text-muted">({t('admin.sfCalcPreviewTag')})</span>
-          ) : null}
+        <dd className="text-right tabular-nums whitespace-nowrap" data-testid="sf-calc-discount">
+          {view.discountAmount > 0 ? `− ${formatEurAmount(view.discountAmount, locale)}` : '—'}
         </dd>
         <dt>{surchargeLabel}</dt>
-        <dd className="text-right tabular-nums whitespace-nowrap">
-          {b.surchargeAmount > 0 ? `+ ${formatEurAmount(b.surchargeAmount, locale)}` : '—'}
+        <dd className="text-right tabular-nums whitespace-nowrap" data-testid="sf-calc-surcharge">
+          {view.surchargeAmount > 0 ? `+ ${formatEurAmount(view.surchargeAmount, locale)}` : '—'}
         </dd>
         <dt className="font-medium text-foreground">{t('admin.sfCalcObligation')}</dt>
-        <dd className="text-right font-medium tabular-nums whitespace-nowrap text-foreground">
-          {formatEurAmount(b.obligation, locale)}
+        <dd
+          className="text-right font-medium tabular-nums whitespace-nowrap text-foreground"
+          data-testid="sf-calc-obligation"
+        >
+          {formatEurAmount(view.obligation, locale)}
         </dd>
         <dt>{t('admin.sfCalcPaid')}</dt>
-        <dd className="text-right tabular-nums whitespace-nowrap">{formatEurAmount(b.paid, locale)}</dd>
-        <dt>{t('admin.sfCalcRemaining')}</dt>
-        <dd className="text-right tabular-nums whitespace-nowrap">{formatEurAmount(b.remaining, locale)}</dd>
+        <dd className="text-right tabular-nums whitespace-nowrap" data-testid="sf-calc-paid">
+          {formatEurAmount(view.paid, locale)}
+        </dd>
+        <dt className="font-medium text-foreground">{t('admin.sfCalcAmountDue')}</dt>
+        <dd
+          className="text-right font-medium tabular-nums whitespace-nowrap text-foreground"
+          data-testid="sf-calc-due"
+        >
+          {formatEurAmount(view.amountDue, locale)}
+        </dd>
       </dl>
-      {b.amountNeededForEarly != null && b.amountNeededForEarly > 0 ? (
-        <p className="mt-2 text-[11px] text-muted">
-          {t('admin.sfCalcNeedForEarly', {
-            amount: formatEurAmount(b.amountNeededForEarly, locale),
-          })}
+      {other > 0 ? (
+        <p className="mt-2 text-[11px] text-muted" data-testid="sf-calc-other-years">
+          {t('admin.sfCalcOtherYears', { amount: formatEurAmount(other, locale) })}
+        </p>
+      ) : null}
+      {view.earlyEligible ? (
+        <p className="mt-2 text-[11px] text-muted" data-testid="sf-calc-early-hint">
+          {t('admin.sfCalcEarlyPartialHint')}
         </p>
       ) : null}
     </div>

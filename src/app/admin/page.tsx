@@ -1563,7 +1563,10 @@ function AdminPortal() {
   );
 
   const openUtilityTab = useCallback(
-    (key: 'вода' | 'электроэнергия' | 'интернет', nextTab: AdminUtilityTab) => {
+    (
+      key: 'вода' | 'электроэнергия' | 'интернет' | 'такса',
+      nextTab: AdminUtilityTab | string,
+    ) => {
       if (!visibleSectionSet.has(key)) {
         closeMobileNav();
         return;
@@ -1576,7 +1579,7 @@ function AdminPortal() {
       params.set('section', key);
       params.set('tab', nextTab);
       // Tab chrome always opens the register list — drop detail/action commands only.
-      // Keep per-register filter params (wm*, wr*, wh*, uf*, ff*, em*).
+      // Keep per-register filter params (wm*, wr*, wh*, uf*, ff*, em*, sf*).
       params.delete('property');
       params.delete('meter');
       params.delete('wrForm');
@@ -1744,16 +1747,20 @@ function AdminPortal() {
     if (!raw) return;
     const allowedTabs =
       sectionQuery === 'такса'
-        ? ['register', 'charges', 'payments']
+        ? ['overview', 'charges', 'payments', 'history', 'finance', 'register']
         : sectionQuery === 'тарифы'
           ? ['current', 'scheduled', 'history', 'annual_policy']
           : [...CAPITAL_ADMIN_TABS];
     if ((allowedTabs as string[]).includes(raw)) return;
+    if (sectionQuery === 'такса') {
+      openUtilityTab('такса', 'overview');
+      return;
+    }
     openSectionTab(
       sectionQuery,
       sectionQuery === 'тарифы' ? 'current' : 'register',
     );
-  }, [allowed, authReady, openSectionTab, searchParams, sectionQuery]);
+  }, [allowed, authReady, openSectionTab, openUtilityTab, searchParams, sectionQuery]);
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 768px)');
@@ -3597,7 +3604,8 @@ function AdminPortal() {
             );
             clearApartmentCardParams(params);
             params.set('section', 'такса');
-            params.set('tab', 'register');
+            // Legacy tab=register aliases to overview inside AdminSupportFeeWorkplace.
+            params.set('tab', 'overview');
             params.set('property', String(targetId));
             router.push(`${pathname}?${params.toString()}`, { scroll: false });
           })();
@@ -6877,12 +6885,16 @@ function AdminPortal() {
       // ТАКСА ПОДДЕРЖКИ
       // =============================================================
       case 'такса': {
+        const feeTabRaw = searchParams.get('tab');
+        // Финансы → Такса поддержки: payments register only (panel=finance, ff* filters).
+        // Legacy tab=register aliases to overview inside AdminSupportFeeWorkplace.
+        const feePanel = feeTabRaw === 'finance' ? 'finance' : 'all';
         const feePropertyRaw = Number(searchParams.get('property') ?? '');
         const feeFocusProperty =
           Number.isFinite(feePropertyRaw) && feePropertyRaw > 0 ? feePropertyRaw : '';
         return (
           <div className="space-y-4">
-            <AdminPageHeader title={t('admin.fee')} secondary={t('admin.feeLead')} />
+            <AdminPageHeader title={t('admin.fee')} />
             {supportFeeMissing && (
               <AdminInlineAlert tone="warning">{t('admin.feeMissingTables')}</AdminInlineAlert>
             )}
@@ -6891,8 +6903,9 @@ function AdminPortal() {
               properties={properties}
               staffRole={staffRole}
               supportFeeMissing={supportFeeMissing}
-              tab={searchParams.get('tab')}
-              onTabChange={(next) => openSectionTab('такса', next)}
+              panel={feePanel}
+              tab={feeTabRaw}
+              onTabChange={(next) => openUtilityTab('такса', next)}
               focusPropertyId={feeFocusProperty}
               onPropertyChange={(id) => {
                 // history.replaceState only — router.replace races and can resurrect `property` after «К реестру».
@@ -6952,9 +6965,9 @@ function AdminPortal() {
         key={`${groupId}-${key}`}
         type="button"
         onClick={() => {
-          if (key === 'вода' || key === 'электроэнергия' || key === 'интернет') {
-            // Utilities → overview. Finance → Вода/Эл/Интернет = payments register only
-            // (tab=finance keeps Финансы nav active; no utilities chrome).
+          if (key === 'вода' || key === 'электроэнергия' || key === 'интернет' || key === 'такса') {
+            // Economy modules → overview. Finance dual-entry = payments register only
+            // (tab=finance keeps Финансы nav active; no module chrome).
             const defaultTab = groupId === 'finance' ? 'finance' : 'overview';
             openUtilityTab(key, defaultTab);
             return;

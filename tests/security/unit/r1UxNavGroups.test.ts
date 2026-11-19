@@ -74,7 +74,9 @@ describe('R1-UX admin/staff navigation groups', () => {
     expect(groups.find((g) => g.id === 'finance')?.items).not.toContain('тарифы');
     expect(groups.find((g) => g.id === 'objects')?.items).not.toContain('блокировка');
     expect(groups.find((g) => g.id === 'system')?.items).not.toContain('активация');
+    expect(groups.find((g) => g.id === 'finance')?.items).toContain('такса');
     expect(groups.find((g) => g.id === 'economy')?.items).toEqual([
+      'такса',
       'расходы',
       'бюджет',
       'тарифы',
@@ -87,6 +89,7 @@ describe('R1-UX admin/staff navigation groups', () => {
   it('omits economy group when none of its leaves are allowed', () => {
     const groups = buildAdminNavGroups({
       ...allOn,
+      showSupportFee: false,
       showExpenses: false,
       showBudget: false,
       showTariffs: false,
@@ -96,7 +99,6 @@ describe('R1-UX admin/staff navigation groups', () => {
     });
     expect(groups.find((g) => g.id === 'economy')).toBeUndefined();
     expect(groups.find((g) => g.id === 'finance')?.items).toEqual([
-      'такса',
       'капремонт',
       'вода',
       'электроэнергия',
@@ -165,6 +167,7 @@ describe('R1-UX admin/staff navigation groups', () => {
       showExpenses: false,
       showBudget: false,
       showTariffs: false,
+      showUserActivation: false,
       showReporting: false,
       showRequests: true,
       showWorkOrders: false,
@@ -242,6 +245,8 @@ describe('R1-UX admin/staff navigation groups', () => {
     expect(resolveDualEntryNavGroupId({ section: 'интернет', tab: 'operations', groups })).toBe(
       'utilities',
     );
+    expect(resolveDualEntryNavGroupId({ section: 'такса', tab: 'finance', groups })).toBe('finance');
+    expect(resolveDualEntryNavGroupId({ section: 'такса', tab: 'overview', groups })).toBe('economy');
 
     expect(
       isAdminNavLeafActive({

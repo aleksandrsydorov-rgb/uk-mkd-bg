@@ -55,13 +55,22 @@ import {
 import {
   EMPTY_SUPPORT_FEE_REGISTER_FILTERS,
   buildSupportFeeHistoryRows,
+  buildSupportFeeOverviewRegisterRows,
   filterSupportFeeRegisterRows,
+  formatSupportFeeSectionBlock,
+  listSupportFeeSectionsFromProperties,
+  readSupportFeeFiltersFromSearch,
+  sortSupportFeeModuleRows,
   sortSupportFeeRegisterRows,
+  sumSupportFeeYearCharged,
   supportFeeHistoryKindLabelKey,
   supportFeeRegisterFiltersActive,
+  writeSupportFeeFiltersToParams,
   type SupportFeeRegisterFilters,
   type SupportFeeRegisterRowInput,
+  type SupportFeeUrlFilterNs,
 } from '@/lib/supportFeeRegister';
+import { listBlocksFromProperties } from '@/lib/waterMetersRegister';
 import {
   previewSupportFeePaymentAllocation,
   supportFeePenaltyCancelLabelPct,
@@ -76,7 +85,6 @@ import {
   AdminMetricCard,
   AdminPrimaryButton,
   AdminSecondaryButton,
-  AdminTabBar,
   AdminTableShell,
   StatusBadge,
   adminCardClass,
@@ -85,7 +93,19 @@ import {
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
-import { RegisterPaymentIconButton } from '@/components/admin/RegisterPaymentIconButton';
+import {
+  RegisterPaymentColumnHeader,
+  RegisterPaymentIconButton,
+} from '@/components/admin/RegisterPaymentIconButton';
+import {
+  AdminUtilityRegisterFiltersBar,
+  utilityRegisterFilterDateClass,
+  utilityRegisterFilterLabelClass,
+  utilityRegisterFilterSelectWideClass,
+} from '@/components/admin/AdminUtilityRegisterFiltersBar';
+import { AdminSupportFeeHistoryWorkplace } from '@/components/admin/AdminSupportFeeHistoryWorkplace';
+import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import { AdminModal } from '@/components/admin/AdminModal';
 import {
   emptyReceiptPayFields,
   PaymentReceiptPayFields,
@@ -103,14 +123,44 @@ import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { PropertyIdentityLink } from '@/components/admin/PropertyIdentityLink';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 
-export type SupportFeeWorkplaceTab = 'register' | 'charges' | 'payments';
+/** URL-routable tabs. `register` aliases `overview` for legacy deep links. `finance` is Финансы entry. */
+export type SupportFeeWorkplaceTab =
+  | 'overview'
+  | 'charges'
+  | 'payments'
+  | 'history'
+  | 'finance'
+  | 'register';
 
-export const SUPPORT_FEE_WORKPLACE_TABS: SupportFeeWorkplaceTab[] = ['register', 'charges', 'payments'];
+export const SUPPORT_FEE_WORKPLACE_TABS: SupportFeeWorkplaceTab[] = [
+  'overview',
+  'charges',
+  'payments',
+  'history',
+  'finance',
+  'register',
+];
+
+const SUPPORT_FEE_PANEL_TABS: readonly SupportFeeWorkplaceTab[] = [
+  'overview',
+  'charges',
+  'payments',
+  'history',
+];
 
 export function parseSupportFeeWorkplaceTab(raw: string | null | undefined): SupportFeeWorkplaceTab {
-  return SUPPORT_FEE_WORKPLACE_TABS.includes(raw as SupportFeeWorkplaceTab)
-    ? (raw as SupportFeeWorkplaceTab)
-    : 'register';
+  if (raw === 'register') return 'overview';
+  if (SUPPORT_FEE_WORKPLACE_TABS.includes(raw as SupportFeeWorkplaceTab)) {
+    return raw as SupportFeeWorkplaceTab;
+  }
+  return 'overview';
+}
+
+export function resolveSupportFeeDisplayTab(
+  tab: SupportFeeWorkplaceTab,
+): 'overview' | 'charges' | 'payments' | 'history' | 'finance' {
+  if (tab === 'register') return 'overview';
+  return tab;
 }
 
 type PropertyOption = {
@@ -183,6 +233,7 @@ export function AdminSupportFeeWorkplace({
   properties,
   staffRole,
   supportFeeMissing = false,
+  panel = 'all',
   tab: tabRaw,
   onTabChange,
   focusPropertyId,
@@ -194,6 +245,8 @@ export function AdminSupportFeeWorkplace({
   properties: PropertyOption[];
   staffRole: string;
   supportFeeMissing?: boolean;
+  /** finance = Финансы → Такса (payments only); all = economy chrome with tabs */
+  panel?: 'finance' | 'all';
   tab?: string | null;
   onTabChange: (tab: SupportFeeWorkplaceTab) => void;
   focusPropertyId?: number | '';
@@ -205,7 +258,10 @@ export function AdminSupportFeeWorkplace({
 }) {
   const { t, locale } = useI18n();
   const { confirm, dialog } = useAppConfirm(t('common.close'));
-  const tab = parseSupportFeeWorkplaceTab(tabRaw);
+  const parsedTab = parseSupportFeeWorkplaceTab(tabRaw);
+  const tab = resolveSupportFeeDisplayTab(parsedTab);
+  const financeOnly = panel === 'finance' || tab === 'finance';
+  const urlFilterNs: SupportFeeUrlFilterNs = financeOnly ? 'ff' : 'sf';
   const canPay = canRecordSupportPayments(staffRole);
   const canReverse = canReverseOrVoidSupportFees(staffRole);
 
@@ -221,39 +277,36 @@ export function AdminSupportFeeWorkplace({
   const [assessmentsLoading, setAssessmentsLoading] = useState(false);
   const [filters, setFilters] = useState<SupportFeeRegisterFilters>(() => {
     if (typeof window === 'undefined') return EMPTY_SUPPORT_FEE_REGISTER_FILTERS;
-    const params = new URLSearchParams(window.location.search);
-    const apartmentQuery = (params.get('q') ?? '').trim();
-    const statusRaw = params.get('sfStatus') ?? 'all';
-    const status: SupportFeeRegisterFilters['status'] =
-      statusRaw === 'debt' || statusRaw === 'settled' || statusRaw === 'void' || statusRaw === 'waived'
-        ? statusRaw
-        : 'all';
-    return { ...EMPTY_SUPPORT_FEE_REGISTER_FILTERS, apartmentQuery, status };
+    return readSupportFeeFiltersFromSearch(window.location.search, urlFilterNs);
   });
   /** Only push filter edits to the URL — never wipe return/deep-link q on remount. */
   const userFilterEditRef = useRef(false);
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
+  const urlFilterNsRef = useRef(urlFilterNs);
+  urlFilterNsRef.current = urlFilterNs;
 
-  function readSupportFeeFiltersFromLocation(): SupportFeeRegisterFilters {
-    const params = new URLSearchParams(window.location.search);
-    const apartmentQuery = (params.get('q') ?? '').trim();
-    const statusRaw = params.get('sfStatus') ?? 'all';
-    const status: SupportFeeRegisterFilters['status'] =
-      statusRaw === 'debt' || statusRaw === 'settled' || statusRaw === 'void' || statusRaw === 'waived'
-        ? statusRaw
-        : 'all';
-    return { ...EMPTY_SUPPORT_FEE_REGISTER_FILTERS, apartmentQuery, status };
-  }
+  // Switch economy ↔ finance filter namespaces without wiping the other.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setFilters(readSupportFeeFiltersFromSearch(window.location.search, urlFilterNs));
+  }, [urlFilterNs]);
 
   // Re-hydrate after apartment-card «return» / Back-Forward (replaceState + soft nav).
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromUrl = () => {
       if (userFilterEditRef.current) return;
-      const next = readSupportFeeFiltersFromLocation();
+      const next = readSupportFeeFiltersFromSearch(window.location.search, urlFilterNsRef.current);
       setFilters((prev) =>
-        prev.apartmentQuery === next.apartmentQuery && prev.status === next.status ? prev : next,
+        prev.apartmentQuery === next.apartmentQuery &&
+        prev.balance === next.balance &&
+        prev.section === next.section &&
+        prev.block === next.block &&
+        prev.year === next.year &&
+        prev.sort === next.sort
+          ? prev
+          : next,
       );
     };
     const onVisible = () => {
@@ -261,36 +314,20 @@ export function AdminSupportFeeWorkplace({
     };
     window.addEventListener('popstate', syncFromUrl);
     document.addEventListener('visibilitychange', onVisible);
-    const poll = window.setInterval(() => {
-      if (userFilterEditRef.current) return;
-      const next = readSupportFeeFiltersFromLocation();
-      const cur = filtersRef.current;
-      if (cur.apartmentQuery === next.apartmentQuery && cur.status === next.status) return;
-      // Only pull when the live URL has a q/status the local state lacks (return restore).
-      if (!next.apartmentQuery && next.status === 'all') return;
-      if (cur.apartmentQuery === next.apartmentQuery && cur.status === next.status) return;
-      setFilters(next);
-    }, 400);
     return () => {
       window.removeEventListener('popstate', syncFromUrl);
       document.removeEventListener('visibilitychange', onVisible);
-      window.clearInterval(poll);
     };
   }, []);
 
-  // Keep register search/status in the URL so apartment-card «return» restores them.
+  // Keep register filters in the URL so apartment-card «return» restores them.
   useEffect(() => {
     if (!userFilterEditRef.current || typeof window === 'undefined') return;
-    if (tab !== 'register' || view !== 'register') return;
+    if (view !== 'register') return;
+    if (tab !== 'overview' && tab !== 'payments' && tab !== 'finance' && tab !== 'charges') return;
     const params = new URLSearchParams(window.location.search);
     params.set('section', 'такса');
-    params.set('tab', 'register');
-    const nextQ = filters.apartmentQuery.trim();
-    const nextStatus = filters.status;
-    if (nextQ) params.set('q', nextQ);
-    else params.delete('q');
-    if (nextStatus !== 'all') params.set('sfStatus', nextStatus);
-    else params.delete('sfStatus');
+    writeSupportFeeFiltersToParams(params, filters, urlFilterNs);
     const qs = params.toString();
     const currentQs = window.location.search.replace(/^\?/, '');
     if (qs === currentQs) {
@@ -300,7 +337,11 @@ export function AdminSupportFeeWorkplace({
     const url = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
     window.history.replaceState(window.history.state, '', url);
     userFilterEditRef.current = false;
-  }, [filters.apartmentQuery, filters.status, tab, view]);
+  }, [filters, tab, urlFilterNs, view]);
+
+  // Pay popup from payments / finance register (does not switch section).
+  const [payPopupId, setPayPopupId] = useState<number | ''>('');
+  const payReturnFocusRef = useRef<HTMLElement | null>(null);
 
   // Charges tab
   const [chargeYear, setChargeYear] = useState<number>(sofiaCalendarYear() + 1);
@@ -548,27 +589,43 @@ export function AdminSupportFeeWorkplace({
   }, [launch, chargeYearTouched]);
 
   useEffect(() => {
-    if (tab === 'charges') void loadYearCtx(chargeYear);
+    if (tab === 'charges' || tab === 'overview') void loadYearCtx(chargeYear);
   }, [tab, chargeYear, loadYearCtx]);
 
   useEffect(() => {
-    if (tab === 'payments') void loadJournal();
-  }, [tab, loadJournal]);
+    if (tab === 'payments' || financeOnly) void loadJournal();
+  }, [tab, financeOnly, loadJournal]);
 
   useEffect(() => {
-    if (tab === 'register' && view === 'card' && propertyId !== '') void loadCard();
-  }, [tab, view, propertyId, loadCard]);
+    if ((tab === 'overview' || tab === 'payments' || financeOnly) && view === 'card' && propertyId !== '') {
+      void loadCard();
+    }
+  }, [tab, financeOnly, view, propertyId, loadCard]);
 
   const reloadAll = useCallback(async () => {
     await Promise.all([
       loadAssessments(),
       loadLaunch(),
-      tab === 'charges' ? loadYearCtx(chargeYear) : Promise.resolve(),
-      tab === 'payments' ? loadJournal() : Promise.resolve(),
-      tab === 'register' && view === 'card' && propertyId !== '' ? loadCard() : Promise.resolve(),
+      tab === 'charges' || tab === 'overview' ? loadYearCtx(chargeYear) : Promise.resolve(),
+      tab === 'payments' || financeOnly ? loadJournal() : Promise.resolve(),
+      (tab === 'overview' || tab === 'payments' || financeOnly) && view === 'card' && propertyId !== ''
+        ? loadCard()
+        : Promise.resolve(),
     ]);
     await onReload?.();
-  }, [chargeYear, loadAssessments, loadCard, loadJournal, loadLaunch, loadYearCtx, onReload, propertyId, tab, view]);
+  }, [
+    chargeYear,
+    financeOnly,
+    loadAssessments,
+    loadCard,
+    loadJournal,
+    loadLaunch,
+    loadYearCtx,
+    onReload,
+    propertyId,
+    tab,
+    view,
+  ]);
 
   // ---------- derived ----------
   const outstandingByProperty = useMemo(() => indexCanonicalSupportOutstanding(assessments), [assessments]);
@@ -578,28 +635,50 @@ export function AdminSupportFeeWorkplace({
     return Math.round(sum * 100) / 100;
   }, [outstandingByProperty, properties]);
 
-  const registerRows = useMemo(() => {
-    const byId = new Map(properties.map((p) => [p.id, p] as const));
-    const input: SupportFeeRegisterRowInput[] = properties.map((p) => {
-      const due = outstandingByProperty.get(p.id) ?? 0;
-      return {
-        propertyId: p.id,
-        apartmentNumber: p.apartment_number ?? '',
-        ownerName: p.owner_name,
-        overpayment: p.overpayment,
-        // Synthetic status row so the shared status filter works on the apartment total.
-        assessment: { status: due > 0 ? 'open' : 'paid', remaining_due: due },
-      };
-    });
-    return sortSupportFeeRegisterRows(
-      filterSupportFeeRegisterRows(input, { ...filters, pricing: 'all' }),
-    ).map((row) => ({
-      row,
-      property: byId.get(row.propertyId) ?? null,
-      outstanding: outstandingByProperty.get(row.propertyId) ?? 0,
+  const filterYear = filters.year ?? chargeYear;
+
+  const overviewRows = useMemo(() => {
+    const built = buildSupportFeeOverviewRegisterRows(
+      properties,
+      assessments,
+      outstandingByProperty,
+      filterYear,
+    );
+    const input: SupportFeeRegisterRowInput[] = built.map((r) => ({
+      propertyId: r.propertyId,
+      apartmentNumber: r.apartmentNumber,
+      ownerName: r.ownerName,
+      sectionCode: r.sectionCode,
+      blockCode: r.blockCode,
+      overpayment: r.overpayment,
+      outstanding: r.balanceEur,
+      assessment: { status: r.status === 'debt' ? 'open' : 'paid', remaining_due: r.balanceEur },
     }));
-  }, [properties, outstandingByProperty, filters]);
+    const filteredIds = new Set(
+      filterSupportFeeRegisterRows(input, { ...filters, pricing: 'all', status: 'all' }).map(
+        (r) => r.propertyId,
+      ),
+    );
+    return sortSupportFeeModuleRows(
+      built.filter((r) => filteredIds.has(r.propertyId)),
+      filters.sort,
+    );
+  }, [assessments, filterYear, filters, outstandingByProperty, properties]);
+
+  const yearChargedTotal = useMemo(
+    () => sumSupportFeeYearCharged(assessments, filterYear),
+    [assessments, filterYear],
+  );
+
   const filtersActive = supportFeeRegisterFiltersActive(filters);
+  const sectionOptions = useMemo(
+    () => listSupportFeeSectionsFromProperties(properties),
+    [properties],
+  );
+  const blockOptions = useMemo(
+    () => listBlocksFromProperties(properties, filters.section),
+    [filters.section, properties],
+  );
 
   const launchYear = launch?.launchYear ?? null;
   const minChargeYear = launch?.minChargeYear ?? null;
@@ -683,9 +762,69 @@ export function AdminSupportFeeWorkplace({
   function handleTab(id: string) {
     const next = parseSupportFeeWorkplaceTab(id);
     if (view === 'card' || propertyId !== '') backToRegister();
+    setPayPopupId('');
     setError(null);
     setSuccess(null);
-    onTabChange(next);
+    onTabChange(next === 'register' ? 'overview' : next);
+  }
+
+  function openPayPopup(id: number, el: HTMLElement | null) {
+    preferRegisterRef.current = true;
+    payReturnFocusRef.current = el;
+    setPropertyId(id);
+    onPropertyChange?.(id);
+    setPayPopupId(id);
+    setView('register');
+    setSuccess(null);
+    setError(null);
+    setLastPayReceipt(null);
+    setLastPayAmountLabel(null);
+    setPayOpen(true);
+    const due = outstandingByProperty.get(id) ?? 0;
+    setPayAmount(due > 0 ? due.toFixed(2) : '');
+    setPayNote('');
+    clearVoidPanel();
+    clearRestorePanel();
+    clearReversePanel();
+    payKeyRef.current = null;
+    void loadCardForProperty(id);
+  }
+
+  async function loadCardForProperty(pid: number) {
+    setCardLoading(true);
+    const [ledgerRes] = await Promise.all([
+      supabase
+        .from('support_fee_ledger')
+        .select('*')
+        .eq('property_id', pid)
+        .order('created_at', { ascending: false })
+        .limit(300),
+    ]);
+    if (ledgerRes.error) {
+      setCardLoading(false);
+      return;
+    }
+    const rows = (ledgerRes.data as SupportFeeEntry[]) ?? [];
+    setCardLedger(rows);
+    setCardAlloc(
+      await loadPaymentAllocations(
+        supabase,
+        rows.filter((r) => r.kind === 'payment').map((r) => r.id),
+      ),
+    );
+    setCardLoading(false);
+  }
+
+  async function closePayPopup() {
+    setPayPopupId('');
+    setPayOpen(false);
+    setPayAmount('');
+    setPayNote('');
+    preferRegisterRef.current = true;
+    setPropertyId('');
+    onPropertyChange?.('');
+    await loadAssessments();
+    requestAnimationFrame(() => payReturnFocusRef.current?.focus?.());
   }
 
   // ---------- bulk charge ----------
@@ -958,6 +1097,13 @@ export function AdminSupportFeeWorkplace({
         )
         .catch(() => undefined);
       await reloadAll();
+      if (payPopupId !== '') {
+        setPayPopupId('');
+        preferRegisterRef.current = true;
+        setPropertyId('');
+        onPropertyChange?.('');
+        requestAnimationFrame(() => payReturnFocusRef.current?.focus?.());
+      }
     } catch (err: unknown) {
       const msg =
         err && typeof err === 'object' && 'message' in err
@@ -1264,17 +1410,167 @@ export function AdminSupportFeeWorkplace({
   }
 
   // ---------- views ----------
-  const tabBar = (
-    <AdminTabBar
-      tabs={[
-        { id: 'register', label: t('admin.feeTabRegister') },
-        { id: 'charges', label: t('admin.feeTabCharges') },
-        { id: 'payments', label: t('admin.feeTabPayments') },
-      ]}
-      active={tab}
-      onChange={handleTab}
+  const panelTabs = useMemo(() => {
+    return SUPPORT_FEE_PANEL_TABS.map((id) => {
+      const params =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search)
+          : new URLSearchParams();
+      params.set('section', 'такса');
+      params.set('tab', id);
+      params.delete('property');
+      params.delete('cardProperty');
+      params.delete('cardTab');
+      const label =
+        id === 'overview'
+          ? t('admin.utilTabOverview')
+          : id === 'charges'
+            ? t('admin.feeTabCharges')
+            : id === 'payments'
+              ? t('admin.waterTabPayments')
+              : t('admin.waterTabHistory');
+      return { id, label, href: `/admin?${params.toString()}` };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuild when tab changes
+  }, [t, tab]);
+
+  const tabBar = financeOnly ? null : (
+    <SectionPanelTabs
+      aria-label={t('admin.fee')}
+      value={(SUPPORT_FEE_PANEL_TABS as readonly string[]).includes(tab) ? tab : 'overview'}
+      onChange={(id) => handleTab(id)}
+      items={panelTabs}
     />
   );
+
+  function renderFilterBar(opts?: { showYear?: boolean; count: number }) {
+    const showYear = opts?.showYear !== false;
+    return (
+      <AdminUtilityRegisterFiltersBar
+        countLabel={t('admin.sfRegisterCount', { n: String(opts?.count ?? overviewRows.length) })}
+        search={{
+          value: filters.apartmentQuery,
+          onChange: (apartmentQuery) => {
+            userFilterEditRef.current = true;
+            setFilters((f) => ({ ...f, apartmentQuery }));
+          },
+          placeholder: t('admin.utilRegSearchAptPh'),
+        }}
+        section={{
+          value: filters.section,
+          onChange: (section) => {
+            userFilterEditRef.current = true;
+            setFilters((f) => ({
+              ...f,
+              section,
+              block:
+                section &&
+                f.block &&
+                !listBlocksFromProperties(properties, section).includes(f.block)
+                  ? ''
+                  : f.block,
+            }));
+          },
+          options: sectionOptions.map((s) => ({ value: s, label: s })),
+        }}
+        block={{
+          value: filters.block,
+          onChange: (block) => {
+            userFilterEditRef.current = true;
+            setFilters((f) => ({ ...f, block }));
+          },
+          options: blockOptions.map((b) => ({ value: b, label: b })),
+        }}
+        extras={
+          <>
+            {showYear ? (
+              <label className={utilityRegisterFilterLabelClass}>
+                {t('admin.sfYear')}
+                <select
+                  value={String(filterYear)}
+                  onChange={(e) => {
+                    userFilterEditRef.current = true;
+                    setFilters((f) => ({ ...f, year: Number(e.target.value) }));
+                  }}
+                  className={utilityRegisterFilterDateClass}
+                >
+                  {yearChoices.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <label className={utilityRegisterFilterLabelClass}>
+              {t('admin.utilRegFilterBalance')}
+              <select
+                value={filters.balance}
+                onChange={(e) => {
+                  userFilterEditRef.current = true;
+                  setFilters((f) => ({
+                    ...f,
+                    balance: e.target.value as SupportFeeRegisterFilters['balance'],
+                  }));
+                }}
+                className={utilityRegisterFilterDateClass}
+              >
+                <option value="all">{t('admin.sfFilterAll')}</option>
+                <option value="debt">{t('admin.balDebt')}</option>
+                <option value="credit">{t('admin.balOver')}</option>
+                <option value="settled">{t('admin.balSettled')}</option>
+              </select>
+            </label>
+            <label className={utilityRegisterFilterLabelClass}>
+              {t('admin.utilRegFilterSort')}
+              <select
+                value={filters.sort}
+                onChange={(e) => {
+                  userFilterEditRef.current = true;
+                  setFilters((f) => ({
+                    ...f,
+                    sort: e.target.value as SupportFeeRegisterFilters['sort'],
+                  }));
+                }}
+                className={utilityRegisterFilterSelectWideClass}
+              >
+                <option value="section_apartment">{t('admin.utilRegSortSectionApt')}</option>
+                <option value="apartment">{t('admin.utilRegSortApt')}</option>
+                <option value="section">{t('admin.utilRegSortSection')}</option>
+                <option value="balance_desc">{t('admin.utilRegSortBalanceDesc')}</option>
+                <option value="balance_asc">{t('admin.utilRegSortBalanceAsc')}</option>
+              </select>
+            </label>
+          </>
+        }
+        reset={{
+          disabled: !filtersActive,
+          onClick: () => {
+            userFilterEditRef.current = true;
+            setFilters(EMPTY_SUPPORT_FEE_REGISTER_FILTERS);
+          },
+        }}
+        hint={{
+          summary: t('admin.feeBalanceAllTimeShort'),
+          detail: t('admin.feeBalanceAllTimeHint'),
+        }}
+      />
+    );
+  }
+
+  function formatMoneyOrDash(value: number | null | undefined) {
+    if (value == null) return '—';
+    return formatEurAmount(value, locale);
+  }
+
+  function moneyCell(value: number | null | undefined, danger = false) {
+    if (value == null) return '—';
+    return (
+      <span className={`tabular-nums whitespace-nowrap ${danger && value > 0 ? 'text-danger' : ''}`}>
+        {formatEurAmount(value, locale)}
+      </span>
+    );
+  }
 
   const launchNotice =
     launch?.hasLaunchYear && launchYear != null ? (
@@ -1296,129 +1592,216 @@ export function AdminSupportFeeWorkplace({
     </>
   );
 
-  // ----- register -----
-  function renderRegister() {
+  function renderOverviewCards() {
+    const rate = yearCtx?.rateEurPerSqmYear ?? null;
+    const rateLabel =
+      rate == null
+        ? null
+        : `${formatEurAmount(rate, locale)} ${t('admin.feePerSqm')}`;
+    return (
+      <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-3">
+        <div
+          className={`${adminCardClass} flex h-full min-h-[5.5rem] w-full flex-col items-center justify-center px-3 py-2.5 text-center`}
+        >
+          <span className="text-xs text-muted">{t('admin.currentTariff')}</span>
+          {rateLabel ? (
+            <>
+              <button
+                type="button"
+                className="mt-1 whitespace-nowrap text-xl font-semibold tabular-nums leading-none text-accent underline-offset-2 hover:underline"
+                onClick={() => onOpenTariffs({ year: filterYear, focus: 'rate' })}
+              >
+                {yearCtxLoading ? t('common.loading') : rateLabel}
+              </button>
+              <button
+                type="button"
+                className="mt-1 text-xs font-medium text-accent underline-offset-2 hover:underline"
+                onClick={() => onOpenTariffs({ year: filterYear, focus: 'rate' })}
+              >
+                {t('admin.utilRegOpenTariff')}
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="mt-1 whitespace-nowrap text-xl font-semibold tabular-nums leading-none">
+                {yearCtxLoading ? t('common.loading') : '—'}
+              </span>
+              <button
+                type="button"
+                className="mt-1 text-xs font-medium text-accent underline-offset-2 hover:underline"
+                onClick={() => onOpenTariffs({ year: filterYear, focus: 'rate' })}
+              >
+                {t('admin.utilRegOpenTariff')}
+              </button>
+            </>
+          )}
+        </div>
+        <AdminMetricCard
+          label={t('admin.feeChargedYear', { year: String(filterYear) })}
+          value={assessmentsLoading ? t('common.loading') : formatEurAmount(yearChargedTotal, locale)}
+          align="center"
+        />
+        <AdminMetricCard
+          label={t('admin.feeOutstandingDebt')}
+          value={assessmentsLoading ? t('common.loading') : formatEurAmount(totalOutstanding, locale)}
+          secondary={t('admin.feeBalanceAllTimeShort')}
+          alert={totalOutstanding > 0}
+          align="center"
+        />
+      </div>
+    );
+  }
+
+  function renderOverviewRegister(opts: { withPaymentCol?: boolean; showArea?: boolean } = {}) {
+    const withPaymentCol = Boolean(opts.withPaymentCol);
+    // Payments register: no area column. Overview: area as calc base («Площадь, м²»).
+    const includeArea = withPaymentCol ? false : opts.showArea !== false;
     return (
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <AdminMetricCard
-            label={t('admin.feeTotalOutstanding')}
-            value={assessmentsLoading ? t('common.loading') : formatEurAmount(totalOutstanding, locale)}
-            alert={totalOutstanding > 0}
-          />
-        </div>
-        <div className="flex flex-wrap items-end gap-2 rounded-[14px] border border-border bg-surface px-3 py-2">
-          <label className="text-xs text-secondary">
-            {t('admin.sfFilterApt')}
-            <input
-              value={filters.apartmentQuery}
-              onChange={(e) => {
-                userFilterEditRef.current = true;
-                setFilters((f) => ({ ...f, apartmentQuery: e.target.value }));
-              }}
-              placeholder={t('admin.sfFilterAptPh')}
-              className={`mt-1 block w-44 ${fieldClass}`}
-            />
-          </label>
-          <label className="text-xs text-secondary">
-            {t('admin.sfFilterStatus')}
-            <select
-              value={filters.status === 'debt' || filters.status === 'settled' ? filters.status : 'all'}
-              onChange={(e) => {
-                userFilterEditRef.current = true;
-                setFilters((f) => ({
-                  ...f,
-                  status: e.target.value as SupportFeeRegisterFilters['status'],
-                }));
-              }}
-              className={`mt-1 block w-40 ${fieldClass}`}
-            >
-              <option value="all">{t('admin.sfFilterAll')}</option>
-              <option value="debt">{t('admin.sfFilterDebt')}</option>
-              <option value="settled">{t('admin.sfFilterSettled')}</option>
-            </select>
-          </label>
-          <AdminSecondaryButton
-            type="button"
-            disabled={!filtersActive}
-            onClick={() => {
-              userFilterEditRef.current = true;
-              setFilters(EMPTY_SUPPORT_FEE_REGISTER_FILTERS);
-            }}
-          >
-            {t('admin.sfFilterReset')}
-          </AdminSecondaryButton>
-          <p className="ml-auto text-xs text-muted">
-            {t('admin.sfRegisterCount', { n: String(registerRows.length) })}
-          </p>
-        </div>
+        {renderFilterBar({ count: overviewRows.length, showYear: true })}
         {assessmentsLoading && assessments.length === 0 ? (
           <p className="text-sm text-muted">{t('common.loading')}</p>
         ) : properties.length === 0 ? (
           <AdminEmptyState title={t('admin.feeNoLedger')} />
-        ) : registerRows.length === 0 ? (
+        ) : overviewRows.length === 0 ? (
           <AdminEmptyState title={t('admin.sfRegisterEmptyFilter')} />
         ) : (
-          <AdminTableShell>
-            <table className="w-full min-w-[36rem] text-sm">
-              <thead>
-                <tr className={adminTableHeadRowClass}>
-                  <th className={adminTableCellClass}>{t('form.colApt')}</th>
-                  <th className={adminTableCellClass}>{t('form.colOwner')}</th>
-                  <th className={adminTableCellClass}>{t('admin.feeTotalOutstanding')}</th>
-                  <th className={adminTableCellClass}>{t('admin.status')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {registerRows.map(({ row, property, outstanding }) => {
-                  const over = Math.max(0, Number(property?.overpayment ?? 0));
-                  return (
-                    <tr
-                      key={row.propertyId}
-                      tabIndex={0}
-                      role="button"
-                      aria-label={t('admin.utilFinOpenCard')}
-                      data-support-fee-row={row.propertyId}
-                      className={`${adminTableRowClass} cursor-pointer hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40`}
+          <>
+            <AdminTableShell>
+              <table className="hidden w-full min-w-[48rem] text-sm md:table">
+                <thead>
+                  <tr className={adminTableHeadRowClass}>
+                    <th className={adminTableCellClass}>{t('admin.utilRegColApt')}</th>
+                    <th className={adminTableCellClass}>{t('admin.utilRegColSection')}</th>
+                    <th className={adminTableCellClass}>{t('form.colOwner')}</th>
+                    {includeArea ? (
+                      <th className={`${adminTableCellClass} text-right`}>{t('admin.feeAreaSqm')}</th>
+                    ) : null}
+                    <th className={`${adminTableCellClass} text-right`}>{t('admin.utilRegColCharged')}</th>
+                    <th className={`${adminTableCellClass} text-right`}>{t('admin.utilRegColPaid')}</th>
+                    <th className={`${adminTableCellClass} text-right`}>
+                      <span className="block">{t('admin.utilRegColBalanceEur')}</span>
+                      <span className="mt-0.5 block text-[10px] font-normal normal-case tracking-normal text-muted">
+                        {t('admin.feeBalanceAllTimeShort')}
+                      </span>
+                    </th>
+                    {withPaymentCol ? <RegisterPaymentColumnHeader className={adminTableCellClass} /> : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {overviewRows.map((row) => {
+                    const property = properties.find((p) => p.id === row.propertyId) ?? null;
+                    return (
+                      <tr
+                        key={row.propertyId}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={t('admin.utilFinOpenCard')}
+                        data-support-fee-row={row.propertyId}
+                        className={`${adminTableRowClass} cursor-pointer hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40`}
+                        onClick={() => openCard(row.propertyId)}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter' && e.key !== ' ') return;
+                          e.preventDefault();
+                          openCard(row.propertyId);
+                        }}
+                      >
+                        <td className={adminTableCellClass}>
+                          {property ? (
+                            <PropertyIdentityLink property={property} module="support" />
+                          ) : (
+                            `№ ${row.apartmentNumber}`
+                          )}
+                        </td>
+                        <td className={adminTableCellClass}>
+                          {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
+                        </td>
+                        <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
+                        {includeArea ? (
+                          <td className={`${adminTableCellClass} text-right tabular-nums`}>
+                            {row.areaSqm == null ? '—' : row.areaSqm.toFixed(2)}
+                          </td>
+                        ) : null}
+                        <td className={`${adminTableCellClass} text-right`}>
+                          {moneyCell(row.chargedEur)}
+                        </td>
+                        <td className={`${adminTableCellClass} text-right`}>
+                          {moneyCell(row.paidEur)}
+                        </td>
+                        <td className={`${adminTableCellClass} text-right`}>
+                          {moneyCell(row.balanceEur, true)}
+                        </td>
+                        {withPaymentCol ? (
+                          <td className={`${adminTableCellClass} text-center`}>
+                            <div className="flex justify-center">
+                              <RegisterPaymentIconButton
+                                disabled={!canPay || supportFeeMissing}
+                                onClick={(e) => openPayPopup(row.propertyId, e.currentTarget)}
+                              />
+                            </div>
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </AdminTableShell>
+            <ul className="space-y-2 md:hidden">
+              {overviewRows.map((row) => {
+                const property = properties.find((p) => p.id === row.propertyId) ?? null;
+                return (
+                  <li
+                    key={row.propertyId}
+                    className="rounded-[14px] border border-border bg-surface p-3 shadow-card"
+                  >
+                    <button
+                      type="button"
+                      className="w-full text-left"
                       onClick={() => openCard(row.propertyId)}
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Enter' && e.key !== ' ') return;
-                        e.preventDefault();
-                        openCard(row.propertyId);
-                      }}
                     >
-                      <td className={adminTableCellClass}>
+                      <div className="text-sm font-medium">
                         {property ? (
-                          <PropertyIdentityLink property={property} module="support" />
+                          <PropertyIdentityLink property={property} module="support" numberOnly />
                         ) : (
                           `№ ${row.apartmentNumber}`
                         )}
-                      </td>
-                      <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
-                      <td
-                        className={`${adminTableCellClass} tabular-nums ${outstanding > 0 ? 'text-danger' : ''}`}
-                      >
-                        {formatEurAmount(outstanding, locale)}
-                      </td>
-                      <td className={adminTableCellClass}>
-                        {outstanding > 0 ? (
-                          <StatusBadge label={t('admin.balDebt')} tone="danger" />
-                        ) : over > 0 ? (
-                          <StatusBadge
-                            label={`${t('admin.balOver')} ${formatEurAmount(over, locale)}`}
-                            tone="success"
-                          />
-                        ) : (
-                          <StatusBadge label={t('admin.balSettled')} tone="neutral" />
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </AdminTableShell>
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted">
+                        {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
+                        {row.ownerName ? ` · ${row.ownerName}` : ''}
+                      </p>
+                      <p className="mt-1 text-sm tabular-nums whitespace-nowrap">
+                        {formatMoneyOrDash(row.chargedEur)} / {formatMoneyOrDash(row.paidEur)} /{' '}
+                        <span className={row.balanceEur > 0 ? 'text-danger' : ''}>
+                          {formatEurAmount(row.balanceEur, locale)}
+                        </span>
+                      </p>
+                    </button>
+                    {withPaymentCol ? (
+                      <div className="mt-3 flex justify-center">
+                        <RegisterPaymentIconButton
+                          disabled={!canPay || supportFeeMissing}
+                          onClick={(e) => openPayPopup(row.propertyId, e.currentTarget)}
+                        />
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
+      </div>
+    );
+  }
+
+  // ----- overview -----
+  function renderOverview() {
+    return (
+      <div className="space-y-4">
+        {renderOverviewCards()}
+        {renderOverviewRegister({ withPaymentCol: false, showArea: true })}
       </div>
     );
   }
@@ -1591,7 +1974,12 @@ export function AdminSupportFeeWorkplace({
               </div>
               <AdminPrimaryButton
                 type="button"
-                disabled={chargeBusy}
+                disabled={
+                  chargeBusy ||
+                  !ctx.apartmentsRemaining ||
+                  chargePreviewSum == null ||
+                  chargePreviewSum <= 0
+                }
                 onClick={() => void handleBulkCharge()}
               >
                 {chargeBusy ? t('admin.feeCharging') : t('admin.sfFinalizeYear')}
@@ -1602,181 +1990,269 @@ export function AdminSupportFeeWorkplace({
             <p className="mt-4 text-sm text-muted">{chargeBlockedReason}</p>
           ) : null}
         </div>
+
+        {renderChargesRegister(ctx?.rateEurPerSqmYear ?? null)}
       </div>
     );
   }
 
-  // ----- payments journal -----
+  function renderChargesRegister(applicableRate: number | null) {
+    const rate = applicableRate;
+    const chargeRows = sortSupportFeeModuleRows(
+      properties.map((p) => {
+        const existing = assessments.find(
+          (a) =>
+            a.property_id === p.id &&
+            Number(a.billing_year) === chargeYear &&
+            isActiveSupportAssessmentStatus(a.status),
+        );
+        const area =
+          p.area_sqm != null && Number.isFinite(Number(p.area_sqm)) ? Number(p.area_sqm) : null;
+        const preview =
+          existing == null && rate != null && area != null
+            ? annualSupportFee(area, rate)
+            : null;
+        let state: 'charged' | 'preview' | 'need_data' = 'need_data';
+        let needDataReason: string | null = null;
+        if (existing) {
+          state = 'charged';
+        } else if (launchYearBlocksSelected || yearCtx?.blocked) {
+          state = 'need_data';
+          needDataReason = t('admin.feeLaunchBlockedShort');
+        } else if (rate == null) {
+          state = 'need_data';
+          needDataReason = t('admin.feeTariffNotConfigured');
+        } else if (area == null || !(area > 0)) {
+          state = 'need_data';
+          needDataReason = t('admin.feeNeedArea');
+        } else {
+          state = 'preview';
+        }
+        return {
+          propertyId: p.id,
+          apartmentNumber: p.apartment_number ?? '',
+          ownerName: p.owner_name,
+          sectionCode: String(p.section_code ?? '').trim(),
+          blockCode: String(p.block_code ?? '').trim(),
+          areaSqm: existing?.area_sqm_snapshot != null
+            ? Number(existing.area_sqm_snapshot)
+            : area,
+          appliedRate:
+            existing?.rate_eur_per_sqm_year_snapshot != null
+              ? Number(existing.rate_eur_per_sqm_year_snapshot)
+              : state === 'preview'
+                ? rate
+                : null,
+          amountEur:
+            existing != null
+              ? Number(existing.final_amount)
+              : preview,
+          state,
+          needDataReason,
+          balanceEur: 0,
+        };
+      }),
+      'section_apartment',
+    );
+
+    return (
+      <AdminTableShell>
+        <table className="w-full min-w-[48rem] text-sm">
+          <thead>
+            <tr className={adminTableHeadRowClass}>
+              <th className={adminTableCellClass}>{t('admin.utilRegColApt')}</th>
+              <th className={adminTableCellClass}>{t('admin.utilRegColSection')}</th>
+              <th className={adminTableCellClass}>{t('form.colOwner')}</th>
+              <th className={`${adminTableCellClass} text-right`}>{t('admin.feeAreaSqm')}</th>
+              <th className={`${adminTableCellClass} text-right`}>{t('admin.feeAppliedTariff')}</th>
+              <th className={`${adminTableCellClass} text-right`}>{t('admin.amount')}</th>
+              <th className={adminTableCellClass}>{t('admin.feeColState')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {chargeRows.map((row) => {
+              const property = properties.find((p) => p.id === row.propertyId) ?? null;
+              return (
+                <tr key={row.propertyId} className={adminTableRowClass}>
+                  <td className={adminTableCellClass}>
+                    {property ? (
+                      <PropertyIdentityLink property={property} module="support" />
+                    ) : (
+                      `№ ${row.apartmentNumber}`
+                    )}
+                  </td>
+                  <td className={adminTableCellClass}>
+                    {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
+                  </td>
+                  <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
+                  <td className={`${adminTableCellClass} text-right tabular-nums`}>
+                    {row.areaSqm == null ? '—' : Number(row.areaSqm).toFixed(2)}
+                  </td>
+                  <td className={`${adminTableCellClass} text-right`}>
+                    {row.appliedRate == null
+                      ? '—'
+                      : formatEurAmount(row.appliedRate, locale)}
+                  </td>
+                  <td className={`${adminTableCellClass} text-right`}>
+                    {row.amountEur == null ? '—' : formatEurAmount(row.amountEur, locale)}
+                  </td>
+                  <td className={adminTableCellClass}>
+                    {row.state === 'charged' ? (
+                      <StatusBadge label={t('admin.feeStatusCharged')} tone="success" />
+                    ) : row.state === 'preview' ? (
+                      <div>
+                        <StatusBadge label={t('admin.feeStatusNotCharged')} tone="warning" />
+                        <p className="mt-1 text-[10px] text-muted">{t('admin.feePreviewNotDebt')}</p>
+                      </div>
+                    ) : (
+                      <div>
+                        <StatusBadge label={t('admin.feeStatusNeedData')} tone="danger" />
+                        {row.needDataReason ? (
+                          <p className="mt-1 text-[10px] text-muted">{row.needDataReason}</p>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="mt-1 text-[11px] font-medium text-accent underline-offset-2 hover:underline"
+                          onClick={() => openCard(row.propertyId)}
+                        >
+                          {t('admin.feeOpenApartmentCard')}
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </AdminTableShell>
+    );
+  }
+
+  // ----- payments apartment register (+ finance panel) -----
   function renderPayments() {
-    const reversedIds = new Set(
-      journalLedger
-        .filter((r) => r.kind === 'payment_reversal' && r.reverses_ledger_id != null)
-        .map((r) => Number(r.reverses_ledger_id)),
-    );
-    const aptById = new Map(properties.map((p) => [p.id, p] as const));
-    const rows = journalLedger.filter((r) => {
-      const ymd = sofiaYmd(r.created_at);
-      if (journalFrom && ymd < journalFrom) return false;
-      if (journalTo && ymd > journalTo) return false;
-      return true;
-    });
-    const sortedProps = sortSupportFeeRegisterRows(
-      properties.map((p) => ({ ...p, apartmentNumber: p.apartment_number ?? '' })),
-    );
-    const cashTotal = rows
-      .filter((r) => r.kind === 'payment' && !reversedIds.has(r.id))
-      .reduce((s, r) => s + Number(r.amount), 0);
+    const payPopupProperty =
+      payPopupId === '' ? null : properties.find((p) => p.id === payPopupId) ?? null;
     return (
       <div className="space-y-4">
-        <div className={cardClass}>
-          <p className={labelClass}>{t('admin.feePaymentsJournal')}</p>
-          <div className="mt-3 flex flex-wrap items-end gap-2">
-            <label className="text-xs text-secondary">
-              {t('admin.feeFilterDateFrom')}
-              <input
-                type="date"
-                value={journalFrom}
-                max={journalTo || undefined}
-                onChange={(e) => setJournalFrom(e.target.value)}
-                className={`mt-1 block w-40 ${fieldClass}`}
+        {renderOverviewRegister({ withPaymentCol: true })}
+        <AdminModal
+          open={payPopupId !== ''}
+          size="lg"
+          title={t('admin.recordPayment')}
+          titleMeta={
+            payPopupProperty ? (
+              <span>
+                {formatPropertyIdentity(payPopupProperty, t)}
+                {' · '}
+                {t('admin.fee')}
+              </span>
+            ) : null
+          }
+          closeLabel={t('common.close')}
+          onClose={() => void closePayPopup()}
+          onRequestClose={() => void closePayPopup()}
+          returnFocusRef={payReturnFocusRef}
+          entityKey={payPopupId === '' ? 'pay' : payPopupId}
+        >
+          <div className="space-y-4">
+            {error ? (
+              <AdminInlineAlert tone="danger" onDismiss={() => setError(null)}>
+                {error}
+              </AdminInlineAlert>
+            ) : null}
+            {success && lastPayAmountLabel ? (
+              <AdminInlineAlert tone="success" onDismiss={() => setSuccess(null)}>
+                {success}
+              </AdminInlineAlert>
+            ) : null}
+            <dl className="grid grid-cols-2 gap-2 text-sm">
+              <dt className="text-muted">{t('admin.utilFinApartment')}</dt>
+              <dd>
+                {payPopupProperty ? formatPropertyIdentity(payPopupProperty, t) : '—'}
+                {payPopupProperty?.owner_name ? ` — ${payPopupProperty.owner_name}` : ''}
+              </dd>
+              <dt className="text-muted">{t('admin.utilFinService')}</dt>
+              <dd>{t('admin.fee')}</dd>
+              <dt className="text-muted">{t('admin.feeTotalOutstanding')}</dt>
+              <dd className="tabular-nums">
+                {formatEurAmount(
+                  payPopupId === '' ? 0 : outstandingByProperty.get(payPopupId) ?? 0,
+                  locale,
+                )}
+              </dd>
+            </dl>
+            {lastPayAmountLabel ? (
+              <PaymentSuccessBanner
+                amountLabel={lastPayAmountLabel}
+                receipt={lastPayReceipt}
+                supabase={supabase}
+                onFillUk={goFillUk}
+                onReceiptChange={setLastPayReceipt}
               />
-            </label>
-            <label className="text-xs text-secondary">
-              {t('admin.feeFilterDateTo')}
-              <input
-                type="date"
-                value={journalTo}
-                min={journalFrom || undefined}
-                onChange={(e) => setJournalTo(e.target.value)}
-                className={`mt-1 block w-40 ${fieldClass}`}
-              />
-            </label>
-            <label className="text-xs text-secondary">
-              {t('admin.aptLabel')}
-              <select
-                value={journalProperty === '' ? '' : String(journalProperty)}
-                onChange={(e) => setJournalProperty(e.target.value === '' ? '' : Number(e.target.value))}
-                className={`mt-1 block w-44 ${fieldClass}`}
-              >
-                <option value="">{t('admin.sfFilterAll')}</option>
-                {sortedProps.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {formatPropertyIdentity(p, t)}
-                    {p.owner_name ? ` — ${p.owner_name}` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <AdminSecondaryButton
-              type="button"
-              disabled={!journalFrom && !journalTo && journalProperty === ''}
-              onClick={() => {
-                setJournalFrom('');
-                setJournalTo('');
-                setJournalProperty('');
-              }}
-            >
-              {t('admin.sfFilterReset')}
-            </AdminSecondaryButton>
-            <p className="ml-auto text-xs text-muted">
-              {t('admin.kindPayment')}: {formatEurAmount(cashTotal, locale)}
-            </p>
+            ) : null}
+            {canPay ? (
+              <form onSubmit={handlePay} className="space-y-3">
+                <label className="block text-xs text-secondary">
+                  {t('admin.sfPayEffectiveDate')}
+                  <input
+                    className={`mt-1 ${fieldClass}`}
+                    type="date"
+                    value={payEffectiveDate}
+                    onChange={(e) => setPayEffectiveDate(e.target.value)}
+                    required
+                    disabled={payBusy}
+                  />
+                </label>
+                <label className="block text-xs text-secondary">
+                  {t('admin.feeAmount')}
+                  <input
+                    className={`mt-1 ${fieldClass}`}
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    required
+                    disabled={payBusy}
+                  />
+                </label>
+                <label className="block text-xs text-secondary">
+                  {t('admin.note')}
+                  <input
+                    className={`mt-1 ${fieldClass}`}
+                    value={payNote}
+                    onChange={(e) => setPayNote(e.target.value)}
+                    disabled={payBusy}
+                  />
+                </label>
+                <PaymentReceiptPayFields
+                  values={payReceiptFields}
+                  onChange={setPayReceiptFields}
+                  fieldClass={fieldClass}
+                  defaultPayerHint={payPopupProperty?.owner_name ?? undefined}
+                />
+                <AdminPrimaryButton type="submit" disabled={payBusy || payPopupId === ''}>
+                  {payBusy ? t('receipt.forming') : t('admin.recordPayment')}
+                </AdminPrimaryButton>
+              </form>
+            ) : (
+              <AdminInlineAlert tone="warning">{t('admin.feePayWho')}</AdminInlineAlert>
+            )}
           </div>
-        </div>
-        {renderReversePanel()}
-        {journalLoading ? (
-          <p className="text-sm text-muted">{t('common.loading')}</p>
-        ) : rows.length === 0 ? (
-          <AdminEmptyState title={t('admin.feeNoLedger')} />
-        ) : (
-          <AdminTableShell>
-            <table className="w-full min-w-[48rem] text-sm">
-              <thead>
-                <tr className={adminTableHeadRowClass}>
-                  <th className={adminTableCellClass}>{t('admin.feePayDate')}</th>
-                  <th className={adminTableCellClass}>{t('form.colApt')}</th>
-                  <th className={adminTableCellClass}>{t('admin.kind')}</th>
-                  <th className={adminTableCellClass}>{t('admin.amount')}</th>
-                  <th className={adminTableCellClass}>{t('admin.feePayAppliedYears')}</th>
-                  <th className={adminTableCellClass}>{t('admin.status')}</th>
-                  <th className={adminTableCellClass}>{t('receipt.open')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => {
-                  const apt = aptById.get(row.property_id);
-                  const reversed = reversedIds.has(row.id);
-                  return (
-                    <tr key={row.id} className={adminTableRowClass}>
-                      <td className={`${adminTableCellClass} tabular-nums`}>
-                        {formatOwnerDateTime(row.created_at, locale)}
-                      </td>
-                      <td className={adminTableCellClass}>
-                        {apt ? (
-                          <PropertyIdentityLink property={apt} module="support" compact />
-                        ) : (
-                          `#${row.property_id}`
-                        )}
-                      </td>
-                      <td className={adminTableCellClass}>
-                        <div>{t(supportLedgerKindLabelKey(row.kind))}</div>
-                        {row.reverses_ledger_id ? (
-                          <div className="text-[10px] text-muted">{t('admin.feeReverseLinked')}</div>
-                        ) : null}
-                        {row.reversal_reason || row.note ? (
-                          <div className="text-[10px] text-muted">
-                            {row.reversal_reason?.trim()
-                              ? row.reversal_reason
-                              : presentLedgerOperationNote({ kind: row.kind, note: row.note }, t)}
-                          </div>
-                        ) : null}
-                      </td>
-                      <td className={`${adminTableCellClass} tabular-nums`}>
-                        {formatEurAmount(row.amount, locale)}
-                      </td>
-                      <td className={`${adminTableCellClass} tabular-nums`}>
-                        {yearsLabel(row, journalAlloc)}
-                      </td>
-                      <td className={adminTableCellClass}>
-                        {isSupportPaymentReversible(row.kind) && reversed ? (
-                          <StatusBadge label={t('admin.feeReversedBadge')} tone="warning" />
-                        ) : isSupportPaymentReversible(row.kind) && canReverse ? (
-                          <AdminSecondaryButton
-                            type="button"
-                            onClick={() => {
-                              setReverseLedgerId(row.id);
-                              setReverseReason('');
-                              setReverseConfirm(false);
-                            }}
-                          >
-                            {t('admin.feeReversePayment')}
-                          </AdminSecondaryButton>
-                        ) : (
-                          <span className="text-muted">—</span>
-                        )}
-                      </td>
-                      <td className={`${adminTableCellClass} align-top`}>
-                        {row.kind === 'payment' ? (
-                          <LedgerPaymentReceiptCell
-                            supabase={supabase}
-                            module="support_fee"
-                            ledgerId={String(row.id)}
-                            kind={row.kind}
-                            onFillUk={goFillUk}
-                          />
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </AdminTableShell>
-        )}
-        {journalLedger.length >= LEDGER_LIMIT ? (
-          <p className="text-xs text-muted">{t('admin.sfRegisterCount', { n: String(LEDGER_LIMIT) })}+</p>
-        ) : null}
+        </AdminModal>
       </div>
+    );
+  }
+
+  function renderHistory() {
+    return (
+      <AdminSupportFeeHistoryWorkplace
+        supabase={supabase}
+        properties={properties}
+        canOperate={canPay || canReverse}
+        onFillUk={goFillUk}
+      />
     );
   }
 
@@ -2473,7 +2949,25 @@ export function AdminSupportFeeWorkplace({
     );
   }
 
-  const showCard = tab === 'register' && view === 'card' && propertyId !== '';
+  const showCard =
+    !financeOnly &&
+    (tab === 'overview' || tab === 'payments' || tab === 'charges') &&
+    view === 'card' &&
+    propertyId !== '' &&
+    payPopupId === '';
+
+  const payPopupProperty =
+    payPopupId === '' ? null : properties.find((p) => p.id === payPopupId) ?? null;
+
+  if (financeOnly) {
+    return (
+      <div className="space-y-4">
+        {dialog}
+        {alerts}
+        {renderPayments()}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -2485,9 +2979,41 @@ export function AdminSupportFeeWorkplace({
       ) : (
         <>
           {alerts}
-          {tab === 'register' ? renderRegister() : tab === 'charges' ? renderCharges() : renderPayments()}
+          {tab === 'overview'
+            ? renderOverview()
+            : tab === 'charges'
+              ? renderCharges()
+              : tab === 'payments'
+                ? renderPayments()
+                : tab === 'history'
+                  ? renderHistory()
+                  : renderOverview()}
         </>
       )}
+      {/* Keep popup mounted when opened from payments while card is closed */}
+      {payPopupId !== '' && tab !== 'payments' ? (
+        <AdminModal
+          open
+          size="lg"
+          title={t('admin.recordPayment')}
+          titleMeta={
+            payPopupProperty ? (
+              <span>
+                {formatPropertyIdentity(payPopupProperty, t)}
+                {' · '}
+                {t('admin.fee')}
+              </span>
+            ) : null
+          }
+          closeLabel={t('common.close')}
+          onClose={() => void closePayPopup()}
+          onRequestClose={() => void closePayPopup()}
+          returnFocusRef={payReturnFocusRef}
+          entityKey={payPopupId}
+        >
+          <p className="text-sm text-muted">{t('common.loading')}</p>
+        </AdminModal>
+      ) : null}
     </div>
   );
 }

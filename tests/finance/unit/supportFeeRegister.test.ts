@@ -2,13 +2,21 @@ import { describe, expect, it } from 'vitest';
 import {
   EMPTY_SUPPORT_FEE_REGISTER_FILTERS,
   buildSupportFeeHistoryRows,
+  buildSupportFeeOverviewRegisterRows,
   compareApartmentNumbers,
   enrichSupportFeeHistoryKind,
   filterSupportFeeRegisterRows,
+  parseSupportFeeRegisterSort,
+  readSupportFeeFiltersFromSearch,
   sortSupportFeeRegisterRows,
+  sumSupportFeeYearCharged,
   supportFeeRegisterFiltersActive,
 } from '@/lib/supportFeeRegister';
 import { supportLedgerKindLabelKey } from '@/lib/supportFeeReversal';
+import {
+  parseSupportFeeWorkplaceTab,
+  resolveSupportFeeDisplayTab,
+} from '@/components/admin/AdminSupportFeeWorkplace';
 
 describe('Task 09 · Support Fee register natural sort', () => {
   it('orders apartments 1,2,10 instead of 1,10,2', () => {
@@ -87,8 +95,9 @@ describe('Task 09 · operations history classification', () => {
     expect(enrichSupportFeeHistoryKind('adjustment_debit', 'manual fix')).toBe('correction');
     expect(supportLedgerKindLabelKey('late_increase_waive')).toBe('admin.sfHistPenaltyWaive');
     expect(supportLedgerKindLabelKey('opening_obligation')).toBe('admin.sfHistOpeningObligation');
-    expect(supportLedgerKindLabelKey('opening_historical_settlement')).toBe('admin.sfHistOpeningSettlement');
-    expect(supportLedgerKindLabelKey('opening_credit')).toBe('admin.sfHistOpeningCredit');
+    // Opening settlement/credit present as credit-offset in the ledger kind map.
+    expect(supportLedgerKindLabelKey('opening_historical_settlement')).toBe('admin.kindCreditOffset');
+    expect(supportLedgerKindLabelKey('opening_credit')).toBe('admin.kindCreditOffset');
   });
 
   it('builds history rows with author and basis', () => {
@@ -119,5 +128,55 @@ describe('Task 09 · operations history classification', () => {
     expect(rows[0]?.historyKind).toBe('penalty_waive');
     expect(rows[0]?.basis).toBe('GM decision');
     expect(rows[0]?.apartmentNumber).toBe('12');
+  });
+});
+
+describe('Support Fee dual-entry tabs + overview amounts', () => {
+  it('aliases register→overview and keeps finance URL-routable', () => {
+    expect(parseSupportFeeWorkplaceTab(null)).toBe('overview');
+    expect(parseSupportFeeWorkplaceTab('register')).toBe('overview');
+    expect(parseSupportFeeWorkplaceTab('overview')).toBe('overview');
+    expect(parseSupportFeeWorkplaceTab('finance')).toBe('finance');
+    expect(parseSupportFeeWorkplaceTab('history')).toBe('history');
+    expect(resolveSupportFeeDisplayTab('register')).toBe('overview');
+    expect(resolveSupportFeeDisplayTab('finance')).toBe('finance');
+    expect(parseSupportFeeRegisterSort('balance_desc')).toBe('balance_desc');
+  });
+
+  it('reads independent sf*/ff* filter namespaces', () => {
+    const sf = readSupportFeeFiltersFromSearch('?q=12&sfYear=2026&sfStatus=debt&sfSort=apartment', 'sf');
+    expect(sf.apartmentQuery).toBe('12');
+    expect(sf.year).toBe(2026);
+    expect(sf.sort).toBe('apartment');
+    const ff = readSupportFeeFiltersFromSearch('?ffQ=7&ffYear=2025&ffStatus=credit', 'ff');
+    expect(ff.apartmentQuery).toBe('7');
+    expect(ff.year).toBe(2025);
+    expect(ff.balance).toBe('credit');
+  });
+
+  it('sums year charged from saved assessments only (no tariff reprice)', () => {
+    const assessments = [
+      { property_id: 1, billing_year: 2026, status: 'open', final_amount: 100, remaining_due: 40 },
+      { property_id: 2, billing_year: 2026, status: 'void', final_amount: 999, remaining_due: 999 },
+      { property_id: 3, billing_year: 2025, status: 'open', final_amount: 50, remaining_due: 50 },
+    ];
+    expect(sumSupportFeeYearCharged(assessments, 2026)).toBe(100);
+    const rows = buildSupportFeeOverviewRegisterRows(
+      [
+        { id: 1, apartment_number: '1', area_sqm: 50, overpayment: 0 },
+        { id: 2, apartment_number: '2', area_sqm: null, overpayment: 0 },
+      ],
+      assessments,
+      new Map([
+        [1, 40],
+        [2, 0],
+      ]),
+      2026,
+    );
+    expect(rows[0]?.chargedEur).toBe(100);
+    expect(rows[0]?.paidEur).toBe(60);
+    expect(rows[0]?.balanceEur).toBe(40);
+    expect(rows[1]?.chargedEur).toBeNull();
+    expect(rows[1]?.paidEur).toBeNull();
   });
 });

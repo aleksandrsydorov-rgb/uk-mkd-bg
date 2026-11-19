@@ -109,6 +109,7 @@ export function buildAdminNavGroups(f: AdminNavFlags): AdminNavGroup[] {
       id: 'finance',
       labelKey: 'menuFinance',
       items: nonempty([
+        // Dual-entry with Economy: Finance → Такса = payments register (tab=finance).
         ...(f.showSupportFee ? (['такса'] as const) : []),
         ...(f.showCapital ? (['капремонт'] as const) : []),
         // Same module surfaces as Utilities — finance entry opens the finance tab.
@@ -121,6 +122,8 @@ export function buildAdminNavGroups(f: AdminNavFlags): AdminNavGroup[] {
       id: 'economy',
       labelKey: 'menuEconomyManagement',
       items: nonempty([
+        // Dual-entry with Finance: Economy → Такса = module tabs (overview…).
+        ...(f.showSupportFee ? (['такса'] as const) : []),
         ...(f.showExpenses ? (['расходы'] as const) : []),
         ...(f.showBudget ? (['бюджет'] as const) : []),
         ...(f.showTariffs ? (['тарифы'] as const) : []),
@@ -226,10 +229,12 @@ export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
       id: 'economy',
       labelKey: 'menuEconomyManagement',
       items: nonempty([
+        ...(f.showSupportFee ? (['такса'] as const) : []),
         ...(f.showExpenses ? (['расходы'] as const) : []),
         ...(f.showBudget ? (['бюджет'] as const) : []),
         ...(f.showTariffs ? (['тарифы'] as const) : []),
         ...(f.showServiceLock ? (['блокировка'] as const) : []),
+        ...(f.showUserActivation ? (['активация'] as const) : []),
         ...(f.showReporting ? (['отчётность'] as const) : []),
       ]),
     },
@@ -292,15 +297,18 @@ export function buildRoleNavGroups(f: AdminNavFlags): AdminNavGroup[] {
   return f.isComplexAdmin ? buildAdminNavGroups(f) : buildStaffNavGroups(f);
 }
 
-/** Same leaf label under Финансы and Коммунальные/учёт (or staff Maintenance). */
-export const DUAL_ENTRY_ADMIN_SECTIONS = ['вода', 'электроэнергия', 'интернет'] as const;
+/** Same leaf under Финансы and Коммунальные/учёт (or Economy for такса / staff Maintenance). */
+export const DUAL_ENTRY_ADMIN_SECTIONS = ['вода', 'электроэнергия', 'интернет', 'такса'] as const;
 export type DualEntryAdminSection = (typeof DUAL_ENTRY_ADMIN_SECTIONS)[number];
 
 export function isDualEntryAdminSection(
   section: string | null | undefined,
 ): section is DualEntryAdminSection {
   return (
-    section === 'вода' || section === 'электроэнергия' || section === 'интернет'
+    section === 'вода' ||
+    section === 'электроэнергия' ||
+    section === 'интернет' ||
+    section === 'такса'
   );
 }
 
@@ -311,7 +319,7 @@ export function isAdminFinanceWorkplaceTab(tab: string | null | undefined): bool
 
 /**
  * Which top-level group owns the dual-entry leaf for the current URL tab.
- * Finance wins only for `tab=finance`; otherwise utilities / maintenance.
+ * Finance wins only for `tab=finance`; otherwise utilities / economy / maintenance.
  */
 export function resolveDualEntryNavGroupId(args: {
   section: string;
@@ -321,7 +329,9 @@ export function resolveDualEntryNavGroupId(args: {
   if (!isDualEntryAdminSection(args.section)) return null;
   const preferred = isAdminFinanceWorkplaceTab(args.tab)
     ? (['finance'] as const)
-    : (['utilities', 'maintenance'] as const);
+    : args.section === 'такса'
+      ? (['economy'] as const)
+      : (['utilities', 'maintenance'] as const);
   for (const id of preferred) {
     const group = args.groups.find((g) => g.id === id && g.items.includes(args.section));
     if (group) return group.id;
@@ -340,6 +350,8 @@ export function isAdminNavLeafActive(args: {
   if (!isDualEntryAdminSection(args.section)) return true;
   const onFinance = isAdminFinanceWorkplaceTab(args.tab);
   if (args.groupId === 'finance') return onFinance;
-  if (args.groupId === 'utilities' || args.groupId === 'maintenance') return !onFinance;
+  if (args.groupId === 'utilities' || args.groupId === 'maintenance' || args.groupId === 'economy') {
+    return !onFinance;
+  }
   return !onFinance;
 }

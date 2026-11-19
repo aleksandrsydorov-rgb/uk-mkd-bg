@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Info } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, FileText, Info } from 'lucide-react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -1860,7 +1860,7 @@ export function AdminSupportFeeWorkplace({
       ctx?.policyStatus === 'published' || ctx?.policyStatus === 'closed';
     const policyDraft = ctx?.policyStatus === 'draft';
     const policyBadgeLabel = policyPublished
-      ? t('admin.feePolicyPublished')
+      ? t('admin.feeChargePolicyPublished')
       : policyDraft
         ? t('admin.feePolicyDraft')
         : t('admin.feePolicyStatusNone');
@@ -1873,6 +1873,19 @@ export function AdminSupportFeeWorkplace({
     const readyNew = yearCtxLoading ? null : chargeYearStats.readyNew;
     const needCheck = yearCtxLoading ? null : chargeYearStats.needCheck;
     const previewSum = yearCtxLoading ? null : chargeYearStats.previewSum;
+    const discountPct =
+      ctx?.earlyDiscountPercent != null && Number(ctx.earlyDiscountPercent) > 0
+        ? Number(ctx.earlyDiscountPercent)
+        : null;
+    const discountLine =
+      !yearCtxLoading &&
+      discountPct != null &&
+      ctx?.earlyPaymentDeadline
+        ? t('admin.feeChargeDiscountUntil', {
+            pct: String(Math.round(discountPct)),
+            date: formatSofiaDate(ctx.earlyPaymentDeadline),
+          })
+        : null;
     const canRunCharge =
       !yearCtxLoading &&
       !chargeBusy &&
@@ -1886,101 +1899,27 @@ export function AdminSupportFeeWorkplace({
 
     const openConditions = () => onOpenTariffs({ year: chargeYear, focus: 'policy' });
 
-    const skeleton = (
-      <div className="mx-auto h-5 w-24 animate-pulse rounded bg-border/70" aria-hidden />
+    const paramLabel = 'text-xs font-medium text-muted';
+    const valueStrong =
+      'whitespace-nowrap text-base font-semibold tabular-nums leading-tight text-foreground';
+    const divider = (
+      <div className="hidden w-px shrink-0 self-stretch bg-border lg:block" aria-hidden />
+    );
+    const skel = (
+      <div className="h-5 w-20 animate-pulse rounded bg-border/70" aria-hidden />
     );
 
-    /** Four aligned rows shared by all three metric tiles (label / value / hint / link). */
-    const metricCell = (
-      row1: ReactNode,
-      row2: ReactNode,
-      row3: ReactNode,
-      row4: ReactNode = null,
-    ) => (
-      <div className="grid h-full grid-rows-[auto_minmax(2.75rem,auto)_auto_auto] gap-1 rounded-[12px] bg-surface-secondary px-3 py-3 text-center md:grid-rows-[1.25rem_2.75rem_1.75rem_1.5rem]">
-        <div className="flex items-center justify-center text-xs leading-tight text-muted">{row1}</div>
-        <div className="flex items-center justify-center">{row2}</div>
-        <div className="flex items-center justify-center px-0.5 text-xs leading-snug text-muted">
-          {row3}
-        </div>
-        <div className="flex items-center justify-center px-0.5 text-xs leading-snug">{row4}</div>
-      </div>
+    const statPill = (label: string, n: string, accent: boolean) => (
+      <span
+        className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${
+          accent
+            ? 'bg-accent text-white'
+            : 'border border-border bg-surface-secondary text-secondary'
+        }`}
+      >
+        {label} {n}
+      </span>
     );
-
-    const valueClass =
-      'whitespace-nowrap text-base font-semibold tabular-nums leading-none text-foreground';
-    const unitClass = 'text-xs font-medium text-secondary';
-
-    const tariffTile = yearCtxLoading
-      ? metricCell(t('admin.feeChargeTariffLabel'), skeleton, null, null)
-      : rate == null
-        ? metricCell(
-            t('admin.feeChargeTariffLabel'),
-            <span className={valueClass}>—</span>,
-            <span>{t('admin.feeTariffNotConfigured')}</span>,
-            <button
-              type="button"
-              className="font-medium text-accent underline-offset-2 hover:underline"
-              onClick={() => onOpenTariffs({ year: chargeYear, focus: 'rate' })}
-            >
-              {t('admin.feeEditRateInTariffs')}
-            </button>,
-          )
-        : metricCell(
-            t('admin.feeChargeTariffLabel'),
-            <p className={valueClass}>
-              {formatEurAmount(rate, locale)}
-              <span className={unitClass}>
-                {' '}
-                {t('admin.feePerSqmCompact')}
-              </span>
-            </p>,
-            <span>{t('admin.feeChargeBaseByArea')}</span>,
-            null,
-          );
-
-    const termsTile = yearCtxLoading
-      ? metricCell(t('admin.feeChargePayTermsLabel'), skeleton, null, null)
-      : metricCell(
-          t('admin.feeChargePayTermsLabel'),
-          <StatusBadge label={policyBadgeLabel} tone={policyBadgeTone} />,
-          <span>
-            {ctx?.earlyPaymentDeadline
-              ? t('admin.feeChargeEarlyUntil', {
-                  date: formatSofiaDate(ctx.earlyPaymentDeadline),
-                })
-              : ctx?.pricingMode === 'policy'
-                ? t('admin.feeChargeNoEarlyDeadline')
-                : t('admin.feePolicyStandardRate')}
-          </span>,
-          <button
-            type="button"
-            className="font-medium text-accent underline underline-offset-2 hover:opacity-90"
-            onClick={openConditions}
-          >
-            {t('admin.feeChargeTermsMore')}
-          </button>,
-        );
-
-    const toPostTile = yearCtxLoading
-      ? metricCell(t('admin.feeChargeToPostLabel'), skeleton, null, null)
-      : isLaunchState
-        ? metricCell(
-            t('admin.feeChargeToPostLabel'),
-            <span className={valueClass}>—</span>,
-            <span>{t('admin.feeLaunchBlockedShort')}</span>,
-            null,
-          )
-        : metricCell(
-            t('admin.feeChargeToPostLabel'),
-            <span className={valueClass}>
-              {previewSum != null && readyNew != null && readyNew > 0
-                ? formatEurAmount(previewSum, locale)
-                : '—'}
-            </span>,
-            <span>{t('admin.feeChargeForApts', { n: String(readyNew ?? 0) })}</span>,
-            <span className="text-muted">{t('admin.feeChargePreview')}</span>,
-          );
 
     return (
       <div className="space-y-4">
@@ -1996,44 +1935,98 @@ export function AdminSupportFeeWorkplace({
           </div>
         ) : null}
 
-        <div className={`${adminCardClass} p-6`}>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="text-base font-semibold leading-none text-foreground">
-              {t('admin.feeChargeTitle')}
-            </h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-2 text-xs text-secondary">
-                <span className="shrink-0">{t('admin.sfYear')}</span>
-                <select
-                  value={chargeYear}
-                  onChange={(e) => {
-                    setChargeYearTouched(true);
-                    setChargeYear(Number(e.target.value));
-                    setBulkResult(null);
-                  }}
-                  className={`h-10 min-h-10 w-[5.5rem] py-0 ${fieldClass}`}
-                >
-                  {yearChoices.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-              </label>
+        <div className={`${adminCardClass} p-5 md:p-6`}>
+          {/* Row 1 — parameters */}
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-0">
+            <div className="min-w-0 shrink-0 lg:pr-4">
+              <p className={paramLabel}>{t('admin.feeChargeBillingYear')}</p>
+              <select
+                value={chargeYear}
+                onChange={(e) => {
+                  setChargeYearTouched(true);
+                  setChargeYear(Number(e.target.value));
+                  setBulkResult(null);
+                }}
+                className={`mt-2 h-10 min-h-10 w-[5.75rem] py-0 ${fieldClass}`}
+              >
+                {yearChoices.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {divider}
+
+            <div className="min-w-0 flex-1 lg:px-4">
+              <p className={paramLabel}>{t('admin.feeChargeTariffLabel')}</p>
+              <div className="mt-2 space-y-1">
+                {yearCtxLoading ? (
+                  skel
+                ) : rate == null ? (
+                  <>
+                    <p className={valueStrong}>—</p>
+                    <p className="text-xs text-muted">{t('admin.feeTariffNotConfigured')}</p>
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-accent underline-offset-2 hover:underline"
+                      onClick={() => onOpenTariffs({ year: chargeYear, focus: 'rate' })}
+                    >
+                      {t('admin.feeEditRateInTariffs')}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className={valueStrong}>
+                      {formatEurAmount(rate, locale)}
+                      <span className="text-xs font-medium text-secondary">
+                        {' '}
+                        {t('admin.feePerSqmCompact')}
+                      </span>
+                    </p>
+                    <p className="text-xs text-muted">{t('admin.feeChargeBaseByArea')}</p>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {divider}
+
+            <div className="min-w-0 flex-1 lg:px-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className={paramLabel}>{t('admin.feeChargePayTermsLabel')}</p>
+                {!yearCtxLoading ? (
+                  <StatusBadge label={policyBadgeLabel} tone={policyBadgeTone} />
+                ) : null}
+              </div>
+              <div className="mt-2 space-y-1">
+                {yearCtxLoading ? (
+                  skel
+                ) : discountLine ? (
+                  <p className="text-sm text-secondary">{discountLine}</p>
+                ) : (
+                  <p className="text-xs text-muted">
+                    {ctx?.pricingMode === 'policy'
+                      ? t('admin.feeChargeNoEarlyDeadline')
+                      : t('admin.feePolicyStandardRate')}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {divider}
+
+            <div className="flex shrink-0 items-start lg:pl-4">
               <AdminSecondaryButton
                 type="button"
-                className="h-10 min-h-10 py-0"
+                className="h-10 min-h-10 gap-1.5 py-0"
                 onClick={openConditions}
               >
+                <FileText className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden />
                 {t('admin.feeChargeConditionsBtn')}
               </AdminSecondaryButton>
             </div>
-          </div>
-
-          <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
-            {tariffTile}
-            {termsTile}
-            {toPostTile}
           </div>
 
           {!yearCtxLoading && !ctx && error ? (
@@ -2041,73 +2034,93 @@ export function AdminSupportFeeWorkplace({
               <AdminInlineAlert tone="danger">{t('admin.feeChargeCtxLoadError')}</AdminInlineAlert>
             </div>
           ) : null}
-
           {!yearCtxLoading && isLaunchState ? (
             <div className="mt-4">
               <AdminInlineAlert tone="warning">{t('admin.feeLaunchBlocked', launchTokens)}</AdminInlineAlert>
             </div>
           ) : null}
-
           {!yearCtxLoading && !isLaunchState && !canPay ? (
             <p className="mt-3 text-sm text-warning">{t('admin.feePayWho')}</p>
           ) : null}
 
-          <div className="mt-6 border-t border-border pt-5">
-            <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_auto]">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-secondary">
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                  <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden />
-                  {t('admin.feeChargeStatNew', {
-                    n: yearCtxLoading ? '…' : String(readyNew ?? 0),
-                  })}
-                </span>
-                <span className="hidden text-border sm:inline" aria-hidden>
-                  |
-                </span>
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                  <span className="h-1.5 w-1.5 rounded-full bg-muted" aria-hidden />
-                  {t('admin.feeChargeStatExisting', {
-                    n: yearCtxLoading ? '…' : String(existingCount ?? 0),
-                  })}
-                </span>
-                <span className="hidden text-border sm:inline" aria-hidden>
-                  |
-                </span>
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      (needCheck ?? 0) > 0 ? 'bg-warning' : 'bg-muted'
-                    }`}
-                    aria-hidden
-                  />
-                  {t('admin.feeChargeStatNeedCheck', {
-                    n: yearCtxLoading ? '…' : String(needCheck ?? 0),
-                  })}
-                </span>
+          {/* Row 2 — check result + sum + action */}
+          <div className="mt-4 border-t border-border pt-4">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-0">
+              <div className="min-w-0 flex-1 lg:pr-4">
+                <p className={paramLabel}>{t('admin.feeChargeCheckResult')}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {statPill(
+                    t('admin.feeChargeStatNewShort'),
+                    yearCtxLoading ? '…' : String(readyNew ?? 0),
+                    !yearCtxLoading && (readyNew ?? 0) > 0,
+                  )}
+                  {statPill(
+                    t('admin.feeChargeStatExistingShort'),
+                    yearCtxLoading ? '…' : String(existingCount ?? 0),
+                    false,
+                  )}
+                  {statPill(
+                    t('admin.feeChargeStatNeedCheckShort'),
+                    yearCtxLoading ? '…' : String(needCheck ?? 0),
+                    false,
+                  )}
+                </div>
               </div>
-              <AdminPrimaryButton
-                type="button"
-                className="w-full sm:w-auto"
-                disabled={!canRunCharge}
-                onClick={() => void handleBulkCharge()}
-              >
-                {chargeBusy
-                  ? t('admin.feeCharging')
-                  : t('admin.feeChargeForYear', { year: String(chargeYear) })}
-              </AdminPrimaryButton>
-            </div>
 
-            <div className="mt-2 grid grid-cols-1 gap-1 text-xs text-muted sm:grid-cols-2 sm:items-start">
-              <p className="sm:pr-3">{t('admin.feeChargeKeepExisting')}</p>
-              <p className="sm:text-right">{t('admin.feeChargeOpensConfirm')}</p>
-            </div>
+              <div className="hidden w-px shrink-0 self-stretch bg-border lg:block" aria-hidden />
 
-            {bulkResult ? (
-              <p className="mt-2 text-xs text-secondary sm:text-right">{bulkResult}</p>
-            ) : null}
-            {!yearCtxLoading && !canRunCharge && chargeBlockedReason && !isLaunchState ? (
-              <p className="mt-2 text-xs text-muted sm:text-right">{chargeBlockedReason}</p>
-            ) : null}
+              <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between lg:pl-4">
+                <div className="min-w-0">
+                  <p className={paramLabel}>{t('admin.feeChargeToPostLabel')}</p>
+                  <p className={`mt-2 ${valueStrong}`}>
+                    {yearCtxLoading
+                      ? '…'
+                      : isLaunchState
+                        ? '—'
+                        : previewSum != null && readyNew != null && readyNew > 0
+                          ? formatEurAmount(previewSum, locale)
+                          : '—'}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    {t('admin.feeChargeForApts', {
+                      n: yearCtxLoading ? '…' : String(readyNew ?? 0),
+                    })}
+                  </p>
+                </div>
+                <div className="flex w-full flex-col items-stretch gap-1 sm:w-auto sm:items-end">
+                  <AdminPrimaryButton
+                    type="button"
+                    className="inline-flex w-full gap-1.5 sm:w-auto"
+                    disabled={!canRunCharge}
+                    onClick={() => void handleBulkCharge()}
+                  >
+                    {chargeBusy
+                      ? t('admin.feeCharging')
+                      : t('admin.feeChargeForYear', { year: String(chargeYear) })}
+                    {!chargeBusy ? (
+                      <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden />
+                    ) : null}
+                  </AdminPrimaryButton>
+                  <p className="text-center text-[11px] text-muted sm:text-right">
+                    {t('admin.feeChargeConfirmBefore')}
+                  </p>
+                  {bulkResult ? (
+                    <p className="text-center text-xs text-secondary sm:text-right">{bulkResult}</p>
+                  ) : null}
+                  {!yearCtxLoading && !canRunCharge && chargeBlockedReason && !isLaunchState ? (
+                    <p className="max-w-xs text-center text-xs text-muted sm:text-right">
+                      {chargeBlockedReason}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Footer note */}
+          <div className="mt-4 flex items-start gap-2 rounded-lg bg-surface-secondary px-3 py-2 text-xs text-secondary">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" strokeWidth={1.75} aria-hidden />
+            <p>{t('admin.feeChargeKeepExisting')}</p>
           </div>
         </div>
 

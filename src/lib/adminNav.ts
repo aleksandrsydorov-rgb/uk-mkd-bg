@@ -92,7 +92,7 @@ function nonempty(items: AdminNavSection[]): AdminNavSection[] {
   return items.filter(Boolean);
 }
 
-/** Administrator — exactly the approved 8 top-level groups (empty groups omitted). */
+/** Administrator — approved top-level groups (empty groups omitted). */
 export function buildAdminNavGroups(f: AdminNavFlags): AdminNavGroup[] {
   const groups: AdminNavGroup[] = [
     { id: 'overview', labelKey: 'overview', items: ['обзор'] },
@@ -116,6 +116,12 @@ export function buildAdminNavGroups(f: AdminNavFlags): AdminNavGroup[] {
         ...(f.showWaterFinance ? (['вода'] as const) : []),
         ...(f.showElectricityFinance ? (['электроэнергия'] as const) : []),
         ...(f.showInternetFinance ? (['интернет'] as const) : []),
+      ]),
+    },
+    {
+      id: 'economy',
+      labelKey: 'menuEconomyManagement',
+      items: nonempty([
         ...(f.showExpenses ? (['расходы'] as const) : []),
         ...(f.showBudget ? (['бюджет'] as const) : []),
         ...(f.showTariffs ? (['тарифы'] as const) : []),
@@ -181,7 +187,7 @@ export function buildAdminNavGroups(f: AdminNavFlags): AdminNavGroup[] {
 
 /**
  * Staff — at most 6 sections from the approved set, capability-filtered.
- * Accountant finance leaves appear under Финансы when present (still ≤6 total groups).
+ * Accountant finance / economy leaves appear when present (still ≤6 total groups).
  */
 export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
   const candidates: AdminNavGroup[] = [
@@ -213,6 +219,12 @@ export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
         ...(f.showWaterFinance ? (['вода'] as const) : []),
         ...(f.showElectricityFinance ? (['электроэнергия'] as const) : []),
         ...(f.showInternetFinance ? (['интернет'] as const) : []),
+      ]),
+    },
+    {
+      id: 'economy',
+      labelKey: 'menuEconomyManagement',
+      items: nonempty([
         ...(f.showExpenses ? (['расходы'] as const) : []),
         ...(f.showBudget ? (['бюджет'] as const) : []),
         ...(f.showTariffs ? (['тарифы'] as const) : []),
@@ -258,7 +270,16 @@ export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
   const filled = candidates.filter((g) => g.items.length > 0);
   // Cap at 6: keep overview + highest-signal groups.
   if (filled.length <= 6) return filled;
-  const priority = ['overview', 'mytasks', 'objects', 'finance', 'maintenance', 'comms', 'settings'];
+  const priority = [
+    'overview',
+    'mytasks',
+    'objects',
+    'finance',
+    'economy',
+    'maintenance',
+    'comms',
+    'settings',
+  ];
   const ranked = [...filled].sort(
     (a, b) => priority.indexOf(a.id) - priority.indexOf(b.id),
   );

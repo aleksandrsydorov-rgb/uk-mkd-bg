@@ -20,7 +20,7 @@ export function parseTariffKey(raw: string | null | undefined): TariffKey | null
   return (TARIFF_KEYS as readonly string[]).includes(v) ? (v as TariffKey) : null;
 }
 
-/** Deep-link: Finance → Tariffs, focused on one catalog key (e.g. water). */
+/** Deep-link: Economics and Management → Tariffs (section=тарифы), focused on one catalog key. */
 export function buildTariffsHref(opts: {
   tariffKey?: TariffKey | null;
   tab?: TariffTab | null;

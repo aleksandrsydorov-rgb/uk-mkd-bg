@@ -7165,14 +7165,16 @@ function AdminPortal() {
                       type="button"
                       aria-expanded={expanded}
                       onClick={() => toggleNavGroup(group.id)}
-                      className={`flex h-9 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                      className={`flex min-h-9 w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
                         expanded
                           ? 'bg-hover font-medium text-foreground'
                           : 'text-secondary hover:bg-hover hover:text-foreground'
                       }`}
                     >
                       <NavGroupIcon id={group.id} />
-                      <span className="min-w-0 flex-1 truncate text-left">{group.label}</span>
+                      <span className="min-w-0 flex-1 whitespace-normal break-words text-left leading-snug">
+                        {group.label}
+                      </span>
                       <NavChevron open={expanded} />
                     </button>
                     {expanded ? (

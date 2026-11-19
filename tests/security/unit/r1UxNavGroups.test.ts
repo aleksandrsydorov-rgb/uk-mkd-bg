@@ -47,19 +47,20 @@ const allOn: AdminNavFlags = {
 };
 
 describe('R1-UX admin/staff navigation groups', () => {
-  it('admin has exactly 8 approved top-level groups when fully enabled', () => {
+  it('admin has approved top-level groups when fully enabled', () => {
     const groups = buildAdminNavGroups(allOn);
     expect(groups.map((g) => g.id)).toEqual([
       'overview',
       'objects',
       'finance',
+      'economy',
       'utilities',
       'operations',
       'comms',
       'docs',
       'system',
     ]);
-    expect(groups).toHaveLength(8);
+    expect(groups).toHaveLength(9);
     // RC8+: Meetings is a docs leaf when enabled; decisions stay out of top nav.
     const leaves = groups.flatMap((g) => g.items);
     expect(leaves).toContain('собрания');
@@ -70,6 +71,31 @@ describe('R1-UX admin/staff navigation groups', () => {
     expect(groups.find((g) => g.id === 'utilities')?.items).toContain('вода');
     expect(groups.find((g) => g.id === 'finance')?.items).toContain('электроэнергия');
     expect(groups.find((g) => g.id === 'finance')?.items).toContain('вода');
+    expect(groups.find((g) => g.id === 'finance')?.items).not.toContain('тарифы');
+    expect(groups.find((g) => g.id === 'economy')?.items).toEqual([
+      'расходы',
+      'бюджет',
+      'тарифы',
+      'отчётность',
+    ]);
+  });
+
+  it('omits economy group when none of its leaves are allowed', () => {
+    const groups = buildAdminNavGroups({
+      ...allOn,
+      showExpenses: false,
+      showBudget: false,
+      showTariffs: false,
+      showReporting: false,
+    });
+    expect(groups.find((g) => g.id === 'economy')).toBeUndefined();
+    expect(groups.find((g) => g.id === 'finance')?.items).toEqual([
+      'такса',
+      'капремонт',
+      'вода',
+      'электроэнергия',
+      'интернет',
+    ]);
   });
 
   it('omits water/electricity from finance when only utilities flags are on', () => {

@@ -1299,10 +1299,37 @@ export function AdminUtilityFinanceWorkplace({
           </>
         ) : (
           <>
-            <AdminTableShell className="hidden md:block">
-              <table className="w-full min-w-[52rem] table-auto text-sm">
+            {/* Desktop: fixed columns, no horizontal scroll; numbers + headers centered */}
+            <div className="hidden min-w-0 overflow-x-visible rounded-[14px] border border-border bg-surface shadow-card md:block">
+              <table className="w-full table-fixed text-sm">
+                <colgroup>
+                  {listPaymentAction ? (
+                    <>
+                      <col className="w-[8%]" />
+                      <col className="w-[9%]" />
+                      <col className="w-[16%]" />
+                      <col className="w-[14%]" />
+                      <col className="w-[12%]" />
+                      <col className="w-[11%]" />
+                      <col className="w-[11%]" />
+                      <col className="w-[11%]" />
+                      <col className="w-[52px]" />
+                    </>
+                  ) : (
+                    <>
+                      <col className="w-[9%]" />
+                      <col className="w-[10%]" />
+                      <col className="w-[18%]" />
+                      <col className="w-[15%]" />
+                      <col className="w-[14%]" />
+                      <col className="w-[11%]" />
+                      <col className="w-[11%]" />
+                      <col className="w-[12%]" />
+                    </>
+                  )}
+                </colgroup>
                 <thead>
-                  <tr className={adminTableHeadRowClass}>
+                  <tr className={`${adminTableHeadRowClass} text-center`}>
                     <th className={`${adminTableCellClass} text-left`}>{t('admin.utilRegColApt')}</th>
                     <th className={`${adminTableCellClass} text-center`}>{t('admin.utilRegColSection')}</th>
                     <th className={`${adminTableCellClass} text-left`}>{t('form.colOwner')}</th>
@@ -1322,12 +1349,14 @@ export function AdminUtilityFinanceWorkplace({
                   {visibleInternet.map((row) => (
                     <tr key={row.propertyId} {...rowClickProps(row.propertyId)}>
                       <td className={`${adminTableCellClass} text-left`}>
-                        {aptCell(row.propertyId, row.apartmentNumber)}
+                        {aptCell(row.propertyId, row.apartmentNumber, { numberOnly: true })}
                       </td>
                       <td className={`${adminTableCellClass} text-center whitespace-nowrap`}>
                         {formatSectionBlock(row.sectionCode, row.blockCode) || '—'}
                       </td>
-                      <td className={`${adminTableCellClass} text-left`}>{row.ownerName ?? '—'}</td>
+                      <td className={`${adminTableCellClass} break-words text-left whitespace-normal`}>
+                        {row.ownerName ?? '—'}
+                      </td>
                       <td className={`${adminTableCellClass} text-center`}>
                         <StatusBadge
                           label={connectionStatusLabel(row.connectionStatus, t)}
@@ -1362,7 +1391,7 @@ export function AdminUtilityFinanceWorkplace({
                         {formatEur(Math.abs(row.balanceEur), locale)}
                       </td>
                       {listPaymentAction ? (
-                        <td className={`${adminTableCellClass} text-center`}>
+                        <td className="overflow-visible px-0.5 py-1 text-center align-middle">
                           <div className="flex justify-center">
                             <RegisterPaymentIconButton
                               onClick={(e) => openPayPopup(row.propertyId, e.currentTarget)}
@@ -1374,7 +1403,7 @@ export function AdminUtilityFinanceWorkplace({
                   ))}
                 </tbody>
               </table>
-            </AdminTableShell>
+            </div>
             <ul className="space-y-2 md:hidden">
               {visibleInternet.map((row) => {
                 const rowProps = rowClickProps(row.propertyId);

@@ -91,15 +91,17 @@ export function AdminInternet({
   const [internetTariffLabel, setInternetTariffLabel] = useState<string | null>(null);
   const [tariffLoading, setTariffLoading] = useState(false);
 
-  const internetTabs = useMemo(
-    () => [
-      { id: 'overview' as const, label: t('admin.utilTabOverview') },
-      { id: 'connections' as const, label: t('admin.internetTabConnections') },
-      { id: 'payments' as const, label: t('admin.waterTabPayments') },
-      { id: 'history' as const, label: t('admin.waterTabHistory') },
-    ],
-    [t],
-  );
+  const internetTabs = useMemo(() => {
+    const items: { id: AdminUtilityTab; label: string }[] = [
+      { id: 'overview', label: t('admin.utilTabOverview') },
+      { id: 'connections', label: t('admin.internetTabConnections') },
+      { id: 'payments', label: t('admin.waterTabPayments') },
+      { id: 'history', label: t('admin.waterTabHistory') },
+    ];
+    // finance stays URL-routable from Финансы nav; not shown in the four-tab chrome.
+    if (canSee) items.push({ id: 'finance', label: t('admin.utilTabFinance') });
+    return items;
+  }, [t, canSee]);
 
   const allowedTabs = useMemo(
     () => internetTabs.map((item) => item.id) as AdminUtilityTab[],
@@ -111,22 +113,24 @@ export function AdminInternet({
 
   const panelTabs = useMemo(
     () =>
-      internetTabs.map((item) => {
-        const params =
-          typeof window !== 'undefined'
-            ? new URLSearchParams(window.location.search)
-            : new URLSearchParams();
-        params.set('section', 'интернет');
-        params.set('tab', item.id);
-        params.delete('property');
-        params.delete('cardProperty');
-        params.delete('cardTab');
-        return {
-          id: item.id,
-          label: item.label,
-          href: `/admin?${params.toString()}`,
-        };
-      }),
+      internetTabs
+        .filter((item) => (INTERNET_PANEL_TABS as readonly string[]).includes(item.id))
+        .map((item) => {
+          const params =
+            typeof window !== 'undefined'
+              ? new URLSearchParams(window.location.search)
+              : new URLSearchParams();
+          params.set('section', 'интернет');
+          params.set('tab', item.id);
+          params.delete('property');
+          params.delete('cardProperty');
+          params.delete('cardTab');
+          return {
+            id: item.id,
+            label: item.label,
+            href: `/admin?${params.toString()}`,
+          };
+        }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuild when tab changes
     [internetTabs, activeTab],
   );
@@ -215,20 +219,25 @@ export function AdminInternet({
     return <AdminInlineAlert tone="warning">{t('admin.capitalNoAccess')}</AdminInlineAlert>;
   }
 
-  // Финансы → Интернет: payments register only, independent URL filters (ff*).
-  if (panel === 'finance') {
+  // Финансы → Интернет: same payments register as Коммунальные → Интернет → Оплаты
+  // (shared AdminUtilityFinanceWorkplace), without module tabs / overview chrome.
+  // Independent URL filter namespace (ff*) — shared financial data, separate nav state.
+  if (panel === 'finance' || activeTab === 'finance') {
     return (
-      <AdminUtilityFinanceWorkplace
-        service="internet"
-        supabase={supabase}
-        properties={sorted}
-        canOperate={canSee}
-        focusPropertyId=""
-        listPaymentAction
-        urlFilterNs="ff"
-        registerRowOpensCard={false}
-        onModuleTotals={setModuleTotals}
-      />
+      <div className="space-y-3">
+        <AdminUtilityFinanceWorkplace
+          service="internet"
+          supabase={supabase}
+          properties={sorted}
+          canOperate={canSee}
+          focusPropertyId=""
+          listPaymentAction
+          urlFilterNs="ff"
+          registerRowOpensCard={false}
+          ledgerKinds={['payment', 'payment_reversal']}
+          onModuleTotals={setModuleTotals}
+        />
+      </div>
     );
   }
 
@@ -370,6 +379,7 @@ export function AdminInternet({
           listPaymentAction
           urlFilterNs="uf"
           registerRowOpensCard={false}
+          ledgerKinds={['payment', 'payment_reversal']}
           onModuleTotals={setModuleTotals}
         />
       ) : null}

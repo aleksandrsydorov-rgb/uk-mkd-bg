@@ -1563,7 +1563,7 @@ function AdminPortal() {
   );
 
   const openUtilityTab = useCallback(
-    (key: 'вода' | 'электроэнергия', nextTab: AdminUtilityTab) => {
+    (key: 'вода' | 'электроэнергия' | 'интернет', nextTab: AdminUtilityTab) => {
       if (!visibleSectionSet.has(key)) {
         closeMobileNav();
         return;
@@ -1576,7 +1576,7 @@ function AdminPortal() {
       params.set('section', key);
       params.set('tab', nextTab);
       // Tab chrome always opens the register list — drop detail/action commands only.
-      // Keep per-register filter params (wm*, wr*, wh*, uf*, em*).
+      // Keep per-register filter params (wm*, wr*, wh*, uf*, ff*, em*).
       params.delete('property');
       params.delete('meter');
       params.delete('wrForm');
@@ -4708,7 +4708,7 @@ function AdminPortal() {
             staffActive={staffActive}
             panel={internetPanel}
             tab={internetTab}
-            onTabChange={(next) => openSectionTab('интернет', next)}
+            onTabChange={(next) => openUtilityTab('интернет', next)}
           />
         );
       }
@@ -6952,17 +6952,11 @@ function AdminPortal() {
         key={`${groupId}-${key}`}
         type="button"
         onClick={() => {
-          if (key === 'вода' || key === 'электроэнергия') {
-            // Utilities → overview (five tabs). Finance → Вода = payments register
+          if (key === 'вода' || key === 'электроэнергия' || key === 'интернет') {
+            // Utilities → overview. Finance → Вода/Эл/Интернет = payments register only
             // (tab=finance keeps Финансы nav active; no utilities chrome).
             const defaultTab = groupId === 'finance' ? 'finance' : 'overview';
             openUtilityTab(key, defaultTab);
-            return;
-          }
-          if (key === 'интернет') {
-            // Utilities → overview (four tabs). Finance → Интернет = payments register.
-            const defaultTab = groupId === 'finance' ? 'finance' : 'overview';
-            openSectionTab('интернет', defaultTab);
             return;
           }
           navigateAdminSection(key);

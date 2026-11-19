@@ -1,0 +1,62 @@
+[
+  {
+    "check": "finance register rows ≥115",
+    "ok": true,
+    "detail": "115"
+  },
+  {
+    "check": "payment icons present",
+    "ok": true,
+    "detail": "230"
+  },
+  {
+    "check": "no module tabs chrome",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "no overview connection cards",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "no horizontal scroll desktop",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "headers include connection+tariff+amounts",
+    "ok": true,
+    "detail": "Апартамент | Секция / блок | Владелец | Статус подключения | Тариф | Начислено, € | Оплачено, € | Баланс, € | Зарегистрировать оплату"
+  },
+  {
+    "check": "pay modal opens for internet",
+    "ok": true,
+    "detail": "{\"open\":true,\"internet\":true}"
+  },
+  {
+    "check": "finance group expanded",
+    "ok": true,
+    "detail": "[\"Интернет\"]"
+  },
+  {
+    "check": "url stays tab=finance",
+    "ok": true,
+    "detail": "http://127.0.0.1:3078/admin?section=%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D0%BD%D0%B5%D1%82&tab=finance"
+  },
+  {
+    "check": "water finance still lists apts",
+    "ok": true,
+    "detail": "115"
+  },
+  {
+    "check": "mobile stacked cards",
+    "ok": true,
+    "detail": "{\"cards\":115,\"tableVisible\":false}"
+  },
+  {
+    "check": "RU/EN/BG recordPayment",
+    "ok": true,
+    "detail": ""
+  }
+]

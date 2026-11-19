@@ -3322,7 +3322,7 @@ export function AdminSupportFeeWorkplace({
                       <th className={adminTableCellClass}>{t('admin.amount')}</th>
                       <th className={adminTableCellClass}>{t('admin.feePayAppliedYears')}</th>
                       <th className={adminTableCellClass}>{t('admin.status')}</th>
-                      <th className={adminTableCellClass}>{t('receipt.open')}</th>
+                      <th className={`${adminTableCellClass} w-[9.5rem] text-center`}>{t('receipt.document')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -3356,7 +3356,7 @@ export function AdminSupportFeeWorkplace({
                               <span className="text-muted">—</span>
                             )}
                           </td>
-                          <td className={`${adminTableCellClass} align-top`}>
+                          <td className={`${adminTableCellClass} align-middle text-center`}>
                             {row.kind === 'payment' ? (
                               <LedgerPaymentReceiptCell
                                 supabase={supabase}
@@ -3365,7 +3365,9 @@ export function AdminSupportFeeWorkplace({
                                 kind={row.kind}
                                 onFillUk={goFillUk}
                               />
-                            ) : null}
+                            ) : (
+                              <span className="text-muted">—</span>
+                            )}
                           </td>
                         </tr>
                       );

@@ -574,7 +574,7 @@ export function AdminElectricityFinance({
                     <th className="py-2 pr-3">{t('admin.kind')}</th>
                     <th className="py-2 pr-3">{t('admin.amount')}</th>
                     <th className="py-2 pr-3">{t('admin.note')}</th>
-                    <th className="py-2 pr-3">{t('receipt.open')}</th>
+                    <th className="w-[9.5rem] py-2 pr-3 text-center">{t('receipt.document')}</th>
                   </tr>
                 </thead>
                 <tbody>

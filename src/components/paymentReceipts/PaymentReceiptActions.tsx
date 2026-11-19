@@ -75,6 +75,7 @@ export function PaymentReceiptActions({
   const voided = receipt.status === 'voided';
   const needsUk = missing.length > 0 || receipt.status === 'pending_details';
   const failed = receipt.status === 'failed' || Boolean(receipt.pdf_error);
+  const documentCell = hideDocLabel && compact;
   const canRetryOpen =
     errorCode === 'storage_unavailable' ||
     errorCode === 'network' ||
@@ -128,7 +129,6 @@ export function PaymentReceiptActions({
   }
 
   async function openPdf() {
-    // Open placeholder synchronously so the popup is not blocked after await.
     const pending = window.open('about:blank', '_blank');
     await withBusy(async () => {
       const blob = await fetchReceiptBlob();
@@ -170,7 +170,6 @@ export function PaymentReceiptActions({
     await withBusy(async () => {
       const blob = await fetchReceiptBlob();
       if (!blob) return;
-      // Print the stored PDF bytes only — not the app chrome / HTML preview.
       const url = URL.createObjectURL(blob);
       const frame = document.createElement('iframe');
       frame.setAttribute('aria-hidden', 'true');
@@ -206,17 +205,35 @@ export function PaymentReceiptActions({
               ? t('receipt.forming')
               : t('receipt.statusPending');
 
-  const showHeader = !hideDocLabel || !hideStatus;
+  // Document column: no series/status/UK form — dash/ellipsis when actions unavailable.
+  if (documentCell && (voided || needsUk)) {
+    return (
+      <span className="inline-flex min-h-11 items-center justify-center text-muted" title={statusLabel}>
+        —
+      </span>
+    );
+  }
+  if (documentCell && receipt.status === 'pending_pdf') {
+    return (
+      <span className="inline-flex min-h-11 items-center justify-center text-muted" title={t('receipt.forming')}>
+        …
+      </span>
+    );
+  }
+
+  const showHeader = !documentCell && (!hideDocLabel || !hideStatus);
+  const actionsEnabled = !needsUk && !voided && receipt.status !== 'pending_pdf';
 
   return (
     <div
       className={
-        hideDocLabel && compact
+        documentCell
           ? 'space-y-0'
           : compact
             ? 'space-y-2'
             : 'mt-3 space-y-2 rounded-xl border border-border bg-background px-3 py-3'
       }
+      data-receipt-actions={documentCell ? 'document' : compact ? 'compact' : 'full'}
     >
       {showHeader ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -229,7 +246,7 @@ export function PaymentReceiptActions({
         </div>
       ) : null}
 
-      {needsUk ? (
+      {!documentCell && needsUk ? (
         <div className="space-y-1 text-sm text-secondary">
           <p>{t('receipt.needUkDetails')}</p>
           <ul className="list-disc pl-5 text-xs">
@@ -245,45 +262,45 @@ export function PaymentReceiptActions({
         </div>
       ) : null}
 
-      {failed && !needsUk ? (
+      {!documentCell && failed && !needsUk ? (
         <p className="text-sm text-danger">{t('receipt.paySavedPdfFailed')}</p>
       ) : null}
 
-      {!needsUk ? (
+      {!needsUk && !voided ? (
         <div
           className={
-            hideDocLabel
-              ? // Document column: never wrap/shrink the three icon hit-targets.
-                'flex flex-nowrap items-center gap-0.5 [&>span]:shrink-0'
+            documentCell
+              ? 'flex flex-nowrap items-center justify-center gap-0.5 [&>span]:shrink-0'
               : 'flex flex-wrap items-center gap-0.5'
           }
           role="group"
-          aria-label={t('receipt.docLabel', { label: formatReceiptSeriesNumber(receipt) })}
+          aria-label={t('receipt.document')}
         >
           <IconButton
             icon={Eye}
-            label={busy ? t('receipt.forming') : t('receipt.open')}
+            label={busy ? t('receipt.forming') : t('receipt.view')}
             busy={busy}
-            disabled={busy}
+            disabled={busy || !actionsEnabled}
             onClick={() => void openPdf()}
           />
           <IconButton
             icon={Download}
             label={t('receipt.download')}
             busy={busy}
-            disabled={busy}
+            disabled={busy || !actionsEnabled}
             onClick={() => void downloadPdf()}
           />
           <IconButton
             icon={Printer}
             label={t('receipt.print')}
             busy={busy}
-            disabled={busy}
+            disabled={busy || !actionsEnabled}
             onClick={() => void printPdf()}
           />
         </div>
       ) : null}
-      {canRetryOpen && !voided ? (
+
+      {!documentCell && canRetryOpen && !voided ? (
         <button
           type="button"
           disabled={busy}
@@ -293,7 +310,7 @@ export function PaymentReceiptActions({
           {t('receipt.retryOpen')}
         </button>
       ) : null}
-      {(failed || needsUk || receipt.status === 'pending_pdf') && !voided ? (
+      {!documentCell && (failed || needsUk || receipt.status === 'pending_pdf') && !voided ? (
         <button
           type="button"
           disabled={busy}
@@ -303,7 +320,9 @@ export function PaymentReceiptActions({
           {t('receipt.retry')}
         </button>
       ) : null}
-      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      {error ? (
+        <p className={`text-danger ${documentCell ? 'text-center text-[10px]' : 'text-sm'}`}>{error}</p>
+      ) : null}
     </div>
   );
 }
@@ -332,6 +351,8 @@ export function PaymentSuccessBanner({
           onFillUk={onFillUk}
           onReceiptChange={onReceiptChange}
           compact
+          hideDocLabel
+          hideStatus
         />
       ) : (
         <p className="mt-1 text-secondary">{t('receipt.forming')}</p>

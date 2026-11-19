@@ -138,7 +138,7 @@ export function AdminSupportFeeApartmentFinanceHistory({
             <th className={adminTableCellClass}>{t('admin.kind')}</th>
             <th className={`${adminTableCellClass} text-right`}>{t('admin.amount')}</th>
             <th className={adminTableCellClass}>{t('admin.status')}</th>
-            <th className={`${adminTableCellClass} text-center`}>{t('receipt.open')}</th>
+            <th className={`${adminTableCellClass} w-[9.5rem] text-center`}>{t('receipt.document')}</th>
             <th className={adminTableCellClass}>{t('admin.note')}</th>
           </tr>
         </thead>

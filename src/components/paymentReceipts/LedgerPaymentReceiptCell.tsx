@@ -11,6 +11,10 @@ import {
 } from '@/lib/paymentReceipts/client';
 import type { PaymentReceiptModule, PaymentReceiptRow } from '@/lib/paymentReceipts/types';
 
+/**
+ * Compact «Document» column cell: view / download / print icons only.
+ * Defaults hide series, number, readiness status, and text button labels.
+ */
 export function LedgerPaymentReceiptCell({
   supabase,
   module,
@@ -18,11 +22,11 @@ export function LedgerPaymentReceiptCell({
   kind,
   onFillUk,
   /** History surfaces: only download when a receipt already exists — no «issue» stub. */
-  downloadOnly = false,
-  /** Hide receipt readiness badge («Готова») — financial status lives elsewhere. */
-  hideStatus = false,
+  downloadOnly = true,
+  /** Hide receipt readiness badge — financial status lives elsewhere. */
+  hideStatus = true,
   /** Document column: only open/download/print icons. */
-  hideDocLabel = false,
+  hideDocLabel = true,
   onReceiptLoaded,
 }: {
   supabase: SupabaseClient;
@@ -63,7 +67,9 @@ export function LedgerPaymentReceiptCell({
     void load();
   }, [load]);
 
-  if (kind !== 'payment') return <span className="text-muted">—</span>;
+  if (kind !== 'payment') {
+    return <span className="text-muted">—</span>;
+  }
 
   async function issue() {
     if (busy || downloadOnly) return;
@@ -90,7 +96,11 @@ export function LedgerPaymentReceiptCell({
 
   if (!receipt) {
     if (downloadOnly) {
-      return <span className="text-muted">{loaded ? '—' : '…'}</span>;
+      return (
+        <span className="inline-flex min-h-11 items-center justify-center text-muted">
+          {loaded ? '—' : '…'}
+        </span>
+      );
     }
     return (
       <div className="space-y-1">
@@ -108,17 +118,19 @@ export function LedgerPaymentReceiptCell({
   }
 
   return (
-    <PaymentReceiptActions
-      supabase={supabase}
-      receipt={receipt}
-      onReceiptChange={(row) => {
-        setReceipt(row);
-        onReceiptLoaded?.(row);
-      }}
-      onFillUk={onFillUk}
-      compact
-      hideStatus={hideStatus}
-      hideDocLabel={hideDocLabel}
-    />
+    <div className="flex justify-center">
+      <PaymentReceiptActions
+        supabase={supabase}
+        receipt={receipt}
+        onReceiptChange={(row) => {
+          setReceipt(row);
+          onReceiptLoaded?.(row);
+        }}
+        onFillUk={onFillUk}
+        compact
+        hideStatus={hideStatus}
+        hideDocLabel={hideDocLabel}
+      />
+    </div>
   );
 }

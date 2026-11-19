@@ -126,7 +126,7 @@ export function AdminInternetApartmentFinanceHistory({
                 <th className={colFlex}>{t('admin.kind')}</th>
                 <th className={`${colCompact} text-right`}>{t('admin.amount')}</th>
                 <th className={colCompact}>{t('admin.status')}</th>
-                <th className={colCompact}>{t('admin.waterHistoryFinanceDocument')}</th>
+                <th className={colCompact}>{t('receipt.document')}</th>
                 <th className={`${colFlex} w-[40%]`}>{t('admin.note')}</th>
               </tr>
             </thead>

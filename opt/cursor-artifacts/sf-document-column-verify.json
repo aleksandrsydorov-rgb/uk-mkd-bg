@@ -1,0 +1,85 @@
+{
+  "at": "2026-11-19T22:06:25.313Z",
+  "results": [
+    {
+      "check": "found_receipt_surface",
+      "ok": true,
+      "detail": "card"
+    },
+    {
+      "check": "column_document",
+      "ok": true,
+      "detail": "doc=true openHdr=false"
+    },
+    {
+      "check": "icons_present",
+      "ok": true,
+      "detail": "[object Object]"
+    },
+    {
+      "check": "no_series_status_in_cell",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "hit_44",
+      "ok": true,
+      "detail": "{\"w\":44,\"h\":44}"
+    },
+    {
+      "check": "doc_mode_attr",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "tooltip_view",
+      "ok": true,
+      "detail": "Просмотр"
+    },
+    {
+      "check": "mobile_icons",
+      "ok": true,
+      "detail": "{\"view\":1,\"hit\":{\"w\":44,\"h\":44}}"
+    },
+    {
+      "check": "capital_no_open_receipt_header",
+      "ok": true,
+      "detail": "ths="
+    },
+    {
+      "check": "water_no_open_receipt_header",
+      "ok": true,
+      "detail": "ths=Апартамент|Секция / блок|Владелец|Последняя запись"
+    },
+    {
+      "check": "electricity_no_open_receipt_header",
+      "ok": true,
+      "detail": "ths="
+    },
+    {
+      "check": "internet_no_open_receipt_header",
+      "ok": true,
+      "detail": "ths=Апартамент|Секция / блок|Владелец|Последняя запись"
+    },
+    {
+      "check": "utility_finance_no_open_receipt_header",
+      "ok": true,
+      "detail": "ths=Апартамент|Секция / блок|Владелец|Предыдущие показания, м³|Текущие показания, м³|Расход, м³|Начислено, €|Оплачено, €"
+    },
+    {
+      "check": "capital_source_document_column",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "utility_finance_source_document_column",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "ledger_cell_defaults_hide_label_status",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

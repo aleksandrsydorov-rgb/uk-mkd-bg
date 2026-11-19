@@ -1688,7 +1688,7 @@ export function AdminUtilityFinanceWorkplace({
                     <th className={adminTableCellClass}>{t('admin.kind')}</th>
                     <th className={adminTableCellClass}>{t('admin.amount')}</th>
                     <th className={adminTableCellClass}>{t('admin.note')}</th>
-                    <th className={adminTableCellClass}>{t('receipt.open')}</th>
+                    <th className={`${adminTableCellClass} w-[9.5rem] text-center`}>{t('receipt.document')}</th>
                   </tr>
                 </thead>
                 <tbody>

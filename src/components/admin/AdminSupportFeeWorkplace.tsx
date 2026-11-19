@@ -704,6 +704,8 @@ export function AdminSupportFeeWorkplace({
   async function handleBulkCharge() {
     if (!yearCtx || chargeBlockedReason || chargeBusy) return;
     const existing = yearCtx.apartmentsCharged + yearCtx.apartmentsOpening;
+    const amountLabel =
+      chargePreviewSum == null ? '—' : formatEurAmount(chargePreviewSum, locale);
     const ok = await confirm({
       title: t('common.confirmAction'),
       description: t('confirm.bulkSupport', {
@@ -711,6 +713,7 @@ export function AdminSupportFeeWorkplace({
         total: String(yearCtx.apartmentsTotal),
         existing: String(existing),
         will: String(yearCtx.apartmentsRemaining),
+        amount: amountLabel,
       }),
       confirmLabel: t('common.yes'),
       cancelLabel: t('common.cancel'),
@@ -735,13 +738,12 @@ export function AdminSupportFeeWorkplace({
         setError(t('admin.errGeneric'));
         return;
       }
+      // Charge path must not reprice; ignore legacy repriced counter if a stale DB returns it.
       const base = t('admin.bulkResult', { created: summary.created, skipped: summary.skipped_existing });
-      const withReprice =
-        summary.repriced > 0 ? `${base} ${t('admin.feeBulkRepriced', { n: summary.repriced })}` : base;
       setBulkResult(
         summary.not_applied > 0
-          ? `${withReprice} ${t('admin.bulkNotApplied', { n: summary.not_applied })}`
-          : withReprice,
+          ? `${base} ${t('admin.bulkNotApplied', { n: summary.not_applied })}`
+          : base,
       );
       await reloadAll();
     } catch (e: unknown) {

@@ -1,0 +1,31 @@
+{
+  "stand": ":3078 / 127.0.0.1:55022",
+  "migration": "20261130344500_support_fee_charge_no_auto_reprice.sql",
+  "root_cause": "charge_support_fee called reprice_support_fee_assessment_to_tariff when an assessment already existed; UI confirm.bulkSupport and feeChargeHint promised recalculation.",
+  "fix": [
+    "charge_support_fee skips existing assessments (assessment_exists_no_auto_reprice), no auto-reprice",
+    "charge_support_fee_bulk counts skips; repriced stays 0",
+    "confirm.bulkSupport + feeChargeHint RU/EN/BG updated; preview amount passed into confirm",
+    "success toast no longer appends feeBulkRepriced"
+  ],
+  "historical_damage": {
+    "support_fee_assessments_non_opening_on_stand": 0,
+    "note": "No existing non-opening assessments on :3078; nothing to list as previously repriced."
+  },
+  "rollback_verify": {
+    "props": 115,
+    "before_assessments_2027": 0,
+    "after_tx_assessments_2027": 115,
+    "bulk": { "total": 115, "created": 113, "skipped_existing": 2, "repriced": 0, "not_applied": 0 },
+    "first_charge_amount_tariff_A": 606.2,
+    "second_new_amount_tariff_B": 388.85,
+    "committed": false
+  },
+  "post_rollback": {
+    "properties": 115,
+    "assessments_2027": 0,
+    "verify_tariff_versions_left": 0,
+    "current_resolve_2027_rate": 10
+  },
+  "real_charge_from_ui": "NOT run — waiting for operator"
+}

@@ -884,7 +884,7 @@ export const ru = {
     chargeOne: 'Начислить таксу {amount} € апартаменту {apt} за {year}?',
     chargeMany: 'Начислить годовую таксу всем выбранным апартаментам ({n}) за {year}? Повторно за этот год начислить нельзя.',
     bulkSupport:
-      'Начислить таксу за {year} по текущему тарифу? Всего: {total}. Уже по этому тарифу: {existing}. Новых: {will}. При смене тарифа уже начисленные будут пересчитаны.',
+      'Начислить таксу за {year} по текущему тарифу? Всего апартаментов: {total}. Уже начислено (будут пропущены): {existing}. Новых: {will}. Сумма только новых: {amount}. Уже созданные начисления сохранят свою сумму; смена тарифа действует только на новые.',
     bulkCapital: 'Начислить это решение всем квартирам? Всего: {total}. Уже начислено: {existing}. Будет начислено: {will}.',
     bulkCapitalTariff:
       'Начислить капитальный ремонт за {year} всем по тарифу? Всего: {total}. Уже начислено: {existing}. Будет начислено: {will}.',
@@ -1552,7 +1552,7 @@ export const ru = {
     feeSaving: 'Сохранение…',
     feeAdminOnlyRate: 'Ставку меняет только администратор.',
     feeChargeTitle: 'Начисление за год',
-    feeChargeHint: 'Сумма = площадь × тариф за год из «Тарифы». Повторно за тот же тариф не начисляется. Если тариф за год сменили — кнопка пересчитает всем разницу.',
+    feeChargeHint: 'Сумма = площадь × тариф за год из «Тарифы». Уже созданное начисление за год сохраняет свою сумму; повторный запуск его пропускает. Смена тарифа действует только на новые начисления.',
     feeChargeAll: 'Начислить всем ({year})',
     feeBulkRepriced: 'Пересчитано по новому тарифу: {n}',
     feeCharging: 'Начисление…',
@@ -6972,7 +6972,7 @@ export const en: Messages = {
     chargeOne: 'Charge {amount} € to apartment {apt} for {year}?',
     chargeMany: 'Charge the annual fee for {n} selected apartments for {year}? It cannot be charged again for that year.',
     bulkSupport:
-      'Charge the support fee for {year} at the current tariff? Total: {total}. Already on this tariff: {existing}. New: {will}. If the tariff changed, existing charges are recalculated.',
+      'Charge the support fee for {year} at the current tariff? Apartments total: {total}. Already charged (will be skipped): {existing}. New: {will}. Amount for new only: {amount}. Existing charges keep their amount; a tariff change applies only to new charges.',
     bulkCapital: 'Charge this decision to every apartment? Total: {total}. Already charged: {existing}. Will charge: {will}.',
     bulkCapitalTariff:
       'Charge capital repair for {year} to everyone by tariff? Total: {total}. Already charged: {existing}. Will charge: {will}.',
@@ -7641,7 +7641,7 @@ export const en: Messages = {
     feeSaving: 'Saving…',
     feeAdminOnlyRate: 'Only an administrator can change the rate.',
     feeChargeTitle: 'Year charge',
-    feeChargeHint: 'Amount = area × yearly tariff from Tariffs. Same tariff is not charged twice. If the year tariff changed, the button recalculates the difference for everyone.',
+    feeChargeHint: 'Amount = area × yearly tariff from Tariffs. An existing charge for the year keeps its amount; a re-run skips it. A tariff change applies only to new charges.',
     feeChargeAll: 'Charge everyone ({year})',
     feeBulkRepriced: 'Recalculated to new tariff: {n}',
     feeCharging: 'Charging…',
@@ -13047,7 +13047,7 @@ export const bg: Messages = {
     chargeOne: 'Да начисля ли такса {amount} € на апартамент {apt} за {year}?',
     chargeMany: 'Да начисля ли годишната такса на избраните апартаменти ({n}) за {year}? Повторно за тази година не може.',
     bulkSupport:
-      'Да се начисли таксата за {year} по текущата тарифа? Общо: {total}. Вече по тази тарифа: {existing}. Нови: {will}. При смяна на тарифата вече начислените се преизчисляват.',
+      'Да се начисли таксата за {year} по текущата тарифа? Общо апартаменти: {total}. Вече начислени (ще бъдат пропуснати): {existing}. Нови: {will}. Сума само за новите: {amount}. Вече създадените начисления запазват сумата си; смяната на тарифата важи само за нови.',
     bulkCapital: 'Да се начисли това решение на всички апартаменти? Общо: {total}. Вече начислени: {existing}. Ще се начислят: {will}.',
     bulkCapitalTariff:
       'Да се начисли капитален ремонт за {year} на всички по тарифата? Общо: {total}. Вече начислени: {existing}. Ще се начислят: {will}.',
@@ -13716,7 +13716,7 @@ export const bg: Messages = {
     feeSaving: 'Запазване…',
     feeAdminOnlyRate: 'Ставката се променя само от администратор.',
     feeChargeTitle: 'Начисление за годината',
-    feeChargeHint: 'Сума = площ × годишна тарифа от „Тарифи“. Същата тарифа не се начислява повторно. Ако тарифата за годината е сменена — бутонът преизчислява разликата за всички.',
+    feeChargeHint: 'Сума = площ × годишна тарифа от „Тарифи“. Вече създадено начисление за годината запазва сумата си; повторното стартиране го пропуска. Смяната на тарифата важи само за нови начисления.',
     feeChargeAll: 'Начисли на всички ({year})',
     feeBulkRepriced: 'Преизчислени по нова тарифа: {n}',
     feeCharging: 'Начисляване…',

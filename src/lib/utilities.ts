@@ -275,8 +275,19 @@ export function mapAdminRpcError(message: string): AdminRpcErrorKey {
   if (msg.includes('active water meter is already assigned') || msg.includes('active electricity meter is already assigned')) return 'admin.errMeterAssigned';
   if (msg.includes('meter number is already in use')) return 'admin.errMeterInUse';
   if (msg.includes('no active water meter') || msg.includes('no active electricity meter') || msg.includes('electricity meter is not assigned')) return 'admin.errNoMeter';
-  if (msg.includes('multiple active water meters') || msg.includes('meter_id is required')) return 'admin.errMeterRequired';
-  if (msg.includes('water meter not found for property')) return 'admin.errMeterNotOnProperty';
+  if (
+    msg.includes('multiple active water meters') ||
+    msg.includes('multiple active electricity meters') ||
+    msg.includes('meter_id is required')
+  ) {
+    return 'admin.errMeterRequired';
+  }
+  if (
+    msg.includes('water meter not found for property') ||
+    msg.includes('electricity meter not found for property')
+  ) {
+    return 'admin.errMeterNotOnProperty';
+  }
   if (msg.includes('cannot be lower than previous')) return 'admin.errReadingLower';
   if (msg.includes('correction reason is required')) return 'admin.errCorrectionReason';
   if (msg.includes('only the latest active reading may be corrected')) return 'admin.errCorrectionLatest';

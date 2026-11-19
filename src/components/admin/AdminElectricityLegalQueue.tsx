@@ -51,7 +51,7 @@ export function AdminElectricityLegalQueue({
   const canConfirm = canSubmitElectricityStaff(staffRole, staffActive);
   const [rows, setRows] = useState<PendingReading[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const onPendingIdsRef = useRef(onPendingIds);
   onPendingIdsRef.current = onPendingIds;
@@ -61,14 +61,14 @@ export function AdminElectricityLegalQueue({
     const { data, error: rpcErr } = await supabase.rpc('admin_list_pending_electricity_readings');
     setLoading(false);
     if (rpcErr) {
-      setError(toUserFacingMessage(rpcErr, t, { context: 'load', fallback: t('common.errLoad') }));
+      setLoadError(toUserFacingMessage(rpcErr, t, { context: 'load', fallback: t('common.errLoad') }));
       setRows([]);
       onPendingIdsRef.current?.([]);
       return;
     }
     const list = data ?? [];
     setRows(list);
-    setError(null);
+    setLoadError(null);
     onPendingIdsRef.current?.(list.map((row) => row.day_reading_id));
   }, [supabase, t]);
 
@@ -97,7 +97,7 @@ export function AdminElectricityLegalQueue({
           </button>
         ) : null}
       </div>
-      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      {loadError ? <p className="text-sm text-danger">{loadError}</p> : null}
       {notice ? <p className="text-sm text-accent">{notice}</p> : null}
       {loading ? <p className="text-sm text-muted">{t('common.loading')}</p> : null}
       {!loading && rows.length === 0 ? (
@@ -115,7 +115,6 @@ export function AdminElectricityLegalQueue({
             await load();
             onChanged?.();
           }}
-          onError={setError}
         />
       ))}
     </div>
@@ -128,20 +127,19 @@ function LegalChargeCard({
   canConfirm,
   locale,
   onDone,
-  onError,
 }: {
   supabase: SupabaseClient<Database>;
   row: PendingReading;
   canConfirm: boolean;
   locale: string;
   onDone: (message: string) => Promise<void>;
-  onError: (message: string | null) => void;
 }) {
   const { t } = useI18n();
   const [dayRate, setDayRate] = useState('');
   const [nightRate, setNightRate] = useState('');
   const [quote, setQuote] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cardError, setCardError] = useState<string | null>(null);
   const [key] = useState(() => crypto.randomUUID());
   const blocked = blockText(row.block_reason, t);
   const dateLocale = locale === 'bg' ? 'bg-BG' : locale === 'en' ? 'en-GB' : 'ru-RU';
@@ -159,9 +157,11 @@ function LegalChargeCard({
       p_night_rate: night,
     });
     if (error) {
-      onError(toUserFacingMessage(error, t, { fallback: t('admin.errGeneric') }));
+      if (process.env.NODE_ENV !== 'production') console.error(error);
+      setCardError(toUserFacingMessage(error, t, { fallback: t('admin.errGeneric') }));
       return;
     }
+    setCardError(null);
     const total = data?.[0]?.total_amount_eur;
     setQuote(total == null ? null : Number(total));
   }
@@ -171,11 +171,11 @@ function LegalChargeCard({
     const day = parseRate(dayRate);
     const night = parseRate(nightRate);
     if (day == null || night == null) {
-      onError(t('admin.elRateInvalid'));
+      setCardError(t('admin.elRateInvalid'));
       return;
     }
     setBusy(true);
-    onError(null);
+    setCardError(null);
     const { data, error } = await supabase.rpc('confirm_electricity_legal_charge', {
       p_day_reading_id: row.day_reading_id,
       p_night_reading_id: row.night_reading_id,
@@ -185,7 +185,8 @@ function LegalChargeCard({
     });
     setBusy(false);
     if (error) {
-      onError(toUserFacingMessage(error, t, { context: 'finance', fallback: t('common.errFinance') }));
+      if (process.env.NODE_ENV !== 'production') console.error(error);
+      setCardError(toUserFacingMessage(error, t, { context: 'finance', fallback: t('common.errFinance') }));
       return;
     }
     const total = data?.[0]?.total_amount_eur;
@@ -235,6 +236,7 @@ function LegalChargeCard({
         </div>
       </dl>
       {blocked ? <p className="text-sm text-danger">{blocked}</p> : null}
+      {cardError ? <p className="text-sm text-danger">{cardError}</p> : null}
       {!canConfirm ? <p className="text-sm text-secondary">{t('admin.elConfirmStaffOnly')}</p> : null}
       {canConfirm && !blocked ? (
         <div className="grid gap-3 sm:grid-cols-2">

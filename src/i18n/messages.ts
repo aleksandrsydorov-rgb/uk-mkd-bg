@@ -3523,7 +3523,7 @@ export const ru = {
     elLegalNightRate: 'Ставка ночь, EUR/кВт·ч',
     elPreliminaryTotal: 'Предварительная сумма',
     elMixedBlock: 'Смешанное владение физического и юридического лица не поддерживается. Новый расчёт невозможен.',
-    elUnknownBlock: 'Тип собственника нельзя определить однозначно. Новый расчёт невозможен.',
+    elUnknownBlock: 'Не указан тип плательщика. Новый расчёт невозможен, пока тип не уточнён в карточке апартамента.',
     elNotLegalBlock: 'Квартира не принадлежит юридическому лицу. Индивидуальная ставка не применяется.',
     elConfirmStaffOnly: 'Подтвердить начисление может только администрация или инженер.',
     elPendingNotice: 'Показания сохранены. Начисление ждёт расчёта управляющей компании.',
@@ -3562,7 +3562,17 @@ export const ru = {
     elReadingsNoMeterExplain:
       'У апартамента нет назначенного электросчётчика. Назначьте прибор во вкладке «Счётчики».',
     elReadingsMultiMeterApiLimit:
-      'У апартамента несколько действующих электросчётчиков. Текущая передача показаний привязана только к апартаменту и не выбирает конкретный прибор — отправка отключена, чтобы не записать значения на произвольный счётчик. Нужно отдельное совместимое расширение сервера с выбором прибора.',
+      'В апартаменте несколько электросчётчиков — выберите прибор, затем введите показания день/ночь и дату.',
+    elReadingsMultiMeterBlock:
+      'В апартаменте несколько активных электросчётчиков. Выберите конкретный прибор, чтобы передать показания.',
+    elReadingsNeedMeter: 'Выберите счётчик для передачи показаний.',
+    elReadingsMeterNotOnProperty: 'Этот электросчётчик не относится к выбранному апартаменту.',
+    elChargeClarifyTitle: 'Для начисления необходимо уточнить',
+    elChargeNeedPayerType: 'Не указан тип плательщика.',
+    elChargeClarifyHint:
+      'Показания выбранного прибора можно сохранить. Начисление останется заблокированным, пока не уточнены данные.',
+    elCheckApartmentData: 'Проверить данные апартамента',
+    elRecheckChargeReady: 'Повторно проверить готовность',
     elReadingsRangeHint:
       'Диапазон дат выбирает последнее показание каждого прибора внутри периода. День и ночь берутся из связанной пары одного прибора.',
     waterReadingsEmpty: 'Нет водомеров для отображения',
@@ -9588,7 +9598,8 @@ export const en: Messages = {
     elLegalNightRate: 'Night rate, EUR/kWh',
     elPreliminaryTotal: 'Preliminary amount',
     elMixedBlock: 'Mixed ownership by a natural person and a legal entity is not supported. A new calculation is not possible.',
-    elUnknownBlock: 'The owner type cannot be determined unambiguously. A new calculation is not possible.',
+    elUnknownBlock:
+      'Payer type is not set. A new calculation is not possible until the type is clarified in the apartment card.',
     elNotLegalBlock: 'The apartment is not owned by a legal entity. An individual rate does not apply.',
     elConfirmStaffOnly: 'Only administration or an engineer can confirm the charge.',
     elPendingNotice: 'Readings saved. The management company still has to calculate the charge.',
@@ -9627,7 +9638,17 @@ export const en: Messages = {
     elReadingsNoMeterExplain:
       'This apartment has no electricity meter assigned. Assign one on the Meters tab.',
     elReadingsMultiMeterApiLimit:
-      'This apartment has several active electricity meters. Current submit is tied only to the apartment and cannot target a specific meter — submit is disabled so readings are not written to an arbitrary meter. A separate server change that accepts a meter id is required.',
+      'This apartment has several electricity meters — pick a meter, then enter day/night readings and the date.',
+    elReadingsMultiMeterBlock:
+      'This apartment has several active electricity meters. Select a specific meter to submit readings.',
+    elReadingsNeedMeter: 'Select a meter to submit readings.',
+    elReadingsMeterNotOnProperty: 'This electricity meter does not belong to the selected apartment.',
+    elChargeClarifyTitle: 'Clarify before charging',
+    elChargeNeedPayerType: 'Payer type is not set.',
+    elChargeClarifyHint:
+      'Readings for the selected meter can be saved. Charging stays blocked until the data is clarified.',
+    elCheckApartmentData: 'Check apartment data',
+    elRecheckChargeReady: 'Recheck readiness',
     elReadingsRangeHint:
       'The date range picks each meter’s latest reading inside the period. Day and night come from the linked pair of that meter.',
     waterReadingsEmpty: 'No water meters to show',
@@ -15662,7 +15683,8 @@ export const bg: Messages = {
     elLegalNightRate: 'Ставка нощ, EUR/кВт·ч',
     elPreliminaryTotal: 'Предварителна сума',
     elMixedBlock: 'Смесената собственост на физическо и юридическо лице не се поддържа. Ново изчисление е невъзможно.',
-    elUnknownBlock: 'Видът на собственика не може да се определи еднозначно. Ново изчисление е невъзможно.',
+    elUnknownBlock:
+      'Не е посочен тип на платеца. Ново изчисление е невъзможно, докато типът не се уточни в картата на апартамента.',
     elNotLegalBlock: 'Апартаментът не е собственост на юридическо лице. Индивидуална ставка не се прилага.',
     elConfirmStaffOnly: 'Начислението може да потвърди само администрация или инженер.',
     elPendingNotice: 'Показанията са записани. Начислението очаква изчисление от управляващата компания.',
@@ -15701,7 +15723,17 @@ export const bg: Messages = {
     elReadingsNoMeterExplain:
       'Апартаментът няма назначен електромер. Назначете уред във вкладката «Броячи».',
     elReadingsMultiMeterApiLimit:
-      'Апартаментът има няколко активни електромера. Текущото предаване е вързано само за апартамента и не избира конкретен уред — изпращането е спряно, за да не се запишат показания на случаен брояч. Нужно е отделно съвместимо разширение на сървъра с избор на уред.',
+      'В апартамента има няколко електромера — изберете уред, след което въведете дневни/нощни показания и дата.',
+    elReadingsMultiMeterBlock:
+      'В апартамента има няколко активни електромера. Изберете конкретен уред, за да предадете показания.',
+    elReadingsNeedMeter: 'Изберете електромер за предаване на показания.',
+    elReadingsMeterNotOnProperty: 'Този електромер не принадлежи на избрания апартамент.',
+    elChargeClarifyTitle: 'За начисление е нужно уточнение',
+    elChargeNeedPayerType: 'Не е посочен тип на платеца.',
+    elChargeClarifyHint:
+      'Показанията на избрания уред могат да се запишат. Начислението остава блокирано, докато данните не се уточнят.',
+    elCheckApartmentData: 'Провери данните на апартамента',
+    elRecheckChargeReady: 'Провери готовността отново',
     elReadingsRangeHint:
       'Диапазонът от дати избира последното показание на всеки уред в периода. Ден и нощ идват от свързаната двойка на същия уред.',
     waterReadingsEmpty: 'Няма водомери за показване',

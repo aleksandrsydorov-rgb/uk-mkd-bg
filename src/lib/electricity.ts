@@ -410,11 +410,25 @@ export function pairElectricityReadings(
 
 export function mapSubmitElectricityError(
   message: string,
-): 'lower' | 'datePrev' | 'future' | 'conflict' | 'disabled' | 'staffOnly' | 'noMeter' | 'generic' {
+):
+  | 'lower'
+  | 'datePrev'
+  | 'future'
+  | 'conflict'
+  | 'disabled'
+  | 'staffOnly'
+  | 'noMeter'
+  | 'meterRequired'
+  | 'meterNotOnProperty'
+  | 'generic' {
   const msg = message.toLowerCase();
   if (msg.includes('electricity readings are disabled')) return 'disabled';
   if (msg.includes('submitted by the management company') || msg.includes('staff only')) return 'staffOnly';
   if (msg.includes('electricity meter is not assigned') || msg.includes('no active electricity meter')) return 'noMeter';
+  if (msg.includes('multiple active electricity meters') || msg.includes('meter_id is required')) {
+    return 'meterRequired';
+  }
+  if (msg.includes('electricity meter not found for property')) return 'meterNotOnProperty';
   if (msg.includes('cannot be lower than previous')) return 'lower';
   if (msg.includes('earlier than previous reading') || msg.includes('earlier than meter installation')) return 'datePrev';
   if (msg.includes('cannot be in the future')) return 'future';

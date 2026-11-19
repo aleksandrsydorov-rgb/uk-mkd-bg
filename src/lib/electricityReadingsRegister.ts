@@ -216,13 +216,13 @@ export function countElectricityReadingRegisterStats(rows: ElectricityReadingReg
   return { apartments: aptIds.size, meters, rows: rows.length };
 }
 
-/** True when submit_electricity_reading cannot address this meter uniquely (no p_meter_id). */
+/** True when several active meters exist and no concrete meter_id is selected. */
 export function electricitySubmitMeterAmbiguous(
   activeMetersForProperty: Array<{ id: string }>,
   selectedMeterId: string | null | undefined,
 ): boolean {
   if (activeMetersForProperty.length <= 1) return false;
-  // API selects one non-retired meter by property only — any multi-meter property is ambiguous.
-  void selectedMeterId;
-  return true;
+  const selected = (selectedMeterId ?? '').trim();
+  if (!selected) return true;
+  return !activeMetersForProperty.some((m) => m.id === selected);
 }

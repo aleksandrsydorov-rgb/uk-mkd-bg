@@ -904,6 +904,7 @@ function AdminPortal() {
   });
   const [elRowSubmit, setElRowSubmit] = useState<ElectricityReadingRegisterRow | null>(null);
   const [elSubmitMeterId, setElSubmitMeterId] = useState('');
+  const [elSubmitError, setElSubmitError] = useState<string | null>(null);
   const [elSubmitBusy, setElSubmitBusy] = useState(false);
   const [elReadingsRefreshSignal, setElReadingsRefreshSignal] = useState(0);
   const elReadingsListScrollRef = useRef<HTMLDivElement | null>(null);
@@ -2679,32 +2680,35 @@ function AdminPortal() {
 
   async function handleSaveMeter(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
+    setElSubmitError(null);
     if (!canSubmitElectricityStaff(staffRole, staffActive)) {
-      setError(t('admin.errNoAccess'));
+      setElSubmitError(t('admin.errNoAccess'));
       return;
     }
     if (elSubmitBusy) return;
     const propertyId = Number(meterForm.property_id);
     if (!Number.isFinite(propertyId) || propertyId <= 0) {
-      setError(t('form.pickApt'));
+      setElSubmitError(t('form.pickApt'));
       return;
     }
     const activeForProp = electricityMeters.filter(
       (m) => Number(m.property_id) === propertyId && !m.retired_at,
     );
     if (activeForProp.length === 0) {
-      setError(t('admin.elReadingsNoMeterExplain'));
+      setElSubmitError(t('admin.elReadingsNoMeterExplain'));
       return;
     }
-    if (electricitySubmitMeterAmbiguous(activeForProp, elSubmitMeterId || elRowSubmit?.meterId)) {
-      setError(t('admin.elReadingsMultiMeterApiLimit'));
+    const resolvedMeterId =
+      (elSubmitMeterId || elRowSubmit?.meterId || '').trim() ||
+      (activeForProp.length === 1 ? activeForProp[0]?.id ?? '' : '');
+    if (electricitySubmitMeterAmbiguous(activeForProp, resolvedMeterId)) {
+      setElSubmitError(t('admin.elReadingsNeedMeter'));
       return;
     }
     const day = Number(String(meterForm.day).replace(',', '.'));
     const night = Number(String(meterForm.night).replace(',', '.'));
     if (!Number.isFinite(day) || !Number.isFinite(night)) {
-      setError(t('account.utilNeedNumber'));
+      setElSubmitError(t('account.utilNeedNumber'));
       return;
     }
     if (!meterIdempotencyRef.current) {
@@ -2712,13 +2716,24 @@ function AdminPortal() {
     }
     setElSubmitBusy(true);
     try {
-      const { data, error } = await supabase.rpc('submit_electricity_reading', {
+      const rpcArgs: {
+        p_property_id: number;
+        p_day_reading: number;
+        p_night_reading: number;
+        p_reading_date: string;
+        p_idempotency_key: string;
+        p_meter_id?: string;
+      } = {
         p_property_id: propertyId,
         p_day_reading: Number(day.toFixed(3)),
         p_night_reading: Number(night.toFixed(3)),
         p_reading_date: meterForm.reading_date,
         p_idempotency_key: meterIdempotencyRef.current,
-      });
+      };
+      if (resolvedMeterId) {
+        rpcArgs.p_meter_id = resolvedMeterId;
+      }
+      const { data, error } = await supabase.rpc('submit_electricity_reading', rpcArgs);
       if (error) {
         const key = mapSubmitElectricityError(error.message);
         const map = {
@@ -2729,6 +2744,8 @@ function AdminPortal() {
           disabled: t('account.elErrDisabled'),
           staffOnly: t('account.elStaffOnly'),
           noMeter: t('account.elErrNoMeter'),
+          meterRequired: t('admin.elReadingsNeedMeter'),
+          meterNotOnProperty: t('admin.elReadingsMeterNotOnProperty'),
           generic: toUserFacingMessage(error, t, { fallback: t('account.utilErrGeneric') }),
         } as const;
         throw new Error(map[key]);
@@ -2769,8 +2786,14 @@ function AdminPortal() {
       }
       await loadAll();
       setElReadingsRefreshSignal((n) => n + 1);
-    } catch (e: any) {
-      setError(toUserFacingMessage(e, t, { fallback: t('admin.errGeneric') }));
+    } catch (e: unknown) {
+      if (process.env.NODE_ENV !== 'production') console.error(e);
+      const msg = e instanceof Error ? e.message : null;
+      setElSubmitError(
+        msg && msg.trim()
+          ? msg
+          : toUserFacingMessage(e, t, { fallback: t('admin.errGeneric') }),
+      );
     } finally {
       setElSubmitBusy(false);
     }
@@ -5353,6 +5376,7 @@ function AdminPortal() {
           setElRowSubmit(null);
           setShowMeterForm(false);
           setElSubmitMeterId('');
+          setElSubmitError(null);
           closeElectricityCorrection();
           writeElReadingsShellToUrl({ shell: 'none' });
           setElMeterPropertyId('');
@@ -5382,7 +5406,7 @@ function AdminPortal() {
             reading_date: todayIsoDate(),
           });
           setElSubmitMeterId('');
-          setError(null);
+          setElSubmitError(null);
           setElReadingNotice(null);
           meterIdempotencyRef.current = null;
           setElMeterPropertyId('');
@@ -5513,52 +5537,55 @@ function AdminPortal() {
               returnFocusRef={elReadingsReturnFocusRef}
             >
               {canElSubmit ? (
-                <div className="space-y-3">
-                  {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
-                  <AdminElectricityReadingSubmitForm
-                    mode="picker"
-                    properties={properties}
-                    propertyId={
-                      meterForm.property_id ? Number(meterForm.property_id) : ''
-                    }
-                    onPropertyChange={(id) => {
-                      meterIdempotencyRef.current = null;
-                      setElSubmitMeterId('');
-                      setMeterForm((f) => ({
-                        ...f,
-                        property_id: id === '' ? '' : String(id),
-                      }));
-                    }}
-                    meters={submitPropertyMeters.map((m) => ({
-                      id: m.id,
-                      meter_number: m.meter_number,
-                    }))}
-                    selectedMeterId={elSubmitMeterId}
-                    onMeterChange={setElSubmitMeterId}
-                    lastKnownDay={submitLastKnown.day}
-                    lastKnownNight={submitLastKnown.night}
-                    submitDay={meterForm.day}
-                    onSubmitDayChange={(day) => {
-                      meterIdempotencyRef.current = null;
-                      setMeterForm((f) => ({ ...f, day }));
-                    }}
-                    submitNight={meterForm.night}
-                    onSubmitNightChange={(night) => {
-                      meterIdempotencyRef.current = null;
-                      setMeterForm((f) => ({ ...f, night }));
-                    }}
-                    submitDate={meterForm.reading_date}
-                    onSubmitDateChange={(reading_date) => {
-                      meterIdempotencyRef.current = null;
-                      setMeterForm((f) => ({ ...f, reading_date }));
-                    }}
-                    busy={elSubmitBusy}
-                    canSubmit={canElSubmit}
-                    onSubmit={(e) => void handleSaveMeter(e)}
-                    onCancel={() => void closeElReadingsShell()}
-                    onGoToMeters={goToElMetersForSubmit}
-                  />
-                </div>
+                <AdminElectricityReadingSubmitForm
+                  mode="picker"
+                  properties={properties}
+                  propertyId={
+                    meterForm.property_id ? Number(meterForm.property_id) : ''
+                  }
+                  onPropertyChange={(id) => {
+                    meterIdempotencyRef.current = null;
+                    setElSubmitMeterId('');
+                    setElSubmitError(null);
+                    setMeterForm((f) => ({
+                      ...f,
+                      property_id: id === '' ? '' : String(id),
+                    }));
+                  }}
+                  meters={submitPropertyMeters.map((m) => ({
+                    id: m.id,
+                    meter_number: m.meter_number,
+                  }))}
+                  selectedMeterId={elSubmitMeterId}
+                  onMeterChange={(id) => {
+                    setElSubmitError(null);
+                    setElSubmitMeterId(id);
+                  }}
+                  lastKnownDay={submitLastKnown.day}
+                  lastKnownNight={submitLastKnown.night}
+                  submitDay={meterForm.day}
+                  onSubmitDayChange={(day) => {
+                    meterIdempotencyRef.current = null;
+                    setMeterForm((f) => ({ ...f, day }));
+                  }}
+                  submitNight={meterForm.night}
+                  onSubmitNightChange={(night) => {
+                    meterIdempotencyRef.current = null;
+                    setMeterForm((f) => ({ ...f, night }));
+                  }}
+                  submitDate={meterForm.reading_date}
+                  onSubmitDateChange={(reading_date) => {
+                    meterIdempotencyRef.current = null;
+                    setMeterForm((f) => ({ ...f, reading_date }));
+                  }}
+                  busy={elSubmitBusy}
+                  canSubmit={canElSubmit}
+                  onSubmit={(e) => void handleSaveMeter(e)}
+                  onCancel={() => void closeElReadingsShell()}
+                  onGoToMeters={goToElMetersForSubmit}
+                  supabase={supabase}
+                  formError={elSubmitError}
+                />
               ) : (
                 <AdminInlineAlert tone="warning">{t('admin.errNoAccess')}</AdminInlineAlert>
               )}
@@ -5591,47 +5618,46 @@ function AdminPortal() {
               }
             >
               {canElSubmit && elRowSubmit ? (
-                <div className="space-y-3">
-                  {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
-                  <AdminElectricityReadingSubmitForm
-                    mode="locked"
-                    properties={properties}
-                    propertyId={elRowSubmit.propertyId}
-                    onPropertyChange={() => undefined}
-                    meters={
-                      elRowSubmit.meterId
-                        ? [{ id: elRowSubmit.meterId, meter_number: elRowSubmit.meterNumber || null }]
-                        : submitPropertyMeters.map((m) => ({
-                            id: m.id,
-                            meter_number: m.meter_number,
-                          }))
-                    }
-                    selectedMeterId={elSubmitMeterId || elRowSubmit.meterId || ''}
-                    onMeterChange={setElSubmitMeterId}
-                    lastKnownDay={elRowSubmit.currentDay}
-                    lastKnownNight={elRowSubmit.currentNight}
-                    submitDay={meterForm.day}
-                    onSubmitDayChange={(day) => {
-                      meterIdempotencyRef.current = null;
-                      setMeterForm((f) => ({ ...f, day }));
-                    }}
-                    submitNight={meterForm.night}
-                    onSubmitNightChange={(night) => {
-                      meterIdempotencyRef.current = null;
-                      setMeterForm((f) => ({ ...f, night }));
-                    }}
-                    submitDate={meterForm.reading_date}
-                    onSubmitDateChange={(reading_date) => {
-                      meterIdempotencyRef.current = null;
-                      setMeterForm((f) => ({ ...f, reading_date }));
-                    }}
-                    busy={elSubmitBusy}
-                    canSubmit={canElSubmit}
-                    onSubmit={(e) => void handleSaveMeter(e)}
-                    onCancel={() => void closeElReadingsShell()}
-                    onGoToMeters={goToElMetersForSubmit}
-                  />
-                </div>
+                <AdminElectricityReadingSubmitForm
+                  mode="locked"
+                  properties={properties}
+                  propertyId={elRowSubmit.propertyId}
+                  onPropertyChange={() => undefined}
+                  meters={
+                    elRowSubmit.meterId
+                      ? [{ id: elRowSubmit.meterId, meter_number: elRowSubmit.meterNumber || null }]
+                      : submitPropertyMeters.map((m) => ({
+                          id: m.id,
+                          meter_number: m.meter_number,
+                        }))
+                  }
+                  selectedMeterId={elSubmitMeterId || elRowSubmit.meterId || ''}
+                  onMeterChange={setElSubmitMeterId}
+                  lastKnownDay={elRowSubmit.currentDay}
+                  lastKnownNight={elRowSubmit.currentNight}
+                  submitDay={meterForm.day}
+                  onSubmitDayChange={(day) => {
+                    meterIdempotencyRef.current = null;
+                    setMeterForm((f) => ({ ...f, day }));
+                  }}
+                  submitNight={meterForm.night}
+                  onSubmitNightChange={(night) => {
+                    meterIdempotencyRef.current = null;
+                    setMeterForm((f) => ({ ...f, night }));
+                  }}
+                  submitDate={meterForm.reading_date}
+                  onSubmitDateChange={(reading_date) => {
+                    meterIdempotencyRef.current = null;
+                    setMeterForm((f) => ({ ...f, reading_date }));
+                  }}
+                  busy={elSubmitBusy}
+                  canSubmit={canElSubmit}
+                  onSubmit={(e) => void handleSaveMeter(e)}
+                  onCancel={() => void closeElReadingsShell()}
+                  onGoToMeters={goToElMetersForSubmit}
+                  supabase={supabase}
+                  formError={elSubmitError}
+                />
               ) : null}
             </AdminModal>
 

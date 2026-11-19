@@ -5535,6 +5535,13 @@ export interface Database {
           charge_created: boolean;
         }[];
       };
+      property_ownership_composition: {
+        Args: {
+          p_property_id: number;
+          p_as_of?: string | null;
+        };
+        Returns: string;
+      };
       submit_electricity_reading: {
         Args: {
           p_property_id: number;
@@ -5542,6 +5549,7 @@ export interface Database {
           p_night_reading: number;
           p_reading_date: string;
           p_idempotency_key: string;
+          p_meter_id?: string | null;
         };
         Returns: {
           day_reading_id: number;

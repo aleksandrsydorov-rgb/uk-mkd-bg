@@ -125,6 +125,7 @@ export function AdminElectricity({
           params.delete('cardProperty');
           params.delete('cardTab');
           params.delete('meter');
+          params.delete('erForm');
           return {
             id: item.id,
             label: item.label,

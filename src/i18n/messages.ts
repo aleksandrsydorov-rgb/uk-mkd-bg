@@ -3558,6 +3558,13 @@ export const ru = {
     waterReadingsLead: 'Последние показания текущих водомеров. Полный журнал — на вкладке «История».',
     waterReadingsSearch: 'Поиск',
     waterReadingsSearchPh: 'Апартамент, владелец или номер счётчика',
+    elReadingsSearchPh: 'Апартамент, владелец или номер счётчика',
+    elReadingsNoMeterExplain:
+      'У апартамента нет назначенного электросчётчика. Назначьте прибор во вкладке «Счётчики».',
+    elReadingsMultiMeterApiLimit:
+      'У апартамента несколько действующих электросчётчиков. Текущая передача показаний привязана только к апартаменту и не выбирает конкретный прибор — отправка отключена, чтобы не записать значения на произвольный счётчик. Нужно отдельное совместимое расширение сервера с выбором прибора.',
+    elReadingsRangeHint:
+      'Диапазон дат выбирает последнее показание каждого прибора внутри периода. День и ночь берутся из связанной пары одного прибора.',
     waterReadingsEmpty: 'Нет водомеров для отображения',
     waterReadingsSubmit: 'Передать показания',
     waterReadingsColDate: 'Дата показания',
@@ -9593,6 +9600,13 @@ export const en: Messages = {
     waterReadingsLead: 'Latest readings for current water meters. Full journal is on the History tab.',
     waterReadingsSearch: 'Search',
     waterReadingsSearchPh: 'Apartment, owner or meter number',
+    elReadingsSearchPh: 'Apartment, owner or meter number',
+    elReadingsNoMeterExplain:
+      'This apartment has no electricity meter assigned. Assign one on the Meters tab.',
+    elReadingsMultiMeterApiLimit:
+      'This apartment has several active electricity meters. Current submit is tied only to the apartment and cannot target a specific meter — submit is disabled so readings are not written to an arbitrary meter. A separate server change that accepts a meter id is required.',
+    elReadingsRangeHint:
+      'The date range picks each meter’s latest reading inside the period. Day and night come from the linked pair of that meter.',
     waterReadingsEmpty: 'No water meters to show',
     waterReadingsSubmit: 'Submit reading',
     waterReadingsColDate: 'Reading date',
@@ -15637,6 +15651,13 @@ export const bg: Messages = {
     waterReadingsLead: 'Последни показания на текущите водомери. Пълният журнал е в „История“.',
     waterReadingsSearch: 'Търсене',
     waterReadingsSearchPh: 'Апартамент, собственик или номер на водомера',
+    elReadingsSearchPh: 'Апартамент, собственик или номер на електромера',
+    elReadingsNoMeterExplain:
+      'Апартаментът няма назначен електромер. Назначете уред във вкладката «Броячи».',
+    elReadingsMultiMeterApiLimit:
+      'Апартаментът има няколко активни електромера. Текущото предаване е вързано само за апартамента и не избира конкретен уред — изпращането е спряно, за да не се запишат показания на случаен брояч. Нужно е отделно съвместимо разширение на сървъра с избор на уред.',
+    elReadingsRangeHint:
+      'Диапазонът от дати избира последното показание на всеки уред в периода. Ден и нощ идват от свързаната двойка на същия уред.',
     waterReadingsEmpty: 'Няма водомери за показване',
     waterReadingsSubmit: 'Предай показания',
     waterReadingsColDate: 'Дата на показание',

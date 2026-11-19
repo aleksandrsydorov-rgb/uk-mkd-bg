@@ -154,6 +154,13 @@ import { AdminElectricity } from '@/components/admin/AdminElectricity';
 import { AdminElectricityLegalQueue } from '@/components/admin/AdminElectricityLegalQueue';
 import { AdminElectricityMetersRegister } from '@/components/admin/AdminElectricityMetersRegister';
 import type { ElectricityMeterRegisterRow } from '@/lib/electricityMetersRegister';
+import { AdminElectricityReadingsRegister } from '@/components/admin/AdminElectricityReadingsRegister';
+import { AdminElectricityReadingSubmitForm } from '@/components/admin/AdminElectricityReadingSubmitForm';
+import type { ElectricityReadingRegisterRow } from '@/lib/electricityReadingsRegister';
+import {
+  electricitySubmitMeterAmbiguous,
+} from '@/lib/electricityReadingsRegister';
+import { AdminModal } from '@/components/admin/AdminModal';
 import { AdminMeterCorrectionPanel } from '@/components/admin/AdminMeterCorrectionPanel';
 import { MeterReadingHistory } from '@/components/meters/MeterReadingHistory';
 import { buildElectricityHistoryEntries } from '@/lib/meterReadingHistory';
@@ -884,6 +891,23 @@ function AdminPortal() {
   const [elReadingNotice, setElReadingNotice] = useState<string | null>(null);
   const [elPendingOnly, setElPendingOnly] = useState(false);
   const [elPendingIds, setElPendingIds] = useState<number[]>([]);
+  const [elReadingsShell, setElReadingsShell] = useState<'none' | 'submit' | 'detail'>(() => {
+    if (typeof window === 'undefined') return 'none';
+    const p = new URLSearchParams(window.location.search);
+    const tab = p.get('tab') ?? '';
+    const section = p.get('section') ?? '';
+    if (section !== 'электроэнергия' || tab !== 'readings') return 'none';
+    if (p.get('erForm') === '1') return 'submit';
+    if ((p.get('property') ?? '').trim()) return 'detail';
+    return 'none';
+  });
+  const [elRowSubmit, setElRowSubmit] = useState<ElectricityReadingRegisterRow | null>(null);
+  const [elSubmitMeterId, setElSubmitMeterId] = useState('');
+  const [elSubmitBusy, setElSubmitBusy] = useState(false);
+  const [elReadingsRefreshSignal, setElReadingsRefreshSignal] = useState(0);
+  const elReadingsListScrollRef = useRef<HTMLDivElement | null>(null);
+  const elReadingsListScrollTopRef = useRef(0);
+  const elReadingsReturnFocusRef = useRef<HTMLElement | null>(null);
   const [elMeterPropertyId, setElMeterPropertyId] = useState(() => {
     if (typeof window === 'undefined') return '';
     const p = new URLSearchParams(window.location.search);
@@ -1557,11 +1581,15 @@ function AdminPortal() {
       params.delete('wrReading');
       params.delete('wrMeter');
       clearApartmentCardParams(params);
+      params.delete('erForm');
       if (key === 'электроэнергия') {
         setElMeterPropertyId('');
         setElDetailMeterId(null);
         setShowElAssign(false);
         setShowElReplace(false);
+        setElReadingsShell('none');
+        setElRowSubmit(null);
+        setShowMeterForm(false);
       }
       const qs = params.toString();
       const current =
@@ -2655,6 +2683,23 @@ function AdminPortal() {
       setError(t('admin.errNoAccess'));
       return;
     }
+    if (elSubmitBusy) return;
+    const propertyId = Number(meterForm.property_id);
+    if (!Number.isFinite(propertyId) || propertyId <= 0) {
+      setError(t('form.pickApt'));
+      return;
+    }
+    const activeForProp = electricityMeters.filter(
+      (m) => Number(m.property_id) === propertyId && !m.retired_at,
+    );
+    if (activeForProp.length === 0) {
+      setError(t('admin.elReadingsNoMeterExplain'));
+      return;
+    }
+    if (electricitySubmitMeterAmbiguous(activeForProp, elSubmitMeterId || elRowSubmit?.meterId)) {
+      setError(t('admin.elReadingsMultiMeterApiLimit'));
+      return;
+    }
     const day = Number(String(meterForm.day).replace(',', '.'));
     const night = Number(String(meterForm.night).replace(',', '.'));
     if (!Number.isFinite(day) || !Number.isFinite(night)) {
@@ -2664,9 +2709,10 @@ function AdminPortal() {
     if (!meterIdempotencyRef.current) {
       meterIdempotencyRef.current = crypto.randomUUID();
     }
+    setElSubmitBusy(true);
     try {
       const { data, error } = await supabase.rpc('submit_electricity_reading', {
-        p_property_id: Number(meterForm.property_id),
+        p_property_id: propertyId,
         p_day_reading: Number(day.toFixed(3)),
         p_night_reading: Number(night.toFixed(3)),
         p_reading_date: meterForm.reading_date,
@@ -2689,15 +2735,25 @@ function AdminPortal() {
       const submitted = Array.isArray(data) ? data[0] : null;
       setElReadingNotice(submitted && submitted.charge_created === false ? t('admin.elPendingNotice') : null);
       setShowMeterForm(false);
-      const submittedPropertyId = Number(meterForm.property_id);
+      setElReadingsShell('none');
+      setElRowSubmit(null);
+      const submittedPropertyId = propertyId;
       const submittedReadingDate = meterForm.reading_date;
       setMeterForm({
         property_id: '',
         day: '',
         night: '',
-        reading_date: new Date().toISOString().slice(0, 10),
+        reading_date: todayIsoDate(),
       });
+      setElSubmitMeterId('');
       meterIdempotencyRef.current = null;
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        params.delete('erForm');
+        params.delete('property');
+        const qs = params.toString();
+        window.history.replaceState(window.history.state, '', qs ? `${pathname}?${qs}` : pathname);
+      }
       if (submittedPropertyId > 0) {
         void import('@/lib/email/eventProducers')
           .then(({ notifyPropertyOwnersEvent }) =>
@@ -2711,8 +2767,11 @@ function AdminPortal() {
           .catch(() => undefined);
       }
       await loadAll();
+      setElReadingsRefreshSignal((n) => n + 1);
     } catch (e: any) {
       setError(toUserFacingMessage(e, t, { fallback: t('admin.errGeneric') }));
+    } finally {
+      setElSubmitBusy(false);
     }
   }
 
@@ -5229,66 +5288,189 @@ function AdminPortal() {
           </div>
         );
 
-        const readingsPanel = !selectedElId ? (
-          <div className="space-y-3">
-            {elAptPicker}
-            <AdminEmptyState title={t('form.pickApt')} />
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              {elAptPicker}
-              {canElSubmit ? (
-                <AdminPrimaryButton type="button" onClick={() => setShowMeterForm(true)}>
-                  + {t('account.elSubmit')}
-                </AdminPrimaryButton>
-              ) : null}
-            </div>
-            {showMeterForm && canElSubmit && (
-              <form onSubmit={handleSaveMeter}
-                className="mb-6 rounded-[14px] border border-accent/20 bg-surface shadow-card p-4 space-y-3">
-                <h3 className="text-sm font-semibold text-accent">{t('account.meterTabElectricity')}</h3>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <ApartmentCombobox
-                    required
-                    properties={properties}
-                    value={meterForm.property_id ? Number(meterForm.property_id) : ''}
-                    onChange={(id) => {
-                      meterIdempotencyRef.current = null;
-                      setMeterForm({ ...meterForm, property_id: id === '' ? '' : String(id) });
-                    }}
-                  />
-                  <input className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
-                    placeholder={t('admin.elDayReading')} type="number" step="0.001" value={meterForm.day}
-                    onChange={(e) => {
-                      meterIdempotencyRef.current = null;
-                      setMeterForm({ ...meterForm, day: e.target.value });
-                    }} required />
-                  <input className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
-                    placeholder={t('admin.elNightReading')} type="number" step="0.001" value={meterForm.night}
-                    onChange={(e) => {
-                      meterIdempotencyRef.current = null;
-                      setMeterForm({ ...meterForm, night: e.target.value });
-                    }} required />
-                  <input className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
-                    type="date" value={meterForm.reading_date}
-                    onChange={(e) => {
-                      meterIdempotencyRef.current = null;
-                      setMeterForm({ ...meterForm, reading_date: e.target.value });
-                    }} required />
-                </div>
-                <div className="flex gap-2">
-                  <button type="submit"
-                    className="rounded-xl bg-accent hover:bg-accent-hover px-4 py-2 text-sm font-semibold text-white hover:opacity-95">
-                    {t('account.elSubmit')}
-                  </button>
-                  <button type="button" onClick={() => setShowMeterForm(false)}
-                    className="rounded-lg border border-border bg-surface px-4 py-2 text-sm text-secondary hover:bg-hover">
-                    {t('common.cancel')}
-                  </button>
-                </div>
-              </form>
-            )}
+        const writeElReadingsShellToUrl = (opts: {
+          shell: 'none' | 'submit' | 'detail';
+          property?: number | '';
+        }) => {
+          if (typeof window === 'undefined') return;
+          const params = new URLSearchParams(window.location.search);
+          params.set('section', 'электроэнергия');
+          params.set('tab', 'readings');
+          if (opts.shell === 'submit') params.set('erForm', '1');
+          else params.delete('erForm');
+          if (opts.shell === 'detail' && opts.property) params.set('property', String(opts.property));
+          else if (opts.shell !== 'submit') params.delete('property');
+          const qs = params.toString();
+          window.history.replaceState(window.history.state, '', qs ? `${pathname}?${qs}` : pathname);
+        };
+
+        const elReadingsFormDirty = () => {
+          if (elRowSubmit) {
+            return (
+              meterForm.day.trim() !== '' ||
+              meterForm.night.trim() !== '' ||
+              meterForm.reading_date !== todayIsoDate()
+            );
+          }
+          if (elReadingsShell === 'submit') {
+            return (
+              meterForm.day.trim() !== '' ||
+              meterForm.night.trim() !== '' ||
+              Boolean(meterForm.property_id) ||
+              Boolean(elSubmitMeterId) ||
+              meterForm.reading_date !== todayIsoDate()
+            );
+          }
+          if (elReadingsShell === 'detail' && elCorrectPairKey) {
+            return (
+              elCorrectReason.trim() !== '' ||
+              elCorrectConfirm ||
+              elCorrectDay.trim() !== '' ||
+              elCorrectNight.trim() !== ''
+            );
+          }
+          return false;
+        };
+
+        const closeElReadingsShell = async (opts?: { keepScroll?: boolean; force?: boolean }) => {
+          if (!opts?.force && elReadingsFormDirty()) {
+            const ok = await confirm({
+              title: t('common.discardChangesTitle'),
+              description: t('common.discardChangesBody'),
+              confirmLabel: t('common.leaveWithoutSaving'),
+              cancelLabel: t('common.continueEditing'),
+              tone: 'danger',
+            });
+            if (!ok) return false;
+          }
+          setElReadingsShell('none');
+          setElRowSubmit(null);
+          setShowMeterForm(false);
+          setElSubmitMeterId('');
+          closeElectricityCorrection();
+          writeElReadingsShellToUrl({ shell: 'none' });
+          setElMeterPropertyId('');
+          const keepScroll = opts?.keepScroll !== false;
+          if (keepScroll) {
+            requestAnimationFrame(() => {
+              if (elReadingsListScrollRef.current) {
+                elReadingsListScrollRef.current.scrollTop = elReadingsListScrollTopRef.current;
+              } else {
+                window.scrollTo({ top: elReadingsListScrollTopRef.current });
+              }
+            });
+          }
+          return true;
+        };
+
+        const openElReadingsSubmit = () => {
+          elReadingsListScrollTopRef.current =
+            elReadingsListScrollRef.current?.scrollTop ?? window.scrollY;
+          elReadingsReturnFocusRef.current = null;
+          closeElectricityCorrection();
+          setElRowSubmit(null);
+          setMeterForm({
+            property_id: '',
+            day: '',
+            night: '',
+            reading_date: todayIsoDate(),
+          });
+          setElSubmitMeterId('');
+          setError(null);
+          setElReadingNotice(null);
+          meterIdempotencyRef.current = null;
+          setElMeterPropertyId('');
+          setElReadingsShell('submit');
+          writeElReadingsShellToUrl({ shell: 'submit' });
+        };
+
+        const openElReadingsSubmitFromRow = (
+          row: ElectricityReadingRegisterRow,
+          rowEl: HTMLElement | null,
+        ) => {
+          elReadingsListScrollTopRef.current =
+            elReadingsListScrollRef.current?.scrollTop ?? window.scrollY;
+          elReadingsReturnFocusRef.current = rowEl;
+          closeElectricityCorrection();
+          setElReadingsShell('none');
+          writeElReadingsShellToUrl({ shell: 'none', property: row.propertyId });
+          setMeterForm({
+            property_id: String(row.propertyId),
+            day: '',
+            night: '',
+            reading_date: todayIsoDate(),
+          });
+          setElSubmitMeterId(row.meterId ?? '');
+          setElMeterPropertyId(String(row.propertyId));
+          setError(null);
+          setElReadingNotice(null);
+          meterIdempotencyRef.current = null;
+          setElRowSubmit(row);
+        };
+
+        const openElReadingDetail = (
+          row: ElectricityReadingRegisterRow,
+          rowEl: HTMLElement | null,
+        ) => {
+          elReadingsListScrollTopRef.current =
+            elReadingsListScrollRef.current?.scrollTop ?? window.scrollY;
+          elReadingsReturnFocusRef.current = rowEl;
+          setElRowSubmit(null);
+          setShowMeterForm(false);
+          closeElectricityCorrection();
+          setElMeterPropertyId(String(row.propertyId));
+          setElReadingsShell('detail');
+          writeElReadingsShellToUrl({ shell: 'detail', property: row.propertyId });
+        };
+
+        const goToElMetersForSubmit = () => {
+          const pid = meterForm.property_id || (elRowSubmit ? String(elRowSubmit.propertyId) : '');
+          void closeElReadingsShell({ force: true, keepScroll: false });
+          openUtilityTab('электроэнергия', 'meter');
+          if (pid) {
+            requestAnimationFrame(() => {
+              const params = new URLSearchParams(window.location.search);
+              params.set('property', pid);
+              window.history.replaceState(
+                window.history.state,
+                '',
+                `${pathname}?${params.toString()}`,
+              );
+              setElMeterPropertyId(pid);
+            });
+          }
+        };
+
+        const submitPropertyId = meterForm.property_id
+          ? Number(meterForm.property_id)
+          : elRowSubmit?.propertyId ?? '';
+        const submitPropertyMeters = electricityMeters.filter(
+          (m) =>
+            submitPropertyId !== '' &&
+            Number(m.property_id) === Number(submitPropertyId) &&
+            !m.retired_at,
+        );
+        const submitLastKnown = (() => {
+          const mid =
+            elSubmitMeterId ||
+            elRowSubmit?.meterId ||
+            (submitPropertyMeters.length === 1 ? submitPropertyMeters[0]?.id ?? '' : '');
+          if (!mid) {
+            return { day: elRowSubmit?.currentDay ?? null, night: elRowSubmit?.currentNight ?? null };
+          }
+          if (elRowSubmit?.meterId === mid) {
+            return { day: elRowSubmit.currentDay, night: elRowSubmit.currentNight };
+          }
+          const pairs = pairElectricityReadings(
+            meterReadings.filter((r) => String(r.property_id) === String(submitPropertyId)),
+            electricityMeters,
+          ).filter((p) => p.electricity_meter_id === mid);
+          const latest = pairs[0] ?? null;
+          return { day: latest?.day ?? null, night: latest?.night ?? null };
+        })();
+
+        const readingsPanel = (
+          <div className="space-y-4">
             <AdminElectricityLegalQueue
               supabase={supabase}
               staffRole={staffRole}
@@ -5297,10 +5479,178 @@ function AdminPortal() {
               filterOn={elPendingOnly}
               onFilterChange={setElPendingOnly}
               onPendingIds={setElPendingIds}
-              onChanged={() => void loadAll()}
+              onChanged={() => {
+                void loadAll();
+                setElReadingsRefreshSignal((n) => n + 1);
+              }}
             />
             {elReadingNotice ? <p className="text-sm text-accent">{elReadingNotice}</p> : null}
-            {readingsHistoryBlock}
+            <AdminElectricityReadingsRegister
+              supabase={supabase}
+              properties={properties}
+              canOperate
+              canSubmit={canElSubmit}
+              refreshSignal={elReadingsRefreshSignal}
+              focusMeterId={elRowSubmit?.meterId ?? null}
+              listScrollRef={elReadingsListScrollRef}
+              onOpenReading={openElReadingDetail}
+              onOpenSubmit={openElReadingsSubmit}
+              onSubmitReading={openElReadingsSubmitFromRow}
+            />
+            <WorkplaceCardShell
+              open={elReadingsShell === 'submit'}
+              entityKey="el-reading-submit"
+              title={t('admin.waterReadingsFormTitle')}
+              closeLabel={t('admin.waterMetersDetailClose')}
+              onClose={() => void closeElReadingsShell()}
+              onRequestClose={() => void closeElReadingsShell()}
+              returnFocusRef={elReadingsReturnFocusRef}
+            >
+              {canElSubmit ? (
+                <div className="space-y-3">
+                  {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
+                  <AdminElectricityReadingSubmitForm
+                    mode="picker"
+                    properties={properties}
+                    propertyId={
+                      meterForm.property_id ? Number(meterForm.property_id) : ''
+                    }
+                    onPropertyChange={(id) => {
+                      meterIdempotencyRef.current = null;
+                      setElSubmitMeterId('');
+                      setMeterForm((f) => ({
+                        ...f,
+                        property_id: id === '' ? '' : String(id),
+                      }));
+                    }}
+                    meters={submitPropertyMeters.map((m) => ({
+                      id: m.id,
+                      meter_number: m.meter_number,
+                    }))}
+                    selectedMeterId={elSubmitMeterId}
+                    onMeterChange={setElSubmitMeterId}
+                    lastKnownDay={submitLastKnown.day}
+                    lastKnownNight={submitLastKnown.night}
+                    submitDay={meterForm.day}
+                    onSubmitDayChange={(day) => {
+                      meterIdempotencyRef.current = null;
+                      setMeterForm((f) => ({ ...f, day }));
+                    }}
+                    submitNight={meterForm.night}
+                    onSubmitNightChange={(night) => {
+                      meterIdempotencyRef.current = null;
+                      setMeterForm((f) => ({ ...f, night }));
+                    }}
+                    submitDate={meterForm.reading_date}
+                    onSubmitDateChange={(reading_date) => {
+                      meterIdempotencyRef.current = null;
+                      setMeterForm((f) => ({ ...f, reading_date }));
+                    }}
+                    busy={elSubmitBusy}
+                    canSubmit={canElSubmit}
+                    onSubmit={(e) => void handleSaveMeter(e)}
+                    onCancel={() => void closeElReadingsShell()}
+                    onGoToMeters={goToElMetersForSubmit}
+                  />
+                </div>
+              ) : (
+                <AdminInlineAlert tone="warning">{t('admin.errNoAccess')}</AdminInlineAlert>
+              )}
+            </WorkplaceCardShell>
+
+            <AdminModal
+              open={elRowSubmit != null}
+              size="lg"
+              title={t('admin.waterReadingsFormTitle')}
+              titleMeta={
+                elRowSubmit
+                  ? formatPropertyIdentity(
+                      {
+                        apartment_number: elRowSubmit.apartmentNumber || null,
+                        section_code: elRowSubmit.sectionCode || null,
+                        block_code: elRowSubmit.blockCode || null,
+                      },
+                      t,
+                    )
+                  : null
+              }
+              closeLabel={t('common.close')}
+              onClose={() => void closeElReadingsShell()}
+              onRequestClose={() => void closeElReadingsShell()}
+              returnFocusRef={elReadingsReturnFocusRef}
+              entityKey={
+                elRowSubmit
+                  ? `el-row-submit-${elRowSubmit.propertyId}-${elRowSubmit.meterId ?? 'none'}`
+                  : 'el-row-submit'
+              }
+            >
+              {canElSubmit && elRowSubmit ? (
+                <div className="space-y-3">
+                  {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
+                  <AdminElectricityReadingSubmitForm
+                    mode="locked"
+                    properties={properties}
+                    propertyId={elRowSubmit.propertyId}
+                    onPropertyChange={() => undefined}
+                    meters={
+                      elRowSubmit.meterId
+                        ? [{ id: elRowSubmit.meterId, meter_number: elRowSubmit.meterNumber || null }]
+                        : submitPropertyMeters.map((m) => ({
+                            id: m.id,
+                            meter_number: m.meter_number,
+                          }))
+                    }
+                    selectedMeterId={elSubmitMeterId || elRowSubmit.meterId || ''}
+                    onMeterChange={setElSubmitMeterId}
+                    lastKnownDay={elRowSubmit.currentDay}
+                    lastKnownNight={elRowSubmit.currentNight}
+                    submitDay={meterForm.day}
+                    onSubmitDayChange={(day) => {
+                      meterIdempotencyRef.current = null;
+                      setMeterForm((f) => ({ ...f, day }));
+                    }}
+                    submitNight={meterForm.night}
+                    onSubmitNightChange={(night) => {
+                      meterIdempotencyRef.current = null;
+                      setMeterForm((f) => ({ ...f, night }));
+                    }}
+                    submitDate={meterForm.reading_date}
+                    onSubmitDateChange={(reading_date) => {
+                      meterIdempotencyRef.current = null;
+                      setMeterForm((f) => ({ ...f, reading_date }));
+                    }}
+                    busy={elSubmitBusy}
+                    canSubmit={canElSubmit}
+                    onSubmit={(e) => void handleSaveMeter(e)}
+                    onCancel={() => void closeElReadingsShell()}
+                    onGoToMeters={goToElMetersForSubmit}
+                  />
+                </div>
+              ) : null}
+            </AdminModal>
+
+            <WorkplaceCardShell
+              open={elReadingsShell === 'detail' && Boolean(selectedElId)}
+              entityKey={`el-reading-detail-${selectedElId || 'none'}`}
+              title={
+                elDetailProperty
+                  ? formatPropertyIdentity(
+                      {
+                        apartment_number: elDetailProperty.apartment_number,
+                        section_code: elDetailProperty.section_code,
+                        block_code: elDetailProperty.block_code,
+                      },
+                      t,
+                    )
+                  : t('admin.readingHistory')
+              }
+              closeLabel={t('admin.waterMetersDetailClose')}
+              onClose={() => void closeElReadingsShell()}
+              onRequestClose={() => void closeElReadingsShell()}
+              returnFocusRef={elReadingsReturnFocusRef}
+            >
+              {readingsHistoryBlock}
+            </WorkplaceCardShell>
           </div>
         );
 

@@ -1,0 +1,72 @@
+[
+  {
+    "check": "Finance → Water RU header Оплата",
+    "ok": true,
+    "detail": "Апартамент | Секция / блок | Владелец | Предыдущие показания, м³ | Текущие показания, м³ | Расход, м³ | Начислено, € | Оплачено, € | Баланс, € | Оплата"
+  },
+  {
+    "check": "Finance → Water no h-scroll",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "Finance → Electricity RU header Оплата",
+    "ok": true,
+    "detail": "Апартамент | Секция / блок | Владелец | ПредыдущиеДень, кВт·ч | ПредыдущиеНочь, кВт·ч | ТекущиеДень, кВт·ч | ТекущиеНочь, кВт·ч | РасходДень, кВт·ч | РасходНочь, кВт·ч | Начислено, € | Оплачено, € | Баланс, € | Оплата"
+  },
+  {
+    "check": "Finance → Electricity no h-scroll",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "Finance → Internet RU header Оплата",
+    "ok": true,
+    "detail": "Апартамент | Секция / блок | Владелец | Статус подключения | Тариф | Начислено, € | Оплачено, € | Баланс, € | Оплата"
+  },
+  {
+    "check": "Finance → Internet no h-scroll",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "Utilities → Water → Payments RU Оплата",
+    "ok": true,
+    "detail": "Апартамент | Секция / блок | Владелец | Предыдущие показания, м³ | Текущие показания, м³ | Расход, м³ | Начислено, € | Оплачено, € | Баланс, € | Оплата"
+  },
+  {
+    "check": "Internet EN Payment",
+    "ok": true,
+    "detail": "Paid, € | Balance, € | Payment"
+  },
+  {
+    "check": "Internet EN aria remains Register payment",
+    "ok": true,
+    "detail": "Register payment"
+  },
+  {
+    "check": "Internet BG Плащане",
+    "ok": true,
+    "detail": "Платено, € | Салдо, € | Плащане"
+  },
+  {
+    "check": "Internet BG aria remains Регистриране",
+    "ok": true,
+    "detail": "Регистриране на плащане"
+  },
+  {
+    "check": "mobile internet pay icons",
+    "ok": true,
+    "detail": "{\"cards\":115,\"rows\":115,\"pay\":230}"
+  },
+  {
+    "check": "i18n utilRegColPayment RU/EN/BG",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "i18n recordPayment unchanged",
+    "ok": true,
+    "detail": ""
+  }
+]

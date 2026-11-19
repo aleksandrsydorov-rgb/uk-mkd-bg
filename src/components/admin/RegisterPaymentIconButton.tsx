@@ -1,6 +1,6 @@
 'use client';
 
-import type { ButtonHTMLAttributes, MouseEvent } from 'react';
+import type { ButtonHTMLAttributes, MouseEvent, ThHTMLAttributes } from 'react';
 import { Banknote } from 'lucide-react';
 import { useI18n } from '@/i18n/I18nProvider';
 import { IconButton } from '@/components/ui/IconButton';
@@ -44,5 +44,22 @@ export function RegisterPaymentIconButton({
       onKeyDown={(e) => e.stopPropagation()}
       {...rest}
     />
+  );
+}
+
+type HeaderProps = {
+  className?: string;
+} & Omit<ThHTMLAttributes<HTMLTableCellElement>, 'children'>;
+
+/**
+ * Visible column title for payment-only action columns (RU «Оплата» / EN «Payment» / BG «Плащане»).
+ * Icon tooltip/aria stay on RegisterPaymentIconButton via admin.recordPayment.
+ */
+export function RegisterPaymentColumnHeader({ className = '', ...rest }: HeaderProps) {
+  const { t } = useI18n();
+  return (
+    <th className={`text-center whitespace-nowrap ${className}`.trim()} {...rest}>
+      {t('admin.utilRegColPayment')}
+    </th>
   );
 }

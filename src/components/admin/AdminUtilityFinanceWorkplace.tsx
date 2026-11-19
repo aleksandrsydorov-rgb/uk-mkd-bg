@@ -84,7 +84,10 @@ import {
 } from '@/lib/paymentReceipts/afterPayment';
 import type { PaymentReceiptRow } from '@/lib/paymentReceipts/types';
 import { PropertyIdentityLink } from '@/components/admin/PropertyIdentityLink';
-import { RegisterPaymentIconButton } from '@/components/admin/RegisterPaymentIconButton';
+import {
+  RegisterPaymentColumnHeader,
+  RegisterPaymentIconButton,
+} from '@/components/admin/RegisterPaymentIconButton';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
@@ -1019,9 +1022,7 @@ export function AdminUtilityFinanceWorkplace({
                   <th className={adminTableCellClass}>{t('admin.utilRegColPaid')}</th>
                   <th className={adminTableCellClass}>{t('admin.utilRegColBalanceEur')}</th>
                   {listPaymentAction ? (
-                    <th className={adminTableCellClass}>
-                      <span className="sr-only">{t('admin.recordPayment')}</span>
-                    </th>
+                    <RegisterPaymentColumnHeader className={adminTableCellClass} />
                   ) : null}
                 </tr>
               </thead>
@@ -1084,8 +1085,8 @@ export function AdminUtilityFinanceWorkplace({
                       <col className="w-[6.5%]" />
                       <col className="w-[8%]" />
                       <col className="w-[8%]" />
-                      <col className="w-[8%]" />
-                      <col className="w-[52px]" />
+                      <col className="w-[7.5%]" />
+                      <col className="w-[4.5rem]" />
                     </>
                   ) : (
                     <>
@@ -1124,11 +1125,7 @@ export function AdminUtilityFinanceWorkplace({
                     <th className={elHdrClass}>
                       <span className="block whitespace-normal">{t('admin.utilRegColBalanceEur')}</span>
                     </th>
-                    {listPaymentAction ? (
-                      <th className={elHdrClass}>
-                        <span className="sr-only">{t('admin.recordPayment')}</span>
-                      </th>
-                    ) : null}
+                    {listPaymentAction ? <RegisterPaymentColumnHeader className={elHdrClass} /> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -1307,13 +1304,13 @@ export function AdminUtilityFinanceWorkplace({
                     <>
                       <col className="w-[8%]" />
                       <col className="w-[9%]" />
-                      <col className="w-[16%]" />
-                      <col className="w-[14%]" />
-                      <col className="w-[12%]" />
+                      <col className="w-[15%]" />
+                      <col className="w-[13%]" />
                       <col className="w-[11%]" />
-                      <col className="w-[11%]" />
-                      <col className="w-[11%]" />
-                      <col className="w-[52px]" />
+                      <col className="w-[10%]" />
+                      <col className="w-[10%]" />
+                      <col className="w-[10%]" />
+                      <col className="w-[4.5rem]" />
                     </>
                   ) : (
                     <>
@@ -1339,9 +1336,7 @@ export function AdminUtilityFinanceWorkplace({
                     <th className={`${adminTableCellClass} text-center`}>{t('admin.utilRegColPaid')}</th>
                     <th className={`${adminTableCellClass} text-center`}>{t('admin.utilRegColBalanceEur')}</th>
                     {listPaymentAction ? (
-                      <th className={`${adminTableCellClass} text-center`}>
-                        <span className="sr-only">{t('admin.recordPayment')}</span>
-                      </th>
+                      <RegisterPaymentColumnHeader className={adminTableCellClass} />
                     ) : null}
                   </tr>
                 </thead>

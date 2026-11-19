@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Info } from 'lucide-react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -479,6 +480,8 @@ export function AdminSupportFeeWorkplace({
   const loadYearCtx = useCallback(
     async (year: number) => {
       setYearCtxLoading(true);
+      // Drop prior-year figures immediately so UI never presents them as current.
+      setYearCtx(null);
       const { data, error: rpcErr } = await supabase.rpc('support_fee_year_charge_context', {
         p_billing_year: year,
       });
@@ -693,29 +696,57 @@ export function AdminSupportFeeWorkplace({
     return [...set].filter((y) => y >= 2000 && y <= 2100).sort((a, b) => a - b);
   }, [chargeYear, launchYear, minChargeYear]);
 
-  const chargeRemainingProps = useMemo(
-    () =>
-      properties.filter(
-        (p) =>
-          !assessments.some(
-            (a) =>
-              a.property_id === p.id &&
-              Number(a.billing_year) === chargeYear &&
-              isActiveSupportAssessmentStatus(a.status),
-          ),
-      ),
-    [assessments, chargeYear, properties],
-  );
   const launchYearBlocksSelected = isSupportFeeLaunchYearBlocked(chargeYear, launchYear);
 
-  const chargePreviewSum = useMemo(() => {
-    if (launchYearBlocksSelected || yearCtx?.blocked) return 0;
+  /** Preview for NEW charges only (existing assessments skipped; missing base → need check). */
+  const chargeYearStats = useMemo(() => {
     const rate = yearCtx?.rateEurPerSqmYear ?? null;
-    if (rate == null) return null;
-    let sum = 0;
-    for (const p of chargeRemainingProps) sum += annualSupportFee(p.area_sqm, rate) ?? 0;
-    return Math.round(sum * 100) / 100;
-  }, [chargeRemainingProps, launchYearBlocksSelected, yearCtx]);
+    let existing = 0;
+    let readyNew = 0;
+    let needCheck = 0;
+    let previewSum = 0;
+    for (const p of properties) {
+      const hasExisting = assessments.some(
+        (a) =>
+          a.property_id === p.id &&
+          Number(a.billing_year) === chargeYear &&
+          isActiveSupportAssessmentStatus(a.status),
+      );
+      if (hasExisting) {
+        existing += 1;
+        continue;
+      }
+      if (launchYearBlocksSelected || yearCtx?.blocked) {
+        needCheck += 1;
+        continue;
+      }
+      if (rate == null) {
+        needCheck += 1;
+        continue;
+      }
+      const area =
+        p.area_sqm != null && Number.isFinite(Number(p.area_sqm)) ? Number(p.area_sqm) : null;
+      if (area == null || !(area > 0)) {
+        needCheck += 1;
+        continue;
+      }
+      const amt = annualSupportFee(area, rate);
+      if (amt == null || !(amt > 0)) {
+        needCheck += 1;
+        continue;
+      }
+      readyNew += 1;
+      previewSum += amt;
+    }
+    return {
+      existing,
+      readyNew,
+      needCheck,
+      previewSum: Math.round(previewSum * 100) / 100,
+    };
+  }, [assessments, chargeYear, launchYearBlocksSelected, properties, yearCtx]);
+
+  const chargePreviewSum = yearCtxLoading ? null : chargeYearStats.previewSum;
 
   const launchTokens = useMemo(
     () => ({
@@ -834,24 +865,38 @@ export function AdminSupportFeeWorkplace({
     if (launchYearBlocksSelected || yearCtx?.blocked) {
       return t('admin.feeLaunchBlocked', launchTokens);
     }
-    if (yearCtx == null) return null;
+    if (yearCtxLoading) return null;
+    if (yearCtx == null) return t('admin.feeChargeCtxLoadError');
     if (yearCtx.rateEurPerSqmYear == null) return t('admin.feeTariffNotConfigured');
-    if (yearCtx.apartmentsRemaining === 0) return t('admin.feeNothingToCharge');
+    if (chargeYearStats.readyNew <= 0) {
+      if (chargeYearStats.needCheck > 0) return t('admin.feeChargeNeedDataBlock');
+      return t('admin.feeNothingToCharge');
+    }
     return null;
-  }, [canPay, launchTokens, launchYearBlocksSelected, supportFeeMissing, t, yearCtx]);
+  }, [
+    canPay,
+    chargeYearStats.needCheck,
+    chargeYearStats.readyNew,
+    launchTokens,
+    launchYearBlocksSelected,
+    supportFeeMissing,
+    t,
+    yearCtx,
+    yearCtxLoading,
+  ]);
 
   async function handleBulkCharge() {
     if (!yearCtx || chargeBlockedReason || chargeBusy) return;
+    if (chargeYearStats.readyNew <= 0 || chargeYearStats.previewSum <= 0) return;
     const existing = yearCtx.apartmentsCharged + yearCtx.apartmentsOpening;
-    const amountLabel =
-      chargePreviewSum == null ? '—' : formatEurAmount(chargePreviewSum, locale);
+    const amountLabel = formatEurAmount(chargeYearStats.previewSum, locale);
     const ok = await confirm({
       title: t('common.confirmAction'),
       description: t('confirm.bulkSupport', {
         year: String(chargeYear),
         total: String(yearCtx.apartmentsTotal),
         existing: String(existing),
-        will: String(yearCtx.apartmentsRemaining),
+        will: String(chargeYearStats.readyNew),
         amount: amountLabel,
       }),
       confirmLabel: t('common.yes'),
@@ -1809,189 +1854,252 @@ export function AdminSupportFeeWorkplace({
   // ----- charges -----
   function renderCharges() {
     const ctx = yearCtx;
-    const policyLabel =
-      ctx?.policyStatus === 'published' || ctx?.policyStatus === 'closed'
-        ? t('admin.feePolicyPublished')
-        : ctx?.policyStatus === 'draft'
-          ? t('admin.feePolicyDraft')
-          : t('admin.feePolicyNone');
-    const existing = ctx ? ctx.apartmentsCharged + ctx.apartmentsOpening : 0;
-    const yearAssessments = assessments.filter(
-      (a) => Number(a.billing_year) === chargeYear && isActiveSupportAssessmentStatus(a.status),
-    );
     const isLaunchState = launchYearBlocksSelected || Boolean(ctx?.blocked);
-    const unavailableReason =
-      !canPay
-        ? t('admin.feePayWho')
-        : supportFeeMissing
-          ? t('admin.feeMissingTables')
-          : ctx != null && ctx.rateEurPerSqmYear == null
-            ? t('admin.feeTariffNotConfigured')
-            : null;
-    const isAllCharged =
-      !isLaunchState && !unavailableReason && ctx != null && ctx.apartmentsRemaining === 0 && ctx.apartmentsTotal > 0;
-    const isReadyToCharge =
-      !isLaunchState && !unavailableReason && ctx != null && ctx.apartmentsRemaining > 0;
+    const rate = ctx?.rateEurPerSqmYear ?? null;
+    const policyPublished =
+      ctx?.policyStatus === 'published' || ctx?.policyStatus === 'closed';
+    const policyDraft = ctx?.policyStatus === 'draft';
+    const policyBadgeLabel = policyPublished
+      ? t('admin.feePolicyPublished')
+      : policyDraft
+        ? t('admin.feePolicyDraft')
+        : t('admin.feePolicyStatusNone');
+    const policyBadgeTone = policyPublished ? 'success' : policyDraft ? 'warning' : 'neutral';
+    const existingCount = yearCtxLoading
+      ? null
+      : ctx != null
+        ? ctx.apartmentsCharged + ctx.apartmentsOpening
+        : chargeYearStats.existing;
+    const readyNew = yearCtxLoading ? null : chargeYearStats.readyNew;
+    const needCheck = yearCtxLoading ? null : chargeYearStats.needCheck;
+    const previewSum = yearCtxLoading ? null : chargeYearStats.previewSum;
+    const canRunCharge =
+      !yearCtxLoading &&
+      !chargeBusy &&
+      canPay &&
+      !supportFeeMissing &&
+      !isLaunchState &&
+      rate != null &&
+      (readyNew ?? 0) > 0 &&
+      (previewSum ?? 0) > 0 &&
+      !chargeBlockedReason;
+
+    const openConditions = () => onOpenTariffs({ year: chargeYear, focus: 'policy' });
+
+    const metricTile = (label: string, body: ReactNode) => (
+      <div className="flex min-h-[7.5rem] flex-col items-center justify-center rounded-[12px] bg-surface-secondary px-3 py-4 text-center">
+        <p className="text-xs text-muted">{label}</p>
+        <div className="mt-2 w-full">{body}</div>
+      </div>
+    );
+
+    const skeleton = (
+      <div className="h-6 w-28 animate-pulse rounded bg-border/70 mx-auto" aria-hidden />
+    );
 
     return (
       <div className="space-y-4">
-        <div className={cardClass}>
+        {launch?.hasLaunchYear && launchYear != null && minChargeYear != null ? (
+          <div className="flex items-start gap-2 rounded-[12px] bg-surface-secondary px-3 py-2 text-sm text-secondary">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted" strokeWidth={1.75} aria-hidden />
+            <p>
+              {t('admin.feeChargeLaunchInfo', {
+                launch: String(launchYear),
+                next: String(minChargeYear),
+              })}
+            </p>
+          </div>
+        ) : null}
+
+        <div className={`${adminCardClass} p-4 md:p-5`}>
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <label className="text-sm text-secondary">
-              {t('admin.sfYear')}
-              <select
-                value={chargeYear}
-                onChange={(e) => {
-                  setChargeYearTouched(true);
-                  setChargeYear(Number(e.target.value));
-                  setBulkResult(null);
-                }}
-                className={`mt-1 block w-32 ${fieldClass}`}
-              >
-                {yearChoices.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <AdminSecondaryButton
-              type="button"
-              onClick={() => onOpenTariffs({ year: chargeYear, focus: 'policy' })}
-            >
-              {t('admin.feeOpenYearPolicy', { year: String(chargeYear) })}
+            <div className="flex flex-wrap items-end gap-3">
+              <h2 className="text-base font-semibold text-foreground">{t('admin.feeChargeTitle')}</h2>
+              <label className="text-xs text-secondary">
+                {t('admin.sfYear')}
+                <select
+                  value={chargeYear}
+                  onChange={(e) => {
+                    setChargeYearTouched(true);
+                    setChargeYear(Number(e.target.value));
+                    setBulkResult(null);
+                  }}
+                  className={`mt-1 block w-28 ${fieldClass}`}
+                >
+                  {yearChoices.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <AdminSecondaryButton type="button" onClick={openConditions}>
+              {t('admin.feeChargeConditionsBtn')}
             </AdminSecondaryButton>
           </div>
 
-          {yearCtxLoading && !ctx ? (
-            <p className="mt-4 text-sm text-muted">{t('common.loading')}</p>
-          ) : isLaunchState ? (
-            <div className="mt-4 space-y-3">
-              <AdminInlineAlert tone="warning">{t('admin.feeLaunchBlocked', launchTokens)}</AdminInlineAlert>
-              <p className="text-sm text-secondary">{t('admin.feeChargeStateLaunchHint', launchTokens)}</p>
-              <p className="text-sm text-muted">
-                {t('admin.feeChargeStateNextPickYear', { year: String(minChargeYear ?? chargeYear + 1) })}
-              </p>
-            </div>
-          ) : unavailableReason ? (
-            <div className="mt-4 space-y-3">
-              <AdminInlineAlert tone="warning">{t('admin.feeChargeStateUnavailable')}</AdminInlineAlert>
-              <p className="text-sm text-secondary">{unavailableReason}</p>
-              <p className="text-sm text-muted">
-                {ctx != null && ctx.rateEurPerSqmYear == null
-                  ? t('admin.feeChargeStateNextTariff')
-                  : t('admin.feeChargeStateNextAccess')}
-              </p>
-              {ctx != null && ctx.rateEurPerSqmYear == null ? (
-                <AdminSecondaryButton
-                  type="button"
-                  onClick={() => onOpenTariffs({ year: chargeYear, focus: 'rate' })}
-                >
-                  {t('admin.feeEditRateInTariffs')}
-                </AdminSecondaryButton>
-              ) : null}
-            </div>
-          ) : isAllCharged && ctx ? (
-            <div className="mt-4 space-y-3">
-              <p className="text-sm font-medium text-foreground">
-                {t('admin.feeChargeStateAllDone', {
-                  charged: String(existing),
-                  total: String(ctx.apartmentsTotal),
-                  year: String(chargeYear),
-                })}
-              </p>
-              <p className="text-sm text-secondary">
-                {t('admin.feeChargeStateAllDoneHint', { year: String(chargeYear) })}
-              </p>
-              {yearAssessments.length > 0 ? (
-                <details className="rounded-xl border border-border bg-surface-secondary px-3 py-2 text-sm">
-                  <summary className="cursor-pointer font-medium text-accent">
-                    {t('admin.feeChargeStateShowYearList', { year: String(chargeYear) })}
-                  </summary>
-                  <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto text-xs text-secondary">
-                    {yearAssessments
-                      .slice()
-                      .sort((a, b) => a.property_id - b.property_id)
-                      .map((a) => {
-                        const apt = properties.find((p) => p.id === a.property_id);
-                        return (
-                          <li key={a.id} className="flex justify-between gap-2 tabular-nums">
-                            <span>
-                              {apt
-                                ? `${formatPropertyIdentity(apt, t)}${apt.owner_name ? ` — ${apt.owner_name}` : ''}`
-                                : `#${a.property_id}`}
-                            </span>
-                            <span>{formatEurAmount(Number(a.final_amount), locale)}</span>
-                          </li>
-                        );
+          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+            {metricTile(
+              t('admin.feeChargeTariffLabel'),
+              yearCtxLoading ? (
+                skeleton
+              ) : rate == null ? (
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-foreground">—</p>
+                  <p className="text-xs text-muted">{t('admin.feeTariffNotConfigured')}</p>
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-accent underline-offset-2 hover:underline"
+                    onClick={() => onOpenTariffs({ year: chargeYear, focus: 'rate' })}
+                  >
+                    {t('admin.feeEditRateInTariffs')}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <p className="whitespace-nowrap text-lg font-semibold tabular-nums text-foreground">
+                    {formatEurAmount(rate, locale)}
+                    <span className="text-sm font-medium text-secondary">
+                      {' '}
+                      {t('admin.feePerSqmCompact')}
+                    </span>
+                  </p>
+                  <p className="text-xs text-muted">{t('admin.feeChargeBaseByArea')}</p>
+                </div>
+              ),
+            )}
+
+            {metricTile(
+              t('admin.feeChargePayTermsLabel'),
+              yearCtxLoading ? (
+                skeleton
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="flex justify-center">
+                    <StatusBadge label={policyBadgeLabel} tone={policyBadgeTone} />
+                  </div>
+                  {ctx?.earlyPaymentDeadline ? (
+                    <p className="text-xs text-secondary">
+                      {t('admin.feeChargeEarlyUntil', {
+                        date: formatSofiaDate(ctx.earlyPaymentDeadline),
                       })}
-                  </ul>
-                </details>
-              ) : null}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted">
+                      {ctx?.pricingMode === 'policy'
+                        ? t('admin.feeChargeNoEarlyDeadline')
+                        : t('admin.feePolicyStandardRate')}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-accent underline underline-offset-2 hover:opacity-90"
+                    onClick={openConditions}
+                  >
+                    {t('admin.feeChargeTermsMore')}
+                  </button>
+                </div>
+              ),
+            )}
+
+            {metricTile(
+              t('admin.feeChargeToPostLabel'),
+              yearCtxLoading ? (
+                skeleton
+              ) : isLaunchState ? (
+                <div className="space-y-1">
+                  <p className="whitespace-nowrap text-lg font-semibold tabular-nums">—</p>
+                  <p className="text-xs text-muted">{t('admin.feeLaunchBlockedShort')}</p>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <p className="whitespace-nowrap text-lg font-semibold tabular-nums text-foreground">
+                    {previewSum != null && readyNew != null && readyNew > 0
+                      ? formatEurAmount(previewSum, locale)
+                      : '—'}
+                  </p>
+                  <p className="text-xs text-secondary">
+                    {t('admin.feeChargeForApts', { n: String(readyNew ?? 0) })}
+                  </p>
+                  <p className="text-[11px] text-muted">{t('admin.feeChargePreview')}</p>
+                </div>
+              ),
+            )}
+          </div>
+
+          {!yearCtxLoading && !ctx && error ? (
+            <div className="mt-4">
+              <AdminInlineAlert tone="danger">{t('admin.feeChargeCtxLoadError')}</AdminInlineAlert>
             </div>
-          ) : isReadyToCharge && ctx ? (
-            <div className="mt-4 space-y-4">
-              <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                <div>
-                  <dt className="text-xs text-muted">{t('admin.feeRateForYear', { year: String(chargeYear) })}</dt>
-                  <dd className="font-medium tabular-nums">
-                    {formatEurAmount(ctx.rateEurPerSqmYear ?? 0, locale)}{' '}
-                    <span className="text-xs font-normal text-muted">{t('admin.feePerSqm')}</span>
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted">
-                    {t('admin.feePolicyForYear', { year: String(chargeYear) })}
-                  </dt>
-                  <dd className="font-medium">
-                    {policyLabel}
-                    {ctx.pricingMode === 'policy' && ctx.earlyPaymentDeadline ? (
-                      <span className="block text-xs font-normal text-muted">
-                        {t('admin.sfDeadlineLabel')}: {formatSofiaDate(ctx.earlyPaymentDeadline)}
-                        {' · −'}
-                        {ctx.earlyDiscountPercent ?? 0}% / +{ctx.lateIncreasePercent ?? 0}%
-                      </span>
-                    ) : (
-                      <span className="block text-xs font-normal text-muted">
-                        {t('admin.feePolicyStandardRate')}
-                      </span>
-                    )}
-                  </dd>
-                </div>
-              </dl>
-              <p className="text-sm text-foreground">
-                {t('admin.feeChargeStateRemaining', {
-                  remaining: String(ctx.apartmentsRemaining),
-                  total: String(ctx.apartmentsTotal),
-                  year: String(chargeYear),
-                })}
-              </p>
-              <div className="rounded-xl bg-surface-secondary px-3 py-2 text-sm">
-                <p className="text-xs text-muted">{t('admin.feeChargePreviewSum')}</p>
-                <p className="mt-1 font-semibold tabular-nums">
-                  {chargePreviewSum == null ? '—' : formatEurAmount(chargePreviewSum, locale)}
-                </p>
+          ) : null}
+
+          {!yearCtxLoading && isLaunchState ? (
+            <div className="mt-4">
+              <AdminInlineAlert tone="warning">{t('admin.feeLaunchBlocked', launchTokens)}</AdminInlineAlert>
+            </div>
+          ) : null}
+
+          {!yearCtxLoading && !isLaunchState && !canPay ? (
+            <p className="mt-3 text-sm text-warning">{t('admin.feePayWho')}</p>
+          ) : null}
+
+          <div className="mt-4 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-end sm:justify-between">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-secondary">
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden />
+                  {t('admin.feeChargeStatNew', {
+                    n: yearCtxLoading ? '…' : String(readyNew ?? 0),
+                  })}
+                </span>
+                <span className="hidden text-border sm:inline" aria-hidden>
+                  |
+                </span>
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-1.5 w-1.5 rounded-full bg-muted" aria-hidden />
+                  {t('admin.feeChargeStatExisting', {
+                    n: yearCtxLoading ? '…' : String(existingCount ?? 0),
+                  })}
+                </span>
+                <span className="hidden text-border sm:inline" aria-hidden>
+                  |
+                </span>
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      (needCheck ?? 0) > 0 ? 'bg-warning' : 'bg-muted'
+                    }`}
+                    aria-hidden
+                  />
+                  {t('admin.feeChargeStatNeedCheck', {
+                    n: yearCtxLoading ? '…' : String(needCheck ?? 0),
+                  })}
+                </span>
               </div>
+              <p className="text-xs text-muted">{t('admin.feeChargeKeepExisting')}</p>
+            </div>
+            <div className="flex w-full flex-col items-stretch gap-1 sm:w-auto sm:items-center">
               <AdminPrimaryButton
                 type="button"
-                disabled={
-                  chargeBusy ||
-                  !ctx.apartmentsRemaining ||
-                  chargePreviewSum == null ||
-                  chargePreviewSum <= 0
-                }
+                className="w-full sm:w-auto"
+                disabled={!canRunCharge}
                 onClick={() => void handleBulkCharge()}
               >
-                {chargeBusy ? t('admin.feeCharging') : t('admin.sfFinalizeYear')}
+                {chargeBusy
+                  ? t('admin.feeCharging')
+                  : t('admin.feeChargeForYear', { year: String(chargeYear) })}
               </AdminPrimaryButton>
-              {bulkResult ? <p className="text-sm text-secondary">{bulkResult}</p> : null}
+              <p className="text-center text-[11px] text-muted">{t('admin.feeChargeOpensConfirm')}</p>
+              {bulkResult ? <p className="text-center text-xs text-secondary">{bulkResult}</p> : null}
+              {!yearCtxLoading && !canRunCharge && chargeBlockedReason && !isLaunchState ? (
+                <p className="max-w-xs text-center text-xs text-muted">{chargeBlockedReason}</p>
+              ) : null}
             </div>
-          ) : ctx ? (
-            <p className="mt-4 text-sm text-muted">{chargeBlockedReason}</p>
-          ) : null}
+          </div>
         </div>
 
-        {renderChargesRegister(ctx?.rateEurPerSqmYear ?? null)}
+        {renderChargesRegister(rate)}
       </div>
     );
   }
@@ -2973,7 +3081,7 @@ export function AdminSupportFeeWorkplace({
     <div className="space-y-4">
       {dialog}
       {tabBar}
-      {launchNotice}
+      {tab !== 'charges' ? launchNotice : null}
       {showCard ? (
         renderCard()
       ) : (

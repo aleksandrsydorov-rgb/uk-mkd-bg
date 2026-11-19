@@ -264,6 +264,8 @@ describe('R1-UX admin/staff navigation groups', () => {
     );
     expect(resolveDualEntryNavGroupId({ section: 'такса', tab: 'finance', groups })).toBe('finance');
     expect(resolveDualEntryNavGroupId({ section: 'такса', tab: 'overview', groups })).toBe('economy');
+    expect(resolveDualEntryNavGroupId({ section: 'капремонт', tab: 'finance', groups })).toBe('finance');
+    expect(resolveDualEntryNavGroupId({ section: 'капремонт', tab: 'overview', groups })).toBe('economy');
 
     expect(
       isAdminNavLeafActive({

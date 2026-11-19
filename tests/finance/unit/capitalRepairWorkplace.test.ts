@@ -49,12 +49,20 @@ function ctx(over: Record<string, unknown>) {
 }
 
 describe('capital repair workplace · tabs', () => {
-  it('uses register | charges | payments | history and defaults to register', () => {
-    expect([...CAPITAL_ADMIN_TABS]).toEqual(['register', 'charges', 'payments', 'history']);
-    expect(parseCapitalAdminTab(null)).toBe('register');
-    expect(parseCapitalAdminTab('')).toBe('register');
-    expect(parseCapitalAdminTab('overview')).toBe('register');
-    expect(parseCapitalAdminTab('operations')).toBe('register');
+  it('uses overview | charges | payments | history | finance and defaults to overview', () => {
+    expect([...CAPITAL_ADMIN_TABS]).toEqual([
+      'overview',
+      'charges',
+      'payments',
+      'history',
+      'finance',
+      'register',
+    ]);
+    expect(parseCapitalAdminTab(null)).toBe('overview');
+    expect(parseCapitalAdminTab('')).toBe('overview');
+    expect(parseCapitalAdminTab('register')).toBe('overview');
+    expect(parseCapitalAdminTab('operations')).toBe('overview');
+    expect(parseCapitalAdminTab('finance')).toBe('finance');
     expect(parseCapitalAdminTab('charges')).toBe('charges');
     expect(parseCapitalAdminTab('payments')).toBe('payments');
     expect(parseCapitalAdminTab('history')).toBe('history');

@@ -6,14 +6,34 @@ import type { CapitalRepairYearChargeContext } from '@/lib/capitalRepairLaunch';
 import { isCapitalRepairLaunchYearBlocked } from '@/lib/capitalRepairLaunch';
 import { emptyBalance, type UtilityBalance } from '@/lib/utilities';
 
-/** URL tabs for `/admin?section=капремонт&tab=…` (Support-Fee-like workplace). */
-export const CAPITAL_ADMIN_TABS = ['register', 'charges', 'payments', 'history'] as const;
-export type CapitalAdminTab = (typeof CAPITAL_ADMIN_TABS)[number];
-export const DEFAULT_CAPITAL_ADMIN_TAB: CapitalAdminTab = 'register';
+/** In-panel tabs (economy chrome). */
+export const CAPITAL_PANEL_TABS = ['overview', 'charges', 'payments', 'history'] as const;
+export type CapitalPanelTab = (typeof CAPITAL_PANEL_TABS)[number];
 
-/** Unknown / missing values fall back to the register. */
+/** URL tabs for `/admin?section=капремонт&tab=…` (Support-Fee-like workplace). */
+export const CAPITAL_ADMIN_TABS = [
+  'overview',
+  'charges',
+  'payments',
+  'history',
+  'finance',
+  'register',
+] as const;
+export type CapitalAdminTab = (typeof CAPITAL_ADMIN_TABS)[number];
+export const DEFAULT_CAPITAL_ADMIN_TAB: CapitalAdminTab = 'overview';
+
+/** Legacy `register` and unknown values → overview; `finance` kept for dual-entry nav. */
 export function parseCapitalAdminTab(raw: string | null | undefined): CapitalAdminTab {
-  return isCapitalAdminTab(raw) ? raw : DEFAULT_CAPITAL_ADMIN_TAB;
+  const v = String(raw ?? '').trim();
+  if (v === 'register') return 'overview';
+  return isCapitalAdminTab(v) ? v : DEFAULT_CAPITAL_ADMIN_TAB;
+}
+
+/** Panel tab for in-module chrome (`finance` has no panel of its own). */
+export function resolveCapitalPanelTab(tab: CapitalAdminTab): CapitalPanelTab {
+  if (tab === 'finance' || tab === 'register') return 'overview';
+  if ((CAPITAL_PANEL_TABS as readonly string[]).includes(tab)) return tab as CapitalPanelTab;
+  return 'overview';
 }
 
 export type CapitalLedgerKindFilter = 'all' | 'charge' | 'payment' | 'adjustment';
@@ -334,6 +354,57 @@ export function filterCapitalHistoryRows<T extends CapitalHistoryRow>(
     return true;
   });
   return filterCapitalLedgerRows(byWindow, filters.kind);
+}
+
+export type CapitalPropertyForRegister = {
+  id: number;
+  apartment_number: string | number | null;
+  section_code?: string | null;
+  block_code?: string | null;
+  owner_name?: string | null;
+};
+
+export type CapitalHistoryRegisterRow = {
+  propertyId: number;
+  apartmentNumber: string | number;
+  ownerName: string | null;
+  sectionCode: string;
+  blockCode: string;
+  lastOperationAt: string | null;
+  lastOperationKind: string | null;
+};
+
+/** Apartment register for capital History tab — last ledger row per apartment. */
+export function buildCapitalHistoryRegisterRows(
+  properties: CapitalPropertyForRegister[],
+  ledger: Array<{
+    property_id: number;
+    kind: string;
+    created_at: string;
+  }>,
+): CapitalHistoryRegisterRow[] {
+  const latest = new Map<number, { at: string; kind: string }>();
+  for (const e of ledger) {
+    const pid = Number(e.property_id);
+    if (!Number.isFinite(pid)) continue;
+    const at = String(e.created_at ?? '');
+    const prev = latest.get(pid);
+    if (!prev || at > prev.at) {
+      latest.set(pid, { at, kind: String(e.kind ?? '') });
+    }
+  }
+  return properties.map((p) => {
+    const last = latest.get(p.id) ?? null;
+    return {
+      propertyId: p.id,
+      apartmentNumber: p.apartment_number ?? '',
+      ownerName: p.owner_name ?? null,
+      sectionCode: String(p.section_code ?? '').trim(),
+      blockCode: String(p.block_code ?? '').trim(),
+      lastOperationAt: last?.at ?? null,
+      lastOperationKind: last?.kind ?? null,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------

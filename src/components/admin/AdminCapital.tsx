@@ -27,8 +27,10 @@ import {
   filterCapitalJournalRows,
   filterCapitalLedgerRows,
   isCapitalBulkChargeEnabled,
+  CAPITAL_PANEL_TABS,
   parseCapitalAdminTab,
   resolveCapitalChargeState,
+  resolveCapitalPanelTab,
   sumCapitalCashReceipts,
   sumCapitalJournalRows,
   sumCapitalOpeningCredit,
@@ -55,7 +57,15 @@ import {
   type UtilityFinanceRegisterFilters,
   type UtilityFinanceStatusFilter,
 } from '@/lib/utilityFinanceRegister';
-import { compareApartmentNumbers } from '@/lib/supportFeeRegister';
+import {
+  compareApartmentNumbers,
+  EMPTY_SUPPORT_FEE_REGISTER_FILTERS,
+  formatSupportFeeSectionBlock,
+  listSupportFeeSectionsFromProperties,
+  type SupportFeeRegisterFilters,
+} from '@/lib/supportFeeRegister';
+import { listBlocksFromProperties } from '@/lib/waterMetersRegister';
+import { sumModuleTotalsFromRegisterRows } from '@/lib/utilityFinanceRegister';
 import {
   balanceTone,
   canSeeCapitalAdmin,
@@ -68,9 +78,7 @@ import {
 import { toUserFacingMessage } from '@/lib/userFacingError';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import {
-  AdminPageHeader,
   AdminMetricCard,
-  AdminTabBar,
   AdminTableShell,
   AdminEmptyState,
   AdminInlineAlert,
@@ -83,7 +91,18 @@ import {
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
-import { RegisterPaymentIconButton } from '@/components/admin/RegisterPaymentIconButton';
+import {
+  RegisterPaymentColumnHeader,
+  RegisterPaymentIconButton,
+} from '@/components/admin/RegisterPaymentIconButton';
+import {
+  AdminUtilityRegisterFiltersBar,
+  utilityRegisterFilterDateClass,
+  utilityRegisterFilterLabelClass,
+} from '@/components/admin/AdminUtilityRegisterFiltersBar';
+import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import { AdminModal } from '@/components/admin/AdminModal';
+import { AdminCapitalHistoryWorkplace } from '@/components/admin/AdminCapitalHistoryWorkplace';
 import { readBulkAccrualSummary } from '@/lib/bulkAccrual';
 import {
   emptyReceiptPayFields,
@@ -158,6 +177,7 @@ export function AdminCapital({
   supabase,
   properties,
   staffRole,
+  panel = 'all',
   tab: tabRaw,
   onTabChange,
   focusPropertyId,
@@ -167,10 +187,12 @@ export function AdminCapital({
   supabase: SupabaseClient<Database>;
   properties: PropertyOption[];
   staffRole: string;
-  /** `tab` query value; unknown/missing → register. */
+  /** finance = Финансы → Капремонт (payments register only); all = economy chrome with tabs */
+  panel?: 'finance' | 'all';
+  /** `tab` query value; unknown/missing → overview. */
   tab?: string | null;
   onTabChange?: (tab: CapitalAdminTab) => void;
-  /** `property` query value — opens the apartment card. */
+  /** `property` query value — deep-link apartment card (overview only). */
   focusPropertyId?: number | '';
   onPropertyChange?: (id: number | '') => void;
   /** Opens «Финансы → Тарифы» (the capital-repair rate is edited there only). */
@@ -179,7 +201,9 @@ export function AdminCapital({
   const { t, locale } = useI18n();
   const { confirm, dialog } = useAppConfirm(t('common.close'));
   const canSee = canSeeCapitalAdmin(staffRole);
-  const tab = parseCapitalAdminTab(tabRaw);
+  const urlTab = parseCapitalAdminTab(tabRaw);
+  const panelTab = resolveCapitalPanelTab(urlTab);
+  const financeOnly = panel === 'finance' || urlTab === 'finance';
 
   const sorted = useMemo(
     () =>
@@ -198,6 +222,9 @@ export function AdminCapital({
 
   // Register
   const [filters, setFilters] = useState<UtilityFinanceRegisterFilters>(EMPTY_UTILITY_FINANCE_FILTERS);
+  const [regFilters, setRegFilters] = useState<SupportFeeRegisterFilters>(() => ({
+    ...EMPTY_SUPPORT_FEE_REGISTER_FILTERS,
+  }));
   const [aggRows, setAggRows] = useState<LedgerAggRow[]>([]);
   const [registerLoading, setRegisterLoading] = useState(false);
   const [fundCash, setFundCash] = useState<number | null>(null);
@@ -254,6 +281,8 @@ export function AdminCapital({
   const [chargeBusy, setChargeBusy] = useState(false);
   const payKeyRef = useRef(crypto.randomUUID());
   const chargeKeyRef = useRef(crypto.randomUUID());
+  const [payPopupId, setPayPopupId] = useState<number | ''>('');
+  const payReturnFocusRef = useRef<HTMLElement | null>(null);
 
   /**
    * After «К реестру», ignore focusPropertyId until the next explicit openCard or until
@@ -262,6 +291,7 @@ export function AdminCapital({
   const preferRegisterRef = useRef(false);
 
   useEffect(() => {
+    if (financeOnly) return;
     if (focusPropertyId == null || focusPropertyId === '') {
       preferRegisterRef.current = false;
       return;
@@ -269,7 +299,7 @@ export function AdminCapital({
     if (preferRegisterRef.current) return;
     setPropertyId((current) => (current === focusPropertyId ? current : focusPropertyId));
     setView('card');
-  }, [focusPropertyId]);
+  }, [financeOnly, focusPropertyId]);
 
   const selected = useMemo(
     () => (propertyId === '' ? null : sorted.find((p) => p.id === propertyId) ?? null),
@@ -461,20 +491,16 @@ export function AdminCapital({
   }, [loadLaunch, loadRegister]);
 
   useEffect(() => {
-    if (tab === 'charges') void loadYearCtx(chargeYear);
-  }, [tab, chargeYear, loadYearCtx]);
+    if (panelTab === 'charges' || panelTab === 'overview') void loadYearCtx(chargeYear);
+  }, [panelTab, chargeYear, loadYearCtx]);
 
   useEffect(() => {
-    if (tab === 'payments') void loadJournal();
-  }, [tab, loadJournal]);
+    if (panelTab === 'payments' || financeOnly) void loadRegister();
+  }, [financeOnly, panelTab, loadRegister]);
 
   useEffect(() => {
-    if (tab === 'history') void loadHistory();
-  }, [tab, loadHistory]);
-
-  useEffect(() => {
-    if (tab === 'register' && view === 'card' && propertyId !== '') void loadCard();
-  }, [tab, view, propertyId, loadCard]);
+    if (panelTab === 'overview' && view === 'card' && propertyId !== '') void loadCard();
+  }, [panelTab, view, propertyId, loadCard]);
 
   // Default charge year: first allowed year (launch + 1), else the current Sofia year.
   useEffect(() => {
@@ -569,9 +595,39 @@ export function AdminCapital({
     () => buildUtilityFinanceRegisterRows(sorted, balances),
     [sorted, balances],
   );
-  const registerRows = useMemo(
-    () => sortUtilityFinanceRegisterRows(filterUtilityFinanceRegisterRows(allRegisterRows, filters)),
-    [allRegisterRows, filters],
+  const sectionOptions = useMemo(
+    () => listSupportFeeSectionsFromProperties(properties),
+    [properties],
+  );
+  const blockOptions = useMemo(
+    () => listBlocksFromProperties(properties, regFilters.section),
+    [properties, regFilters.section],
+  );
+  const registerRows = useMemo(() => {
+    const base = sortUtilityFinanceRegisterRows(
+      filterUtilityFinanceRegisterRows(allRegisterRows, filters),
+    );
+    const q = regFilters.apartmentQuery.trim().toLowerCase();
+    return base.filter((row) => {
+      const prop = sorted.find((p) => p.id === row.propertyId);
+      if (q) {
+        const apt = String(row.apartmentNumber ?? '').toLowerCase();
+        const owner = String(row.ownerName ?? '').toLowerCase();
+        if (!apt.includes(q) && !owner.includes(q)) return false;
+      }
+      if (!prop) return true;
+      if (regFilters.section && String(prop.section_code ?? '').trim() !== regFilters.section) {
+        return false;
+      }
+      if (regFilters.block && String(prop.block_code ?? '').trim() !== regFilters.block) {
+        return false;
+      }
+      return true;
+    });
+  }, [allRegisterRows, filters, regFilters, sorted]);
+  const moduleTotals = useMemo(
+    () => sumModuleTotalsFromRegisterRows(allRegisterRows),
+    [allRegisterRows],
   );
   const filtersActive = utilityFinanceFiltersActive(filters);
   const fundCharges = useMemo(() => sumCapitalOperationalCharges(aggRows), [aggRows]);
@@ -702,23 +758,12 @@ export function AdminCapital({
     await Promise.all([
       loadRegister(),
       loadLaunch(),
-      tab === 'charges' ? loadYearCtx(chargeYear) : Promise.resolve(),
-      tab === 'payments' ? loadJournal() : Promise.resolve(),
-      tab === 'history' ? loadHistory() : Promise.resolve(),
-      tab === 'register' && view === 'card' && propertyId !== '' ? loadCard() : Promise.resolve(),
+      panelTab === 'charges' || panelTab === 'overview'
+        ? loadYearCtx(chargeYear)
+        : Promise.resolve(),
+      panelTab === 'overview' && view === 'card' && propertyId !== '' ? loadCard() : Promise.resolve(),
     ]);
-  }, [
-    chargeYear,
-    loadCard,
-    loadHistory,
-    loadJournal,
-    loadLaunch,
-    loadRegister,
-    loadYearCtx,
-    propertyId,
-    tab,
-    view,
-  ]);
+  }, [chargeYear, loadCard, loadLaunch, loadRegister, loadYearCtx, panelTab, propertyId, view]);
 
   async function handleConfirmCapitalRepairOpening(e: FormEvent) {
     e.preventDefault();
@@ -820,9 +865,40 @@ export function AdminCapital({
   function handleTab(id: string) {
     const next = parseCapitalAdminTab(id);
     if (view === 'card' || propertyId !== '') backToRegister();
+    setPayPopupId('');
     setError(null);
     setSuccess(null);
     onTabChange?.(next);
+  }
+
+  function openPayPopup(id: number, el: HTMLElement | null) {
+    preferRegisterRef.current = true;
+    payReturnFocusRef.current = el;
+    setPropertyId(id);
+    onPropertyChange?.(id);
+    setPayPopupId(id);
+    setView('register');
+    setSuccess(null);
+    setError(null);
+    setLastPayReceipt(null);
+    setLastPayAmountLabel(null);
+    setPayOpen(true);
+    setPayAmount('');
+    setPayNote('');
+    setPayReceiptFields(emptyReceiptPayFields());
+    payKeyRef.current = crypto.randomUUID();
+  }
+
+  async function closePayPopup() {
+    setPayPopupId('');
+    setPayOpen(false);
+    setPayAmount('');
+    setPayNote('');
+    preferRegisterRef.current = true;
+    setPropertyId('');
+    onPropertyChange?.('');
+    await loadRegister();
+    requestAnimationFrame(() => payReturnFocusRef.current?.focus?.());
   }
 
   // ---------- actions ----------
@@ -1034,6 +1110,13 @@ export function AdminCapital({
       )
       .catch(() => undefined);
     await reloadAll();
+    if (payPopupId !== '') {
+      setPayPopupId('');
+      preferRegisterRef.current = true;
+      setPropertyId('');
+      onPropertyChange?.('');
+      requestAnimationFrame(() => payReturnFocusRef.current?.focus?.());
+    }
   }
 
   if (!canSee) {
@@ -1045,16 +1128,31 @@ export function AdminCapital({
   }
 
   // ---------- views ----------
-  const tabBar = (
-    <AdminTabBar
-      tabs={[
-        { id: 'register', label: t('admin.capitalTabRegister') },
-        { id: 'charges', label: t('admin.capitalTabCharges') },
-        { id: 'payments', label: t('admin.capitalTabPayments') },
-        { id: 'history', label: t('admin.capitalTabHistory') },
-      ]}
-      active={tab}
-      onChange={handleTab}
+  const panelTabs = CAPITAL_PANEL_TABS.map((id) => {
+    const params =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search)
+        : new URLSearchParams();
+    params.set('section', 'капремонт');
+    params.set('tab', id);
+    params.delete('property');
+    const label =
+      id === 'overview'
+        ? t('admin.capitalTabOverview')
+        : id === 'charges'
+          ? t('admin.capitalTabCharges')
+          : id === 'payments'
+            ? t('admin.capitalTabPayments')
+            : t('admin.capitalTabHistory');
+    return { id, label, href: `/admin?${params.toString()}` };
+  });
+
+  const tabBar = financeOnly ? null : (
+    <SectionPanelTabs
+      aria-label={t('admin.capital')}
+      value={(CAPITAL_PANEL_TABS as readonly string[]).includes(panelTab) ? panelTab : 'overview'}
+      onChange={(id) => handleTab(id)}
+      items={panelTabs}
     />
   );
 
@@ -1084,72 +1182,65 @@ export function AdminCapital({
     return <StatusBadge label={t('admin.balSettled')} tone="neutral" />;
   }
 
-  // ----- register -----
-  function renderRegister() {
+  function renderOverviewRegister(opts?: { withPaymentCol?: boolean }) {
+    const withPaymentCol = opts?.withPaymentCol === true;
     const loadingAll = registerLoading && aggRows.length === 0;
+  const regFiltersActive =
+      Boolean(regFilters.apartmentQuery.trim()) ||
+      Boolean(regFilters.section) ||
+      Boolean(regFilters.block);
     return (
-      <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <AdminMetricCard
-            label={t('admin.capitalCardCharges')}
-            value={loadingAll ? t('common.loading') : formatEur(fundCharges, locale)}
-            secondary={t('admin.capitalOperationalHint')}
-            onClick={() => handleTab('charges')}
-          />
-          <AdminMetricCard
-            label={t('admin.capitalCardReceipts')}
-            value={loadingAll ? t('common.loading') : formatEur(fundReceipts, locale)}
-            secondary={t('admin.capitalOperationalHint')}
-            onClick={() => handleTab('payments')}
-          />
-          <AdminMetricCard
-            label={t('admin.capitalFundCash')}
-            value={registerLoading && fundCash == null ? t('common.loading') : fundCash == null ? '—' : formatEur(fundCash, locale)}
-            secondary={t('admin.capitalFundCashHint')}
-          />
-          <AdminMetricCard
-            label={t('admin.capitalDebtApts')}
-            value={loadingAll ? t('common.loading') : String(debtApts)}
-            alert={debtApts > 0}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-end gap-2 rounded-[14px] border border-border bg-surface px-3 py-2">
-          <label className="text-xs text-secondary">
-            {t('admin.sfFilterApt')}
-            <input
-              value={filters.query}
-              onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
-              placeholder={t('admin.sfFilterAptPh')}
-              className={`mt-1 block w-44 ${fieldClass}`}
-            />
-          </label>
-          <label className="text-xs text-secondary">
-            {t('admin.sfFilterStatus')}
-            <select
-              value={filters.status}
-              onChange={(e) =>
-                setFilters((f) => ({ ...f, status: e.target.value as UtilityFinanceStatusFilter }))
-              }
-              className={`mt-1 block w-40 ${fieldClass}`}
-            >
-              <option value="all">{t('admin.sfFilterAll')}</option>
-              <option value="debt">{t('admin.sfFilterDebt')}</option>
-              <option value="credit">{t('admin.balOver')}</option>
-              <option value="settled">{t('admin.sfFilterSettled')}</option>
-            </select>
-          </label>
-          <AdminSecondaryButton
-            type="button"
-            disabled={!filtersActive}
-            onClick={() => setFilters(EMPTY_UTILITY_FINANCE_FILTERS)}
-          >
-            {t('admin.sfFilterReset')}
-          </AdminSecondaryButton>
-          <p className="ml-auto text-xs text-muted">
-            {t('admin.sfRegisterCount', { n: String(registerRows.length) })}
-          </p>
-        </div>
+      <div className="space-y-3">
+        <AdminUtilityRegisterFiltersBar
+          countLabel={t('admin.sfRegisterCount', { n: String(registerRows.length) })}
+          search={{
+            value: regFilters.apartmentQuery,
+            onChange: (apartmentQuery) => setRegFilters((f) => ({ ...f, apartmentQuery })),
+            placeholder: t('admin.utilRegSearchAptPh'),
+          }}
+          section={{
+            value: regFilters.section,
+            onChange: (section) =>
+              setRegFilters((f) => ({
+                ...f,
+                section,
+                block:
+                  section && f.block && !listBlocksFromProperties(properties, section).includes(f.block)
+                    ? ''
+                    : f.block,
+              })),
+            options: sectionOptions.map((s) => ({ value: s, label: s })),
+          }}
+          block={{
+            value: regFilters.block,
+            onChange: (block) => setRegFilters((f) => ({ ...f, block })),
+            options: blockOptions.map((b) => ({ value: b, label: b })),
+          }}
+          extras={
+            <label className={utilityRegisterFilterLabelClass}>
+              {t('admin.utilRegFilterBalance')}
+              <select
+                value={filters.status}
+                onChange={(e) =>
+                  setFilters((f) => ({ ...f, status: e.target.value as UtilityFinanceStatusFilter }))
+                }
+                className={utilityRegisterFilterDateClass}
+              >
+                <option value="all">{t('admin.sfFilterAll')}</option>
+                <option value="debt">{t('admin.sfFilterDebt')}</option>
+                <option value="credit">{t('admin.balOver')}</option>
+                <option value="settled">{t('admin.sfFilterSettled')}</option>
+              </select>
+            </label>
+          }
+          reset={{
+            disabled: !filtersActive && !regFiltersActive,
+            onClick: () => {
+              setFilters(EMPTY_UTILITY_FINANCE_FILTERS);
+              setRegFilters({ ...EMPTY_SUPPORT_FEE_REGISTER_FILTERS });
+            },
+          }}
+        />
 
         {loadingAll ? (
           <p className="text-sm text-muted">{t('common.loading')}</p>
@@ -1159,54 +1250,153 @@ export function AdminCapital({
           <AdminEmptyState title={t('admin.sfRegisterEmptyFilter')} />
         ) : (
           <AdminTableShell>
-            <table className="w-full min-w-[36rem] text-sm">
+            <table className="w-full min-w-[44rem] text-sm">
               <thead>
                 <tr className={adminTableHeadRowClass}>
-                  <th className={adminTableCellClass}>{t('form.colApt')}</th>
+                  <th className={adminTableCellClass}>{t('admin.utilRegColApt')}</th>
+                  <th className={adminTableCellClass}>{t('admin.utilRegColSection')}</th>
                   <th className={adminTableCellClass}>{t('form.colOwner')}</th>
-                  <th className={adminTableCellClass}>{t('admin.utilFinColBalance')}</th>
-                  <th className={adminTableCellClass}>{t('admin.status')}</th>
+                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilFinColCharged')}</th>
+                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilFinColPaid')}</th>
+                  <th className={`${adminTableCellClass} text-right`}>{t('admin.utilFinColBalance')}</th>
+                  {withPaymentCol ? <RegisterPaymentColumnHeader className={adminTableCellClass} /> : null}
                 </tr>
               </thead>
               <tbody>
-                {registerRows.map((row) => (
-                  <tr
-                    key={row.propertyId}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={t('admin.utilFinOpenCard')}
-                    data-capital-row={row.propertyId}
-                    className={`${adminTableRowClass} cursor-pointer hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40`}
-                    onClick={() => openCard(row.propertyId)}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Enter' && e.key !== ' ') return;
-                      e.preventDefault();
-                      openCard(row.propertyId);
-                    }}
-                  >
-                    <td className={adminTableCellClass}>
-                      {(() => {
-                        const prop = properties.find((p) => p.id === row.propertyId);
-                        return prop ? (
+                {registerRows.map((row) => {
+                  const prop = properties.find((p) => p.id === row.propertyId);
+                  return (
+                    <tr
+                      key={row.propertyId}
+                      tabIndex={withPaymentCol ? -1 : 0}
+                      role={withPaymentCol ? undefined : 'button'}
+                      aria-label={withPaymentCol ? undefined : t('admin.utilFinOpenCard')}
+                      data-capital-row={row.propertyId}
+                      className={`${adminTableRowClass} ${
+                        withPaymentCol
+                          ? ''
+                          : 'cursor-pointer hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40'
+                      }`}
+                      onClick={
+                        withPaymentCol
+                          ? undefined
+                          : () => openCard(row.propertyId)
+                      }
+                      onKeyDown={
+                        withPaymentCol
+                          ? undefined
+                          : (e) => {
+                              if (e.key !== 'Enter' && e.key !== ' ') return;
+                              e.preventDefault();
+                              openCard(row.propertyId);
+                            }
+                      }
+                    >
+                      <td className={adminTableCellClass}>
+                        {prop ? (
                           <PropertyIdentityLink property={prop} module="capital" />
                         ) : (
                           `№ ${row.apartmentNumber}`
-                        );
-                      })()}
-                    </td>
-                    <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
-                    <td
-                      className={`${adminTableCellClass} tabular-nums ${row.status === 'debt' ? 'text-danger' : ''}`}
-                    >
-                      {formatEur(Math.abs(row.balanceEur), locale)}
-                    </td>
-                    <td className={adminTableCellClass}>{statusBadge(row.status)}</td>
-                  </tr>
-                ))}
+                        )}
+                      </td>
+                      <td className={adminTableCellClass}>
+                        {formatSupportFeeSectionBlock(
+                          String(prop?.section_code ?? ''),
+                          String(prop?.block_code ?? ''),
+                        )}
+                      </td>
+                      <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
+                      <td className={`${adminTableCellClass} text-right tabular-nums`}>
+                        {formatEur(row.chargedEur, locale)}
+                      </td>
+                      <td className={`${adminTableCellClass} text-right tabular-nums`}>
+                        {formatEur(row.paidEur, locale)}
+                      </td>
+                      <td
+                        className={`${adminTableCellClass} text-right tabular-nums ${
+                          row.status === 'debt' ? 'text-danger' : ''
+                        }`}
+                      >
+                        {formatEur(Math.abs(row.balanceEur), locale)}
+                      </td>
+                      {withPaymentCol ? (
+                        <td className={`${adminTableCellClass} w-[4.5rem] text-center align-middle`}>
+                          <RegisterPaymentIconButton
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openPayPopup(row.propertyId, e.currentTarget);
+                            }}
+                          />
+                        </td>
+                      ) : null}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </AdminTableShell>
         )}
+      </div>
+    );
+  }
+
+  function renderOverview() {
+    const loadingAll = registerLoading && aggRows.length === 0;
+    const yearCharged =
+      ctxForYear && ctxForYear.billingYear === chargeYear
+        ? ctxForYear.apartmentsCharged + ctxForYear.apartmentsOpening
+        : null;
+    return (
+      <div className="space-y-4">
+        <div className="mx-auto grid max-w-3xl grid-cols-1 gap-3 sm:grid-cols-3">
+          <AdminMetricCard
+            label={t('admin.capitalRateReadonly')}
+            value={
+              tariffLoading
+                ? t('common.loading')
+                : tariffAmount != null
+                  ? formatEur(tariffAmount, locale)
+                  : '—'
+            }
+            secondary={t('admin.perSqmYear')}
+          />
+          <AdminMetricCard
+            label={t('admin.feeChargedYear', { year: String(chargeYear) })}
+            value={
+              yearCtxLoading && yearCharged == null
+                ? t('common.loading')
+                : yearCharged != null
+                  ? String(yearCharged)
+                  : '—'
+            }
+            secondary={t('admin.bulkTotal')}
+          />
+          <AdminMetricCard
+            label={t('admin.capitalComplexDebt')}
+            value={loadingAll ? t('common.loading') : formatEur(moduleTotals.balanceEur, locale)}
+            alert={moduleTotals.balanceEur > 0}
+          />
+        </div>
+        <div className="flex flex-wrap items-end justify-center gap-2">
+          <label className={utilityRegisterFilterLabelClass}>
+            {t('admin.sfYear')}
+            <select
+              value={chargeYear}
+              onChange={(e) => {
+                setChargeYearTouched(true);
+                setChargeYear(Number(e.target.value));
+              }}
+              className={utilityRegisterFilterDateClass}
+            >
+              {yearChoices.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {renderOverviewRegister()}
       </div>
     );
   }
@@ -1338,280 +1528,119 @@ export function AdminCapital({
     );
   }
 
-  // ----- payments journal -----
+  function renderPayModal() {
+    const payPopupProperty =
+      payPopupId === '' ? null : properties.find((p) => p.id === payPopupId) ?? null;
+    const payBalance =
+      payPopupId === '' ? emptyBalance() : balances.get(Number(payPopupId)) ?? emptyBalance();
+    return (
+      <AdminModal
+        open={payPopupId !== ''}
+        size="lg"
+        title={t('admin.recordPayment')}
+        titleMeta={
+          payPopupProperty ? (
+            <span>
+              {formatPropertyIdentity(payPopupProperty, t)}
+              {' · '}
+              {t('admin.capital')}
+            </span>
+          ) : null
+        }
+        closeLabel={t('common.close')}
+        onClose={() => void closePayPopup()}
+        onRequestClose={() => void closePayPopup()}
+        returnFocusRef={payReturnFocusRef}
+        entityKey={payPopupId === '' ? 'pay' : payPopupId}
+      >
+        <div className="space-y-4">
+          {error ? (
+            <AdminInlineAlert tone="danger" onDismiss={() => setError(null)}>
+              {error}
+            </AdminInlineAlert>
+          ) : null}
+          {success && lastPayAmountLabel ? (
+            <AdminInlineAlert tone="success" onDismiss={() => setSuccess(null)}>
+              {success}
+            </AdminInlineAlert>
+          ) : null}
+          <dl className="grid grid-cols-2 gap-2 text-sm">
+            <dt className="text-muted">{t('admin.utilFinApartment')}</dt>
+            <dd>
+              {payPopupProperty ? formatPropertyIdentity(payPopupProperty, t) : '—'}
+              {payPopupProperty?.owner_name ? ` — ${payPopupProperty.owner_name}` : ''}
+            </dd>
+            <dt className="text-muted">{t('admin.utilFinService')}</dt>
+            <dd>{t('admin.capital')}</dd>
+            <dt className="text-muted">{t('admin.utilFinColBalance')}</dt>
+            <dd className="tabular-nums">{formatEur(payBalance.balance_eur, locale)}</dd>
+          </dl>
+          {lastPayAmountLabel ? (
+            <PaymentSuccessBanner
+              amountLabel={lastPayAmountLabel}
+              receipt={lastPayReceipt}
+              supabase={supabase}
+              onFillUk={goFillUk}
+              onReceiptChange={setLastPayReceipt}
+            />
+          ) : null}
+          {canSee ? (
+            <form onSubmit={handlePay} className="space-y-3">
+              <label className="block text-sm text-secondary">
+                {t('admin.amount')}
+                <input
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  className={`mt-1 block w-full ${fieldClass}`}
+                  inputMode="decimal"
+                />
+              </label>
+              <label className="block text-sm text-secondary">
+                {t('admin.note')}
+                <input
+                  value={payNote}
+                  onChange={(e) => setPayNote(e.target.value)}
+                  className={`mt-1 block w-full ${fieldClass}`}
+                />
+              </label>
+              <PaymentReceiptPayFields
+                values={payReceiptFields}
+                onChange={setPayReceiptFields}
+                fieldClass={fieldClass}
+                defaultPayerHint={payPopupProperty?.owner_name ?? undefined}
+              />
+              <AdminPrimaryButton type="submit" disabled={payBusy || payPopupId === ''}>
+                {payBusy ? t('receipt.forming') : t('admin.recordPayment')}
+              </AdminPrimaryButton>
+            </form>
+          ) : (
+            <AdminInlineAlert tone="warning">{t('admin.capitalNoAccess')}</AdminInlineAlert>
+          )}
+        </div>
+      </AdminModal>
+    );
+  }
+
+  // ----- payments register -----
   function renderPayments() {
     return (
       <div className="space-y-4">
-        <div className={cardClass}>
-          <p className={labelClass}>{t('admin.capitalPaymentsJournal')}</p>
-          <div className="mt-3 flex flex-wrap items-end gap-2">
-            <label className="text-xs text-secondary">
-              {t('admin.feeFilterDateFrom')}
-              <input
-                type="date"
-                value={journalFilters.from}
-                max={journalFilters.to || undefined}
-                onChange={(e) => setJournalFilters((f) => ({ ...f, from: e.target.value }))}
-                className={`mt-1 block w-40 ${fieldClass}`}
-              />
-            </label>
-            <label className="text-xs text-secondary">
-              {t('admin.feeFilterDateTo')}
-              <input
-                type="date"
-                value={journalFilters.to}
-                min={journalFilters.from || undefined}
-                onChange={(e) => setJournalFilters((f) => ({ ...f, to: e.target.value }))}
-                className={`mt-1 block w-40 ${fieldClass}`}
-              />
-            </label>
-            <label className="text-xs text-secondary">
-              {t('admin.aptLabel')}
-              <select
-                value={journalFilters.propertyId === '' ? '' : String(journalFilters.propertyId)}
-                onChange={(e) =>
-                  setJournalFilters((f) => ({
-                    ...f,
-                    propertyId: e.target.value === '' ? '' : Number(e.target.value),
-                  }))
-                }
-                className={`mt-1 block w-44 ${fieldClass}`}
-              >
-                <option value="">{t('admin.sfFilterAll')}</option>
-                {sorted.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {formatPropertyIdentity(p, t)}
-                    {p.owner_name ? ` — ${p.owner_name}` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <AdminSecondaryButton
-              type="button"
-              disabled={!capitalJournalFiltersActive(journalFilters)}
-              onClick={() => setJournalFilters(EMPTY_CAPITAL_JOURNAL_FILTERS)}
-            >
-              {t('admin.sfFilterReset')}
-            </AdminSecondaryButton>
-            <p className="ml-auto text-xs text-muted">
-              {t('admin.kindPayment')}: {formatEur(journalTotal, locale)}
-            </p>
-          </div>
-        </div>
-
-        {journalLoading ? (
-          <p className="text-sm text-muted">{t('common.loading')}</p>
-        ) : journalRows.length === 0 ? (
-          <AdminEmptyState title={t('admin.capitalJournalEmpty')} />
-        ) : (
-          <AdminTableShell>
-            <table className="w-full min-w-[40rem] text-sm">
-              <thead>
-                <tr className={adminTableHeadRowClass}>
-                  <th className={adminTableCellClass}>{t('admin.feePayDate')}</th>
-                  <th className={adminTableCellClass}>{t('form.colApt')}</th>
-                  <th className={adminTableCellClass}>{t('admin.amount')}</th>
-                  <th className={adminTableCellClass}>{t('admin.note')}</th>
-                  <th className={`${adminTableCellClass} w-[9.5rem] text-center`}>{t('receipt.document')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {journalRows.map((row) => {
-                  const apt = aptById.get(row.property_id);
-                  return (
-                    <tr key={row.id} className={adminTableRowClass}>
-                      <td className={`${adminTableCellClass} tabular-nums`}>
-                        {formatOwnerDateTime(row.created_at, locale)}
-                      </td>
-                      <td className={adminTableCellClass}>
-                        {apt ? (
-                          <PropertyIdentityLink property={apt} module="capital" compact />
-                        ) : (
-                          `#${row.property_id}`
-                        )}
-                        {apt?.owner_name ? (
-                          <div className="text-[10px] text-muted">{apt.owner_name}</div>
-                        ) : null}
-                      </td>
-                      <td className={`${adminTableCellClass} tabular-nums`}>
-                        {formatEur(Number(row.amount_eur), locale)}
-                      </td>
-                      <td className={`${adminTableCellClass} text-secondary`}>
-                        {presentLedgerOperationNote({ kind: row.kind, note: row.note }, t)}
-                      </td>
-                      <td className={`${adminTableCellClass} align-top`}>
-                        <LedgerPaymentReceiptCell
-                          supabase={supabase}
-                          module="capital_repair"
-                          ledgerId={String(row.id)}
-                          kind={row.kind}
-                          onFillUk={goFillUk}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </AdminTableShell>
-        )}
-        {journal.length >= JOURNAL_LIMIT ? (
-          <p className="text-xs text-muted">{t('admin.sfRegisterCount', { n: String(JOURNAL_LIMIT) })}+</p>
-        ) : null}
+        {renderOverviewRegister({ withPaymentCol: true })}
+        {renderPayModal()}
       </div>
     );
   }
 
-  // ----- complex operations history -----
   function renderHistory() {
     return (
-      <div className="space-y-4">
-        <div className={cardClass}>
-          <p className={labelClass}>{t('admin.capitalTabHistory')}</p>
-          <p className="mt-1 text-xs text-muted">{t('admin.capitalHistoryHint')}</p>
-          <div className="mt-3 flex flex-wrap items-end gap-2">
-            <label className="text-xs text-secondary">
-              {t('admin.aptLabel')}
-              <select
-                value={historyFilters.propertyId === '' ? '' : String(historyFilters.propertyId)}
-                onChange={(e) =>
-                  setHistoryFilters((f) => ({
-                    ...f,
-                    propertyId: e.target.value === '' ? '' : Number(e.target.value),
-                  }))
-                }
-                className={`mt-1 block w-44 ${fieldClass}`}
-              >
-                <option value="">{t('admin.sfFilterAll')}</option>
-                {sorted.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {formatPropertyIdentity(p, t)}
-                    {p.owner_name ? ` — ${p.owner_name}` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs text-secondary">
-              {t('admin.feeFilterDateFrom')}
-              <input
-                type="date"
-                value={historyFilters.from}
-                max={historyFilters.to || undefined}
-                onChange={(e) => setHistoryFilters((f) => ({ ...f, from: e.target.value }))}
-                className={`mt-1 block w-40 ${fieldClass}`}
-              />
-            </label>
-            <label className="text-xs text-secondary">
-              {t('admin.feeFilterDateTo')}
-              <input
-                type="date"
-                value={historyFilters.to}
-                min={historyFilters.from || undefined}
-                onChange={(e) => setHistoryFilters((f) => ({ ...f, to: e.target.value }))}
-                className={`mt-1 block w-40 ${fieldClass}`}
-              />
-            </label>
-            <label className="text-xs text-secondary">
-              {t('admin.capitalLedgerFilter')}
-              <select
-                value={historyFilters.kind}
-                onChange={(e) =>
-                  setHistoryFilters((f) => ({
-                    ...f,
-                    kind: e.target.value as CapitalLedgerKindFilter,
-                  }))
-                }
-                className={`mt-1 block w-40 ${fieldClass}`}
-              >
-                <option value="all">{t('admin.capitalFilterAll')}</option>
-                <option value="charge">{t('admin.kindCharge')}</option>
-                <option value="payment">{t('admin.kindPayment')}</option>
-                <option value="adjustment">{t('admin.capitalFilterAdj')}</option>
-              </select>
-            </label>
-            <AdminSecondaryButton
-              type="button"
-              disabled={!historyFiltersActive}
-              onClick={() => setHistoryFilters(EMPTY_CAPITAL_HISTORY_FILTERS)}
-            >
-              {t('admin.sfFilterReset')}
-            </AdminSecondaryButton>
-            <p className="ml-auto text-xs text-muted">
-              {t('admin.sfRegisterCount', { n: String(historyRows.length) })}
-            </p>
-          </div>
-        </div>
-
-        {historyLoading ? (
-          <p className="text-sm text-muted">{t('common.loading')}</p>
-        ) : historyRows.length === 0 ? (
-          <AdminEmptyState title={t('admin.capitalHistoryEmpty')} />
-        ) : (
-          <AdminTableShell>
-            <table className="w-full min-w-[44rem] text-sm">
-              <thead>
-                <tr className={adminTableHeadRowClass}>
-                  <th className={adminTableCellClass}>{t('admin.date')}</th>
-                  <th className={adminTableCellClass}>{t('form.colApt')}</th>
-                  <th className={adminTableCellClass}>{t('admin.kind')}</th>
-                  <th className={adminTableCellClass}>{t('admin.amount')}</th>
-                  <th className={adminTableCellClass}>{t('admin.note')}</th>
-                  <th className={`${adminTableCellClass} w-[9.5rem] text-center`}>{t('receipt.document')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {historyRows.map((row) => {
-                  const apt = aptById.get(row.property_id);
-                  return (
-                    <tr
-                      key={row.id}
-                      className={`${adminTableRowClass} cursor-pointer hover:bg-hover/70`}
-                      onClick={() => openCard(row.property_id)}
-                    >
-                      <td className={`${adminTableCellClass} tabular-nums`}>
-                        {formatOwnerDateTime(row.created_at, locale)}
-                      </td>
-                      <td className={adminTableCellClass}>
-                        {apt ? (
-                          <PropertyIdentityLink property={apt} module="capital" compact />
-                        ) : (
-                          `#${row.property_id}`
-                        )}
-                      </td>
-                      <td className={adminTableCellClass}>{t(capitalOpsHistoryTitleKey(row.kind))}</td>
-                      <td className={`${adminTableCellClass} tabular-nums`}>
-                        {formatEur(Number(row.amount_eur), locale)}
-                      </td>
-                      <td className={`${adminTableCellClass} text-secondary`}>
-                        {presentLedgerOperationNote({ kind: row.kind, note: row.note }, t)}
-                      </td>
-                      <td
-                        className={`${adminTableCellClass} align-top`}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <LedgerPaymentReceiptCell
-                          supabase={supabase}
-                          module="capital_repair"
-                          ledgerId={String(row.id)}
-                          kind={row.kind}
-                          onFillUk={goFillUk}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </AdminTableShell>
-        )}
-        {historyRowsRaw.length >= JOURNAL_LIMIT ? (
-          <p className="text-xs text-muted">{t('admin.sfRegisterCount', { n: String(JOURNAL_LIMIT) })}+</p>
-        ) : null}
-      </div>
+      <AdminCapitalHistoryWorkplace
+        supabase={supabase}
+        properties={properties}
+        canOperate={canSee}
+        onFillUk={goFillUk}
+      />
     );
-  }
-
-  // ----- apartment card -----
+  }  // ----- apartment card -----
   function renderCard() {
     const aptTone = balanceTone(balance.balance_eur);
     const aptStatus =
@@ -2088,21 +2117,35 @@ export function AdminCapital({
     );
   }
 
-  const showCard = tab === 'register' && view === 'card' && propertyId !== '';
+  const showCard =
+    !financeOnly &&
+    panelTab === 'overview' &&
+    view === 'card' &&
+    propertyId !== '' &&
+    payPopupId === '';
 
   function renderActiveTab() {
-    if (tab === 'register') return renderRegister();
-    if (tab === 'charges') return renderCharges();
-    if (tab === 'payments') return renderPayments();
+    if (panelTab === 'overview') return renderOverview();
+    if (panelTab === 'charges') return renderCharges();
+    if (panelTab === 'payments') return renderPayments();
     return renderHistory();
+  }
+
+  if (financeOnly) {
+    return (
+      <div className="space-y-4">
+        {dialog}
+        {alerts}
+        {renderPayments()}
+      </div>
+    );
   }
 
   return (
     <div className="space-y-4">
       {dialog}
-      <AdminPageHeader title={t('admin.capital')} secondary={t('admin.capitalLead')} />
       {tabBar}
-      {launchNotice}
+      {panelTab !== 'charges' ? launchNotice : null}
       {showCard ? (
         renderCard()
       ) : (
@@ -2111,6 +2154,7 @@ export function AdminCapital({
           {renderActiveTab()}
         </>
       )}
+      {payPopupId !== '' && panelTab !== 'payments' ? renderPayModal() : null}
     </div>
   );
 }

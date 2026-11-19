@@ -122,8 +122,9 @@ export function buildAdminNavGroups(f: AdminNavFlags): AdminNavGroup[] {
       id: 'economy',
       labelKey: 'menuEconomyManagement',
       items: nonempty([
-        // Dual-entry with Finance: Economy → Такса = module tabs (overview…).
+        // Dual-entry with Finance: Economy → Такса / Капремонт = module tabs (overview…).
         ...(f.showSupportFee ? (['такса'] as const) : []),
+        ...(f.showCapital ? (['капремонт'] as const) : []),
         ...(f.showExpenses ? (['расходы'] as const) : []),
         ...(f.showBudget ? (['бюджет'] as const) : []),
         ...(f.showTariffs ? (['тарифы'] as const) : []),
@@ -236,6 +237,7 @@ export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
       labelKey: 'menuEconomyManagement',
       items: nonempty([
         ...(f.showSupportFee ? (['такса'] as const) : []),
+        ...(f.showCapital ? (['капремонт'] as const) : []),
         ...(f.showExpenses ? (['расходы'] as const) : []),
         ...(f.showBudget ? (['бюджет'] as const) : []),
         ...(f.showTariffs ? (['тарифы'] as const) : []),
@@ -312,7 +314,13 @@ export function buildRoleNavGroups(f: AdminNavFlags): AdminNavGroup[] {
 }
 
 /** Same leaf under Финансы and Коммунальные/учёт (or Economy for такса / staff Maintenance). */
-export const DUAL_ENTRY_ADMIN_SECTIONS = ['вода', 'электроэнергия', 'интернет', 'такса'] as const;
+export const DUAL_ENTRY_ADMIN_SECTIONS = [
+  'вода',
+  'электроэнергия',
+  'интернет',
+  'такса',
+  'капремонт',
+] as const;
 export type DualEntryAdminSection = (typeof DUAL_ENTRY_ADMIN_SECTIONS)[number];
 
 export function isDualEntryAdminSection(
@@ -322,7 +330,8 @@ export function isDualEntryAdminSection(
     section === 'вода' ||
     section === 'электроэнергия' ||
     section === 'интернет' ||
-    section === 'такса'
+    section === 'такса' ||
+    section === 'капремонт'
   );
 }
 
@@ -343,7 +352,7 @@ export function resolveDualEntryNavGroupId(args: {
   if (!isDualEntryAdminSection(args.section)) return null;
   const preferred = isAdminFinanceWorkplaceTab(args.tab)
     ? (['finance'] as const)
-    : args.section === 'такса'
+    : args.section === 'такса' || args.section === 'капремонт'
       ? (['economy'] as const)
       : (['utilities', 'maintenance'] as const);
   for (const id of preferred) {

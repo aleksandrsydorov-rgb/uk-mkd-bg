@@ -1564,7 +1564,7 @@ function AdminPortal() {
 
   const openUtilityTab = useCallback(
     (
-      key: 'вода' | 'электроэнергия' | 'интернет' | 'такса',
+      key: 'вода' | 'электроэнергия' | 'интернет' | 'такса' | 'капремонт',
       nextTab: AdminUtilityTab | string,
     ) => {
       if (!visibleSectionSet.has(key)) {
@@ -1756,10 +1756,11 @@ function AdminPortal() {
       openUtilityTab('такса', 'overview');
       return;
     }
-    openSectionTab(
-      sectionQuery,
-      sectionQuery === 'тарифы' ? 'current' : 'register',
-    );
+    if (sectionQuery === 'капремонт') {
+      openUtilityTab('капремонт', 'overview');
+      return;
+    }
+    openSectionTab(sectionQuery, sectionQuery === 'тарифы' ? 'current' : 'overview');
   }, [allowed, authReady, openSectionTab, openUtilityTab, searchParams, sectionQuery]);
 
   useEffect(() => {
@@ -4663,6 +4664,8 @@ function AdminPortal() {
       }
 
       case 'капремонт': {
+        const capitalTabRaw = searchParams.get('tab');
+        const capitalPanel = capitalTabRaw === 'finance' ? 'finance' : 'all';
         const capitalPropertyRaw = Number(searchParams.get('property') ?? '');
         const capitalFocusProperty =
           Number.isFinite(capitalPropertyRaw) && capitalPropertyRaw > 0 ? capitalPropertyRaw : '';
@@ -4671,8 +4674,9 @@ function AdminPortal() {
             supabase={supabase}
             properties={properties}
             staffRole={staffRole}
-            tab={searchParams.get('tab')}
-            onTabChange={(next) => openSectionTab('капремонт', next)}
+            panel={capitalPanel}
+            tab={capitalTabRaw}
+            onTabChange={(next) => openUtilityTab('капремонт', next)}
             focusPropertyId={capitalFocusProperty}
             onPropertyChange={(id) => {
               // history.replaceState only — router.replace races and can resurrect `property` after «К реестру».
@@ -6969,7 +6973,13 @@ function AdminPortal() {
         key={`${groupId}-${key}`}
         type="button"
         onClick={() => {
-          if (key === 'вода' || key === 'электроэнергия' || key === 'интернет' || key === 'такса') {
+          if (
+            key === 'вода' ||
+            key === 'электроэнергия' ||
+            key === 'интернет' ||
+            key === 'такса' ||
+            key === 'капремонт'
+          ) {
             // Economy modules → overview. Finance dual-entry = payments register only
             // (tab=finance keeps Финансы nav active; no module chrome).
             const defaultTab = groupId === 'finance' ? 'finance' : 'overview';

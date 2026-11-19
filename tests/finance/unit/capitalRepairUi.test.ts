@@ -6,6 +6,8 @@ import {
   capitalOpsHistoryTitleKey,
   filterCapitalLedgerRows,
   isCapitalAdminTab,
+  parseCapitalAdminTab,
+  resolveCapitalPanelTab,
   sumCapitalOperationalCharges,
   sumCapitalOperationalReceipts,
 } from '@/lib/capitalRepairUi';
@@ -13,9 +15,14 @@ import {
 describe('Task 12 · Capital Repair UI helpers', () => {
   it('recognizes tabs and filters ledger kinds without changing amounts', () => {
     expect(isCapitalAdminTab('register')).toBe(true);
+    expect(isCapitalAdminTab('overview')).toBe(true);
+    expect(isCapitalAdminTab('finance')).toBe(true);
     expect(isCapitalAdminTab('charges')).toBe(true);
     expect(isCapitalAdminTab('payments')).toBe(true);
-    expect(isCapitalAdminTab('overview')).toBe(false);
+    expect(parseCapitalAdminTab('register')).toBe('overview');
+    expect(parseCapitalAdminTab('finance')).toBe('finance');
+    expect(resolveCapitalPanelTab('finance')).toBe('overview');
+    expect(resolveCapitalPanelTab('overview')).toBe('overview');
     expect(isCapitalAdminTab('operations')).toBe(false);
     expect(isCapitalAdminTab('other')).toBe(false);
 

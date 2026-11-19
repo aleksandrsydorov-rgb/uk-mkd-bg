@@ -27,14 +27,13 @@ import {
 import {
   AdminEmptyState,
   AdminInlineAlert,
-  AdminPrimaryButton,
   AdminTableShell,
-  adminBtnSecondaryClass,
   adminTableCellClass,
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
 import { AdminUtilityRegisterFiltersBar } from '@/components/admin/AdminUtilityRegisterFiltersBar';
+import { SubmitReadingIconButton } from '@/components/admin/SubmitReadingIconButton';
 
 type PropertyOption = {
   id: number;
@@ -209,9 +208,7 @@ export function AdminWaterReadingsRegister({
         countLabel={countLabel}
         primaryAction={
           canSubmit ? (
-            <AdminPrimaryButton type="button" onClick={onOpenSubmit}>
-              {t('admin.waterReadingsSubmit')}
-            </AdminPrimaryButton>
+            <SubmitReadingIconButton onClick={() => onOpenSubmit()} />
           ) : null
         }
         search={{
@@ -331,18 +328,12 @@ export function AdminWaterReadingsRegister({
                         {row.submittedByEmail?.trim() ? row.submittedByEmail : '—'}
                       </td>
                       {canSubmit ? (
-                        <td className={`${adminTableCellClass} whitespace-nowrap`}>
-                          <button
-                            type="button"
-                            className={`${adminBtnSecondaryClass} px-2.5 py-1.5 text-xs`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSubmitReading(row, e.currentTarget);
-                            }}
-                            onKeyDown={(e) => e.stopPropagation()}
-                          >
-                            {t('admin.waterReadingsSubmit')}
-                          </button>
+                        <td className={`${adminTableCellClass} text-center`}>
+                          <div className="flex justify-center">
+                            <SubmitReadingIconButton
+                              onClick={(e) => onSubmitReading(row, e.currentTarget)}
+                            />
+                          </div>
                         </td>
                       ) : null}
                     </tr>
@@ -385,16 +376,11 @@ export function AdminWaterReadingsRegister({
                     </p>
                   </button>
                   {canSubmit ? (
-                    <button
-                      type="button"
-                      className={`mt-2 w-full ${adminBtnSecondaryClass} px-2.5 py-1.5 text-xs`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSubmitReading(row, e.currentTarget);
-                      }}
-                    >
-                      {t('admin.waterReadingsSubmit')}
-                    </button>
+                    <div className="mt-2 flex justify-center">
+                      <SubmitReadingIconButton
+                        onClick={(e) => onSubmitReading(row, e.currentTarget)}
+                      />
+                    </div>
                   ) : null}
                 </div>
               </li>

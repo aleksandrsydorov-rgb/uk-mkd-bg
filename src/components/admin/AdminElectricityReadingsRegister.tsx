@@ -28,12 +28,11 @@ import {
 import {
   AdminEmptyState,
   AdminInlineAlert,
-  AdminPrimaryButton,
-  adminBtnSecondaryClass,
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
 import { AdminUtilityRegisterFiltersBar } from '@/components/admin/AdminUtilityRegisterFiltersBar';
+import { SubmitReadingIconButton } from '@/components/admin/SubmitReadingIconButton';
 
 type PropertyOption = {
   id: number;
@@ -219,9 +218,7 @@ export function AdminElectricityReadingsRegister({
         countLabel={countLabel}
         primaryAction={
           canSubmit ? (
-            <AdminPrimaryButton type="button" onClick={onOpenSubmit}>
-              {t('admin.waterReadingsSubmit')}
-            </AdminPrimaryButton>
+            <SubmitReadingIconButton onClick={() => onOpenSubmit()} />
           ) : null
         }
         search={{
@@ -282,7 +279,7 @@ export function AdminElectricityReadingsRegister({
                 <col className="w-[9%]" />
                 <col className="w-[10%]" />
                 <col className="w-[12%]" />
-                {canSubmit ? <col className="w-[10%]" /> : null}
+                {canSubmit ? <col className="w-[52px]" /> : null}
               </colgroup>
               <thead>
                 <tr className={`${adminTableHeadRowClass} text-center`}>
@@ -351,18 +348,12 @@ export function AdminElectricityReadingsRegister({
                         {row.submittedBy?.trim() ? row.submittedBy : '—'}
                       </td>
                       {canSubmit ? (
-                        <td className="px-1 py-1.5 align-middle text-center whitespace-nowrap">
-                          <button
-                            type="button"
-                            className={`${adminBtnSecondaryClass} px-2 py-1 text-[11px] leading-tight`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSubmitReading(row, e.currentTarget);
-                            }}
-                            onKeyDown={(e) => e.stopPropagation()}
-                          >
-                            {t('admin.waterReadingsSubmit')}
-                          </button>
+                        <td className="overflow-visible px-0.5 py-1 align-middle text-center">
+                          <div className="flex justify-center">
+                            <SubmitReadingIconButton
+                              onClick={(e) => onSubmitReading(row, e.currentTarget)}
+                            />
+                          </div>
                         </td>
                       ) : null}
                     </tr>
@@ -435,16 +426,11 @@ export function AdminElectricityReadingsRegister({
                     </dl>
                   </button>
                   {canSubmit ? (
-                    <button
-                      type="button"
-                      className={`${adminBtnSecondaryClass} mt-3 w-full px-2.5 py-1.5 text-xs`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSubmitReading(row, e.currentTarget);
-                      }}
-                    >
-                      {t('admin.waterReadingsSubmit')}
-                    </button>
+                    <div className="mt-3 flex justify-center">
+                      <SubmitReadingIconButton
+                        onClick={(e) => onSubmitReading(row, e.currentTarget)}
+                      />
+                    </div>
                   ) : null}
                 </li>
               );

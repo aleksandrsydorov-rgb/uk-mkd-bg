@@ -9609,7 +9609,7 @@ export const en: Messages = {
     elReadingsRangeHint:
       'The date range picks each meter’s latest reading inside the period. Day and night come from the linked pair of that meter.',
     waterReadingsEmpty: 'No water meters to show',
-    waterReadingsSubmit: 'Submit reading',
+    waterReadingsSubmit: 'Submit readings',
     waterReadingsColDate: 'Reading date',
     waterReadingsColWho: 'Entered by',
     waterReadingsColStatus: 'Status',

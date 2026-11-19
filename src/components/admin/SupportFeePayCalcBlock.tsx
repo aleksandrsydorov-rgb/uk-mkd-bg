@@ -1,0 +1,202 @@
+'use client';
+
+import { useI18n } from '@/i18n/I18nProvider';
+import { formatEurAmount } from '@/lib/supportFeeAnnual';
+import {
+  computeSupportFeeObligationBreakdown,
+  supportFeeTermsUnlockedClient,
+  type SupportFeeIndividualDiscountPct,
+  type SupportFeeSurchargeMode,
+} from '@/lib/supportFeeTerms';
+import { AdminPrimaryButton, AdminSecondaryButton, adminFieldClass } from '@/components/admin/AdminUi';
+
+export function SupportFeePayCalcBlock({
+  billingYear,
+  baseAmount,
+  policyDiscountPercent,
+  policyIncreasePercent,
+  individualDiscountPercent,
+  surchargeMode,
+  surchargeAmountApplied,
+  earlyDiscountApplied,
+  paidTowardAssessment,
+  remainingDue,
+  earlyAmount,
+  inStandardEarlyWindow,
+}: {
+  billingYear: number;
+  baseAmount: number;
+  policyDiscountPercent: number;
+  policyIncreasePercent: number;
+  individualDiscountPercent: number;
+  surchargeMode: SupportFeeSurchargeMode;
+  surchargeAmountApplied: number | null;
+  earlyDiscountApplied: number | null;
+  paidTowardAssessment: number;
+  remainingDue: number;
+  earlyAmount: number | null;
+  inStandardEarlyWindow: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const b = computeSupportFeeObligationBreakdown({
+    baseAmount,
+    policyDiscountPercent,
+    policyIncreasePercent,
+    individualDiscountPercent,
+    surchargeMode,
+    surchargeAmountApplied,
+    earlyDiscountApplied,
+    paidTowardAssessment,
+    remainingDue,
+    earlyAmount,
+    inStandardEarlyWindow,
+  });
+
+  const discountLabel =
+    b.discountBasis === 'individual'
+      ? t('admin.sfCalcDiscountIndividual', { pct: String(b.discountPercent) })
+      : b.discountBasis === 'policy_applied'
+        ? t('admin.sfCalcDiscountPolicyApplied', { pct: String(b.discountPercent) })
+        : b.discountBasis === 'policy_preview'
+          ? t('admin.sfCalcDiscountPolicyPreview', { pct: String(b.discountPercent) })
+          : t('admin.sfCalcDiscountNone');
+
+  const surchargeLabel =
+    b.surchargeBasis === 'waived'
+      ? t('admin.sfCalcSurchargeWaived')
+      : b.surchargeBasis === 'applied'
+        ? t('admin.sfCalcSurchargeApplied', { pct: String(b.surchargePercent) })
+        : t('admin.sfCalcSurchargeNone');
+
+  return (
+    <div className="rounded-lg border border-border bg-surface-secondary/60 px-3 py-2 text-xs text-secondary">
+      <p className="font-medium text-foreground">
+        {t('admin.sfCalcTitle', { year: String(billingYear) })}
+      </p>
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
+        <dt>{t('admin.sfCalcBase')}</dt>
+        <dd className="text-right tabular-nums whitespace-nowrap">{formatEurAmount(b.base, locale)}</dd>
+        <dt>{discountLabel}</dt>
+        <dd className="text-right tabular-nums whitespace-nowrap">
+          {b.discountAmount > 0 ? `− ${formatEurAmount(b.discountAmount, locale)}` : '—'}
+          {b.discountBasis === 'policy_preview' ? (
+            <span className="ml-1 text-[10px] text-muted">({t('admin.sfCalcPreviewTag')})</span>
+          ) : null}
+        </dd>
+        <dt>{surchargeLabel}</dt>
+        <dd className="text-right tabular-nums whitespace-nowrap">
+          {b.surchargeAmount > 0 ? `+ ${formatEurAmount(b.surchargeAmount, locale)}` : '—'}
+        </dd>
+        <dt className="font-medium text-foreground">{t('admin.sfCalcObligation')}</dt>
+        <dd className="text-right font-medium tabular-nums whitespace-nowrap text-foreground">
+          {formatEurAmount(b.obligation, locale)}
+        </dd>
+        <dt>{t('admin.sfCalcPaid')}</dt>
+        <dd className="text-right tabular-nums whitespace-nowrap">{formatEurAmount(b.paid, locale)}</dd>
+        <dt>{t('admin.sfCalcRemaining')}</dt>
+        <dd className="text-right tabular-nums whitespace-nowrap">{formatEurAmount(b.remaining, locale)}</dd>
+      </dl>
+      {b.amountNeededForEarly != null && b.amountNeededForEarly > 0 ? (
+        <p className="mt-2 text-[11px] text-muted">
+          {t('admin.sfCalcNeedForEarly', {
+            amount: formatEurAmount(b.amountNeededForEarly, locale),
+          })}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function SupportFeeIndividualTermsEditor({
+  billingYear,
+  canEdit,
+  surchargeMode,
+  individualDiscountPercent,
+  reason,
+  busy,
+  onSurchargeMode,
+  onDiscountPercent,
+  onReason,
+  onSave,
+  onCancel,
+}: {
+  billingYear: number;
+  canEdit: boolean;
+  surchargeMode: SupportFeeSurchargeMode;
+  individualDiscountPercent: SupportFeeIndividualDiscountPct;
+  reason: string;
+  busy?: boolean;
+  onSurchargeMode: (m: SupportFeeSurchargeMode) => void;
+  onDiscountPercent: (p: SupportFeeIndividualDiscountPct) => void;
+  onReason: (r: string) => void;
+  onSave: () => void;
+  onCancel?: () => void;
+}) {
+  const { t } = useI18n();
+  const unlocked = supportFeeTermsUnlockedClient(billingYear);
+  const disabled = !canEdit || !unlocked || busy;
+
+  return (
+    <div
+      className="space-y-2 rounded-lg border border-border px-3 py-2"
+      data-testid="sf-individual-terms"
+      data-terms-unlocked={unlocked ? '1' : '0'}
+    >
+      <p className="text-xs font-medium text-foreground">{t('admin.sfTermsTitle')}</p>
+      {!unlocked ? (
+        <p className="text-xs text-muted" data-testid="sf-terms-locked">
+          {t('admin.sfTermsLockedUntil', { year: String(billingYear) })}
+        </p>
+      ) : null}
+      {!canEdit ? <p className="text-xs text-muted">{t('admin.sfTermsAdminOnly')}</p> : null}
+      <label className="block text-xs text-secondary">
+        {t('admin.sfTermsSurcharge')}
+        <select
+          className={`mt-1 ${adminFieldClass}`}
+          value={surchargeMode}
+          disabled={disabled}
+          data-testid="sf-terms-surcharge"
+          onChange={(e) => onSurchargeMode(e.target.value as SupportFeeSurchargeMode)}
+        >
+          <option value="policy">{t('admin.sfTermsSurchargePolicy')}</option>
+          <option value="waive">{t('admin.sfTermsSurchargeWaive')}</option>
+        </select>
+      </label>
+      <label className="block text-xs text-secondary">
+        {t('admin.sfTermsDiscount')}
+        <select
+          className={`mt-1 ${adminFieldClass}`}
+          value={String(individualDiscountPercent)}
+          disabled={disabled}
+          data-testid="sf-terms-discount"
+          onChange={(e) =>
+            onDiscountPercent(Number(e.target.value) as SupportFeeIndividualDiscountPct)
+          }
+        >
+          <option value="0">{t('admin.sfTermsDiscountNone')}</option>
+          <option value="5">5%</option>
+          <option value="10">10%</option>
+        </select>
+      </label>
+      <label className="block text-xs text-secondary">
+        {t('admin.sfTermsReason')}
+        <input
+          className={`mt-1 ${adminFieldClass}`}
+          value={reason}
+          disabled={disabled}
+          onChange={(e) => onReason(e.target.value)}
+        />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <AdminPrimaryButton type="button" disabled={disabled || !reason.trim()} onClick={onSave}>
+          {t('admin.sfTermsSave')}
+        </AdminPrimaryButton>
+        {onCancel ? (
+          <AdminSecondaryButton type="button" disabled={busy} onClick={onCancel}>
+            {t('common.cancel')}
+          </AdminSecondaryButton>
+        ) : null}
+      </div>
+    </div>
+  );
+}

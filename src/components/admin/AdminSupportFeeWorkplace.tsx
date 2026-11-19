@@ -124,8 +124,17 @@ import type { PaymentReceiptRow } from '@/lib/paymentReceipts/types';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { PropertyIdentityLink } from '@/components/admin/PropertyIdentityLink';
 import { AdminSupportFeePolicyEditor } from '@/components/admin/AdminSupportFeePolicyEditor';
+import {
+  SupportFeeIndividualTermsEditor,
+  SupportFeePayCalcBlock,
+} from '@/components/admin/SupportFeePayCalcBlock';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { canPublishSupportTariff } from '@/lib/tariffs';
+import {
+  supportFeeTermsUnlockedClient,
+  type SupportFeeIndividualDiscountPct,
+  type SupportFeeSurchargeMode,
+} from '@/lib/supportFeeTerms';
 
 /** URL-routable tabs. `register` aliases `overview` for legacy deep links. `finance` is Финансы entry. */
 export type SupportFeeWorkplaceTab =
@@ -276,6 +285,7 @@ export function AdminSupportFeeWorkplace({
   const canPay = canRecordSupportPayments(staffRole);
   const canReverse = canReverseOrVoidSupportFees(staffRole);
   const canEditPolicy = canPublishSupportTariff(staffRole, staffActive);
+  const canEditTerms = canEditPolicy;
 
   const [view, setView] = useState<'register' | 'card'>('register');
   const [propertyId, setPropertyId] = useState<number | ''>(
@@ -395,6 +405,11 @@ export function AdminSupportFeeWorkplace({
   );
   const [payWaiveAssessmentId, setPayWaiveAssessmentId] = useState<string>('');
   const [payWaiveReason, setPayWaiveReason] = useState('');
+  const [termsAssessmentId, setTermsAssessmentId] = useState<string>('');
+  const [termsSurchargeMode, setTermsSurchargeMode] = useState<SupportFeeSurchargeMode>('policy');
+  const [termsDiscountPct, setTermsDiscountPct] = useState<SupportFeeIndividualDiscountPct>(0);
+  const [termsReason, setTermsReason] = useState('');
+  const [termsBusy, setTermsBusy] = useState(false);
   const [payReceiptFields, setPayReceiptFields] = useState<PaymentReceiptPayFieldValues>(emptyReceiptPayFields);
   const [waiveBusyId, setWaiveBusyId] = useState<string | null>(null);
   const [lastPayReceipt, setLastPayReceipt] = useState<PaymentReceiptRow | null>(null);
@@ -821,6 +836,10 @@ export function AdminSupportFeeWorkplace({
     setError(null);
     setLastPayReceipt(null);
     setLastPayAmountLabel(null);
+    setTermsAssessmentId('');
+    setTermsReason('');
+    setTermsSurchargeMode('policy');
+    setTermsDiscountPct(0);
     setPayOpen(true);
     const due = outstandingByProperty.get(id) ?? 0;
     setPayAmount(due > 0 ? due.toFixed(2) : '');
@@ -1076,6 +1095,139 @@ export function AdminSupportFeeWorkplace({
     setOpeningFormOpen(false);
     openingIdemRef.current = crypto.randomUUID();
     await reloadAll();
+  }
+
+  async function handleSaveTerms(assessmentId?: string) {
+    const aid = (assessmentId ?? termsAssessmentId).trim();
+    if (!canEditTerms || termsBusy || !aid) return;
+    if (!termsReason.trim()) {
+      setError(t('admin.sfTermsReason'));
+      return;
+    }
+    setTermsBusy(true);
+    setError(null);
+    setTermsAssessmentId(aid);
+    try {
+      const { error: rpcErr } = await supabase.rpc('set_support_fee_assessment_terms', {
+        p_assessment_id: aid,
+        p_surcharge_mode: termsSurchargeMode,
+        p_individual_discount_percent: termsDiscountPct,
+        p_reason: termsReason.trim(),
+        p_idempotency_key: crypto.randomUUID(),
+      });
+      if (rpcErr) {
+        setError(toUserFacingMessage(rpcErr, t, { fallback: t('admin.sfTermsSaveFailed') }));
+        return;
+      }
+      setSuccess(t('admin.sfTermsSaved'));
+      setTermsReason('');
+      await loadAssessments();
+      await onReload?.();
+    } finally {
+      setTermsBusy(false);
+    }
+  }
+
+  function renderPayCalcAndTerms(forPropertyId: number) {
+    const own = assessments
+      .filter((a) => a.property_id === forPropertyId)
+      .sort(
+        (a, b) =>
+          Number(b.billing_year) - Number(a.billing_year) ||
+          String(b.created_at).localeCompare(String(a.created_at)),
+      );
+    const preferYear = filters.year ?? chargeYear;
+    const focus =
+      own.find(
+        (a) =>
+          a.id === termsAssessmentId &&
+          Number(a.billing_year) === preferYear &&
+          isActiveSupportAssessmentStatus(a.status) &&
+          !a.opening_import,
+      ) ??
+      own.find(
+        (a) =>
+          Number(a.billing_year) === preferYear &&
+          isActiveSupportAssessmentStatus(a.status) &&
+          !a.opening_import,
+      ) ??
+      own.find(
+        (a) =>
+          Number(a.billing_year) === chargeYear &&
+          isActiveSupportAssessmentStatus(a.status) &&
+          !a.opening_import,
+      ) ??
+      own.find((a) => isActiveSupportAssessmentStatus(a.status) && !a.opening_import);
+    if (!focus) return null;
+    const earlyApplied =
+      focus.early_discount_ledger_id != null
+        ? Math.max(0, Number(focus.base_amount) - Number(focus.early_amount))
+        : null;
+    const indPct = Number(focus.individual_discount_percent) || 0;
+    const indAmt = indPct > 0 ? Math.round(Number(focus.base_amount) * indPct) / 100 : 0;
+    const surchargeAmt =
+      focus.late_penalty_ledger_id != null && !focus.penalty_waived_at
+        ? Math.max(0, Number(focus.final_amount) - Number(focus.base_amount) + indAmt)
+        : null;
+    const paid = Math.max(0, Number(focus.applied_payment_amount) || 0);
+    const standardEarlyWindow =
+      !supportFeeTermsUnlockedClient(Number(focus.billing_year)) && indPct <= 0;
+    const editorSurcharge =
+      termsAssessmentId === focus.id
+        ? termsSurchargeMode
+        : ((focus.surcharge_mode === 'waive' ? 'waive' : 'policy') as SupportFeeSurchargeMode);
+    const editorDiscount =
+      termsAssessmentId === focus.id
+        ? termsDiscountPct
+        : ((indPct === 5 || indPct === 10 ? indPct : 0) as SupportFeeIndividualDiscountPct);
+    return (
+      <div className="space-y-3" data-testid="sf-pay-calc-terms">
+        <p className="text-xs text-secondary">
+          {t('admin.sfObligationYear')}:{' '}
+          <span className="font-medium text-foreground">{focus.billing_year}</span>
+        </p>
+        <SupportFeePayCalcBlock
+          billingYear={Number(focus.billing_year)}
+          baseAmount={Number(focus.base_amount)}
+          policyDiscountPercent={Number(focus.discount_percent) || 0}
+          policyIncreasePercent={Number(focus.increase_percent) || 0}
+          individualDiscountPercent={indPct}
+          surchargeMode={
+            (focus.surcharge_mode === 'waive' ? 'waive' : 'policy') as SupportFeeSurchargeMode
+          }
+          surchargeAmountApplied={surchargeAmt}
+          earlyDiscountApplied={earlyApplied}
+          paidTowardAssessment={paid}
+          remainingDue={Number(focus.remaining_due)}
+          earlyAmount={Number(focus.early_amount)}
+          inStandardEarlyWindow={standardEarlyWindow}
+        />
+        <SupportFeeIndividualTermsEditor
+          billingYear={Number(focus.billing_year)}
+          canEdit={canEditTerms}
+          surchargeMode={editorSurcharge}
+          individualDiscountPercent={editorDiscount}
+          reason={termsReason}
+          busy={termsBusy}
+          onSurchargeMode={(m) => {
+            setTermsAssessmentId(focus.id);
+            setTermsSurchargeMode(m);
+          }}
+          onDiscountPercent={(p) => {
+            setTermsAssessmentId(focus.id);
+            setTermsDiscountPct(p);
+          }}
+          onReason={(r) => {
+            setTermsAssessmentId(focus.id);
+            setTermsReason(r);
+          }}
+          onSave={() => {
+            setTermsAssessmentId(focus.id);
+            void handleSaveTerms(focus.id);
+          }}
+        />
+      </div>
+    );
   }
 
   async function handlePay(e: React.FormEvent) {
@@ -2426,6 +2578,7 @@ export function AdminSupportFeeWorkplace({
             ) : null}
             {canPay ? (
               <form onSubmit={handlePay} className="space-y-3">
+                {payPopupId !== '' ? renderPayCalcAndTerms(Number(payPopupId)) : null}
                 <label className="block text-xs text-secondary">
                   {t('admin.sfPayEffectiveDate')}
                   <input
@@ -2436,9 +2589,10 @@ export function AdminSupportFeeWorkplace({
                     required
                     disabled={payBusy}
                   />
+                  <span className="mt-1 block text-[10px] text-muted">{t('admin.sfPayEffectiveDateHint')}</span>
                 </label>
                 <label className="block text-xs text-secondary">
-                  {t('admin.feeAmount')}
+                  {t('admin.sfReceivedAmount')}
                   <input
                     className={`mt-1 ${fieldClass}`}
                     type="number"
@@ -2672,9 +2826,10 @@ export function AdminSupportFeeWorkplace({
               />
             </div>
           ) : null}
-          {payOpen && canPay ? (
+          {payOpen && canPay && pid != null ? (
             <form onSubmit={handlePay} className="mt-4 space-y-3 border-t border-border pt-4">
               <p className="text-sm text-secondary">{t('admin.feeWillRecord')}</p>
+              {renderPayCalcAndTerms(pid)}
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-xs text-secondary">
                   {t('admin.sfPayEffectiveDate')}
@@ -2689,7 +2844,7 @@ export function AdminSupportFeeWorkplace({
                   <span className="mt-1 block text-[10px] text-muted">{t('admin.sfPayEffectiveDateHint')}</span>
                 </label>
                 <label className="block text-xs text-secondary">
-                  {t('admin.feeAmount')}
+                  {t('admin.sfReceivedAmount')}
                   <input
                     className={`mt-1 ${fieldClass}`}
                     type="number"

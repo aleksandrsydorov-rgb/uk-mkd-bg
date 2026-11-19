@@ -1,0 +1,37 @@
+{
+  "title": "Support fee discounts / surcharges / individual terms — scenario results",
+  "stand": ":3078 + supabase_db_amadeus11-rc8-firstrun-e2e (115 properties)",
+  "policy_deadline_conflicts": 0,
+  "migrations": [
+    "20261130345000_support_fee_cumulative_early_unpaid_late.sql",
+    "20261130345100_support_fee_individual_terms_and_clawback.sql",
+    "20261130345200_support_fee_pricing_rule_reason_expand.sql",
+    "20261130345300_support_fee_set_terms_no_zero_ledger.sql",
+    "20261130345400_support_fee_late_reg_early_by_effective_at.sql"
+  ],
+  "formulas": {
+    "standard_early": "sum(allocations to assessment where payment.effective_at <= early_deadline) >= early_amount (= base * (1 - policy_discount%)); discount = base - early_amount; one-shot ledger early_discount",
+    "late_surcharge": "from year_start (Europe/Sofia): penalty = round(unpaid_principal * policy_increase%, 2); unpaid_principal = base - payments with effective_at < year_start; not on other penalties; skip if fully paid or surcharge_mode=waive",
+    "individual_discount": "amount = round(base * pct/100, 2) for pct in {5,10}; replaces standard early (not stacked); 5→10 upgrades to 10% net",
+    "obligation_example": "base 600 + surcharge 60 - individual 30 = 630"
+  },
+  "server_checks": [
+    { "scenario": "terms locked before year_start", "expected": "terms_locked_until_year_start", "actual": "PASS" },
+    { "scenario": "UTC 21:30Z still locked / 22:00Z unlocks (Sofia)", "expected": "lock then unlock", "actual": "PASS" },
+    { "scenario": "cumulative partial payments → early", "expected": "applied after sum covers early_amount", "actual": "PASS covered=545.58" },
+    { "scenario": "late on unpaid principal after partial", "expected": "penalty on base-100", "actual": "PASS" },
+    { "scenario": "late idempotent re-run", "expected": "no duplicate", "actual": "PASS" },
+    { "scenario": "individual 5% then 10% no stack", "expected": "net discount = 10% base", "actual": "PASS" },
+    { "scenario": "waive preempts late", "expected": "skip with waive reason", "actual": "PASS" },
+    { "scenario": "fully paid → no late", "expected": "not applied", "actual": "PASS" },
+    { "scenario": "early clawback when coverage lost", "expected": "early_discount_reversal", "actual": "PASS" },
+    { "scenario": "late-registered payment uses effective_at", "expected": "early after year_start if pay before deadline", "actual": "PASS" },
+    { "scenario": "overpayment retained (no auto refund)", "expected": "overpayment >= 0", "actual": "PASS" }
+  ],
+  "ui_checks": "see sf-terms-ui-results.json + screenshots sf-terms-locked-2027.png / sf-terms-unlocked-2027-mock.png / sf-terms-finance-pay.png",
+  "limits": [
+    "2026 stand assessments are opening_import only — unlocked UI demo uses Date mock for billing 2027",
+    "Server unlock is authoritative via support_fee_clock_now / uk.support_fee_test_as_of; client unlock is preview only",
+    "No mass historical rewrite; no live cron on production data; no push/deploy"
+  ]
+}

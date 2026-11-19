@@ -2046,6 +2046,16 @@ export interface Database {
           opening_source_reference: string | null;
           opening_obligation_type: string | null;
           opening_notes: string | null;
+          early_discount_ledger_id?: number | null;
+          late_penalty_ledger_id?: number | null;
+          penalty_waived_at?: string | null;
+          surcharge_mode?: string;
+          individual_discount_percent?: number;
+          individual_discount_ledger_id?: number | null;
+          surcharge_unpaid_principal_snapshot?: number | null;
+          terms_updated_at?: string | null;
+          terms_updated_by_email?: string | null;
+          terms_reason?: string | null;
         };
         Insert: {
           id?: string;
@@ -5272,6 +5282,16 @@ export interface Database {
           p_assessment_id: string;
           p_reason: string;
           p_idempotency_key: string;
+        };
+        Returns: Json;
+      };
+      set_support_fee_assessment_terms: {
+        Args: {
+          p_assessment_id: string;
+          p_surcharge_mode: string;
+          p_individual_discount_percent: number;
+          p_reason: string;
+          p_idempotency_key?: string;
         };
         Returns: Json;
       };

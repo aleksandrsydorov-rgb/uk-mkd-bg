@@ -102,6 +102,7 @@ export type SupportFeeHistoryKind =
   | 'charge'
   | 'payment'
   | 'discount_context'
+  | 'discount_reversal'
   | 'penalty_context'
   | 'penalty_waive'
   | 'correction'
@@ -557,9 +558,15 @@ export function classifySupportFeeHistoryKind(kind: string | null | undefined): 
     case 'late_increase_waive':
       return 'penalty_waive';
     case 'early_discount':
+    case 'individual_discount':
       return 'discount_context';
+    case 'early_discount_reversal':
+    case 'individual_discount_reversal':
+      return 'discount_reversal';
     case 'late_penalty':
       return 'penalty_context';
+    case 'late_penalty_reversal':
+      return 'penalty_waive';
     case 'adjustment_debit':
     case 'adjustment_credit':
       return 'correction';
@@ -602,6 +609,8 @@ export function supportFeeHistoryKindLabelKey(kind: SupportFeeHistoryKind): stri
       return 'admin.sfHistPayment';
     case 'discount_context':
       return 'admin.sfHistDiscount';
+    case 'discount_reversal':
+      return 'admin.sfHistDiscountReversal';
     case 'penalty_context':
       return 'admin.sfHistPenalty';
     case 'penalty_waive':

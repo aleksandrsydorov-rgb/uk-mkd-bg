@@ -103,7 +103,6 @@ export function buildAdminNavGroups(f: AdminNavFlags): AdminNavGroup[] {
         ...(f.showApartments ? (['квартиры'] as const) : []),
         ...(f.showBook ? (['книга'] as const) : []),
         ...(f.showTransfers ? (['смены'] as const) : []),
-        ...(f.showServiceLock ? (['блокировка'] as const) : []),
       ]),
     },
     {
@@ -125,6 +124,8 @@ export function buildAdminNavGroups(f: AdminNavFlags): AdminNavGroup[] {
         ...(f.showExpenses ? (['расходы'] as const) : []),
         ...(f.showBudget ? (['бюджет'] as const) : []),
         ...(f.showTariffs ? (['тарифы'] as const) : []),
+        // Service lock: same section URL/ACL; moved from Objects into Economy.
+        ...(f.showServiceLock ? (['блокировка'] as const) : []),
         ...(f.showReporting ? (['отчётность'] as const) : []),
       ]),
     },
@@ -207,7 +208,6 @@ export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
         ...(f.showApartments ? (['квартиры'] as const) : []),
         ...(f.showBook ? (['книга'] as const) : []),
         ...(f.showTransfers ? (['смены'] as const) : []),
-        ...(f.showServiceLock ? (['блокировка'] as const) : []),
       ]),
     },
     {
@@ -228,6 +228,7 @@ export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
         ...(f.showExpenses ? (['расходы'] as const) : []),
         ...(f.showBudget ? (['бюджет'] as const) : []),
         ...(f.showTariffs ? (['тарифы'] as const) : []),
+        ...(f.showServiceLock ? (['блокировка'] as const) : []),
         ...(f.showReporting ? (['отчётность'] as const) : []),
       ]),
     },

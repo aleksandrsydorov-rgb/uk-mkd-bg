@@ -72,10 +72,12 @@ describe('R1-UX admin/staff navigation groups', () => {
     expect(groups.find((g) => g.id === 'finance')?.items).toContain('электроэнергия');
     expect(groups.find((g) => g.id === 'finance')?.items).toContain('вода');
     expect(groups.find((g) => g.id === 'finance')?.items).not.toContain('тарифы');
+    expect(groups.find((g) => g.id === 'objects')?.items).not.toContain('блокировка');
     expect(groups.find((g) => g.id === 'economy')?.items).toEqual([
       'расходы',
       'бюджет',
       'тарифы',
+      'блокировка',
       'отчётность',
     ]);
   });
@@ -86,6 +88,7 @@ describe('R1-UX admin/staff navigation groups', () => {
       showExpenses: false,
       showBudget: false,
       showTariffs: false,
+      showServiceLock: false,
       showReporting: false,
     });
     expect(groups.find((g) => g.id === 'economy')).toBeUndefined();

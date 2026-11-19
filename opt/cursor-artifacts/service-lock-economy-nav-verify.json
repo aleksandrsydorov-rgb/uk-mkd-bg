@@ -1,0 +1,42 @@
+[
+  {
+    "check": "deep-link opens service lock page",
+    "ok": true,
+    "detail": "http://127.0.0.1:3078/admin?section=%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0"
+  },
+  {
+    "check": "economy expanded on service lock",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "service lock leaf active",
+    "ok": true,
+    "detail": "[\"Блокировка услуг\"]"
+  },
+  {
+    "check": "not duplicated under objects",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "economy order includes lock after tariffs",
+    "ok": true,
+    "detail": "Расходы УК → Бюджет → Тарифы → Блокировка услуг → Отчётность"
+  },
+  {
+    "check": "mobile deep-link page loads",
+    "ok": true,
+    "detail": "http://127.0.0.1:3078/admin?section=%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0"
+  },
+  {
+    "check": "sidebar keeps section on lock page",
+    "ok": true,
+    "detail": "{\"urlOk\":true,\"active\":true}"
+  },
+  {
+    "check": "RU/EN/BG serviceLock labels",
+    "ok": true,
+    "detail": ""
+  }
+]

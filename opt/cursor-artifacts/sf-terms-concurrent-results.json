@@ -1,0 +1,86 @@
+{
+  "at": "2026-11-19T21:45:02.104Z",
+  "year": 2099,
+  "results": [
+    {
+      "check": "setup_isolated_2099",
+      "ok": true,
+      "detail": "{\"pid\":25,\"aid\":\"a1d3051f-cbfc-4ac3-ae02-26dbcfaf4e75\",\"base\":618.8,\"early\":556.92,\"rem\":618.8}"
+    },
+    {
+      "check": "parallel_late_sessions_exit0",
+      "ok": true,
+      "detail": "{\"a\":\", \\\"covered_sum\\\": 0.00, \\\"assessment_id\\\": \\\"a1d3051f-cbfc-4ac3-ae02-26dbcfaf4e75\\\", \\\"remaining_due\\\": 680.68, \\\"penalty_amount\\\": 61.88, \\\"unpaid_principal\\\": 618.80, \\\"penalty_ledger_id\\\": 463}\\n(1 row)\\n\\nCOMMIT\\n\",\"b\":\"rt_fee_late_penalty                     \\n-----------------------------------------------------------------------\\n {\\\"reason\\\": \\\"already_penalized\\\", \\\"applied\\\": false, \\\"idempotent\\\": true}\\n(1 row)\\n\\nCOMMIT\\n\"}"
+    },
+    {
+      "check": "parallel_late_no_duplicate",
+      "ok": true,
+      "detail": "{\"early\":0,\"late\":1,\"ind\":0,\"rem\":680.68,\"debt\":1249.48,\"pays\":0,\"raw\":\"0|1|0|680.68|1249.48|0\"}"
+    },
+    {
+      "check": "parallel_pay_and_late_exit0",
+      "ok": true,
+      "detail": "{\"aErr\":\"\",\"bErr\":\"\"}"
+    },
+    {
+      "check": "parallel_pay_late_at_most_one_late",
+      "ok": true,
+      "detail": "{\"early\":0,\"late\":1,\"ind\":0,\"rem\":374.37,\"debt\":943.17,\"pays\":1,\"raw\":\"0|1|0|374.37|943.17|1\"}"
+    },
+    {
+      "check": "parallel_pay_late_remaining_nonneg",
+      "ok": true,
+      "detail": "{\"early\":0,\"late\":1,\"ind\":0,\"rem\":374.37,\"debt\":943.17,\"pays\":1,\"raw\":\"0|1|0|374.37|943.17|1\"}"
+    },
+    {
+      "check": "parallel_pay_late_ledger_consistent",
+      "ok": true,
+      "detail": "{\"early\":0,\"late\":1,\"ind\":0,\"rem\":374.37,\"debt\":943.17,\"pays\":1,\"raw\":\"0|1|0|374.37|943.17|1\"}"
+    },
+    {
+      "check": "parallel_terms_exit0",
+      "ok": true,
+      "detail": "{\"a\":\": \\\"949f261f-df8f-48fa-acca-b70aa799b4f6\\\", \\\"surcharge_mode\\\": \\\"policy\\\", \\\"individual_discount_percent\\\": 5}\\n(1 row)\\n\\nCOMMIT\\n\",\"b\":\" \\\"949f261f-df8f-48fa-acca-b70aa799b4f6\\\", \\\"surcharge_mode\\\": \\\"policy\\\", \\\"individual_discount_percent\\\": 10}\\n(1 row)\\n\\nCOMMIT\\n\"}"
+    },
+    {
+      "check": "parallel_terms_final_pct_5_or_10",
+      "ok": true,
+      "detail": "{\"pct\":10}"
+    },
+    {
+      "check": "parallel_terms_no_stacked_percent",
+      "ok": true,
+      "detail": "{\"pct\":10,\"net\":61.88,\"expected5\":30.94,\"expected10\":61.88}"
+    },
+    {
+      "check": "parallel_two_payments_exit0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "parallel_two_payments_both_recorded",
+      "ok": true,
+      "detail": "{\"early\":0,\"late\":0,\"ind\":0,\"rem\":247.52,\"debt\":816.32,\"pays\":2,\"raw\":\"0|0|0|247.52|816.32|2\"}"
+    },
+    {
+      "check": "parallel_two_payments_remaining",
+      "ok": true,
+      "detail": "{\"rem\":247.52,\"expectRem\":247.52}"
+    },
+    {
+      "check": "props_still_115",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "cleanup_2099",
+      "ok": true,
+      "detail": "pid=25"
+    },
+    {
+      "check": "cleanup_no_test_rows_left",
+      "ok": true,
+      "detail": "{\"left\":0}"
+    }
+  ]
+}

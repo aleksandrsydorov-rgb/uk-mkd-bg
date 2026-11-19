@@ -3,6 +3,10 @@
     {
       "path": "/api/email/cron",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/support-fee/late-penalties",
+      "schedule": "15 22 * * *"
     }
   ]
 }

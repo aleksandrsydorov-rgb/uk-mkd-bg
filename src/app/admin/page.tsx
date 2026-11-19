@@ -6892,12 +6892,14 @@ function AdminPortal() {
         const feePropertyRaw = Number(searchParams.get('property') ?? '');
         const feeFocusProperty =
           Number.isFinite(feePropertyRaw) && feePropertyRaw > 0 ? feePropertyRaw : '';
+        // Title lives only in the top AMADEUS 11 chrome (same as water / electricity).
         return (
-          <div className="space-y-4">
-            <AdminPageHeader title={t('admin.fee')} />
-            {supportFeeMissing && (
-              <AdminInlineAlert tone="warning">{t('admin.feeMissingTables')}</AdminInlineAlert>
-            )}
+          <>
+            {supportFeeMissing ? (
+              <div className="mb-4">
+                <AdminInlineAlert tone="warning">{t('admin.feeMissingTables')}</AdminInlineAlert>
+              </div>
+            ) : null}
             <AdminSupportFeeWorkplace
               supabase={supabase}
               properties={properties}
@@ -6932,7 +6934,7 @@ function AdminPortal() {
               }}
               onReload={loadAll}
             />
-          </div>
+          </>
         );
       }
 

@@ -69,6 +69,8 @@ function sectionPrimaryRank(raw: string): number {
 export function compareSectionCodes(a: string, b: string): number {
   const as = String(a ?? '').trim();
   const bs = String(b ?? '').trim();
+  // Identical labels (including both empty): avoid Infinity-Infinity → NaN from rank math.
+  if (as === bs) return 0;
   const byRank = sectionPrimaryRank(as) - sectionPrimaryRank(bs);
   if (byRank !== 0) return byRank;
   return sectionCollator.compare(as, bs);

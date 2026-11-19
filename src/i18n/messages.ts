@@ -3599,6 +3599,12 @@ export const ru = {
     waterHistoryRangeHint:
       'Диапазон дат меняет колонку «Последняя запись» и передаётся в журнал апартамента. Апартаменты без записей в диапазоне остаются в списке.',
     waterHistoryRangeHintShort: 'Диапазон дат — для колонки «Последняя запись» и журнала апартамента.',
+    elHistoryRangeHint:
+      'Диапазон дат относится к показаниям электроэнергии (день/ночь): меняет колонку «Последняя запись» и передаётся в журнал апартамента. Апартаменты без показаний в диапазоне остаются в списке.',
+    elHistoryRangeHintShort:
+      'Диапазон дат — для колонки «Последняя запись» по показаниям электроэнергии.',
+    elHistoryFinanceLead:
+      'Начисления и оплаты за электроэнергию. Для платежей за несколько услуг показана доля электроэнергии. Квитанции — при оформленном документе.',
     waterHistoryTabReadings: 'История показаний',
     waterHistoryTabFinance: 'Финансовая история',
     waterHistoryFinanceKindFilter: 'Тип операции',
@@ -9642,6 +9648,12 @@ export const en: Messages = {
     waterHistoryRangeHint:
       'The date range changes the «Last entry» column and is passed into the apartment journal. Apartments with no entries in the range stay listed.',
     waterHistoryRangeHintShort: 'Date range applies to the Last entry column and the apartment journal.',
+    elHistoryRangeHint:
+      'The date range applies to electricity readings (day/night): it changes the Last entry column and is passed into the apartment journal. Apartments with no readings in the range stay listed.',
+    elHistoryRangeHintShort:
+      'Date range applies to the Last entry column for electricity readings.',
+    elHistoryFinanceLead:
+      'Electricity charges and payments. For multi-service payments only the electricity share is shown. Receipts are available when a document was issued.',
     waterHistoryTabReadings: 'Reading history',
     waterHistoryTabFinance: 'Financial history',
     waterHistoryFinanceKindFilter: 'Operation type',
@@ -15694,6 +15706,12 @@ export const bg: Messages = {
     waterHistoryRangeHint:
       'Диапазонът от дати променя колоната „Последен запис“ и се предава в журнала на апартамента. Апартаменти без записи в диапазона остават в списъка.',
     waterHistoryRangeHintShort: 'Диапазонът от дати е за колоната „Последен запис“ и журнала.',
+    elHistoryRangeHint:
+      'Диапазонът от дати се отнася за показанията за електроенергия (ден/нощ): променя колоната „Последен запис“ и се предава в журнала. Апартаменти без показания в диапазона остават в списъка.',
+    elHistoryRangeHintShort:
+      'Диапазонът от дати е за колоната „Последен запис“ по показания за електроенергия.',
+    elHistoryFinanceLead:
+      'Начисления и плащания за електроенергия. При плащане за няколко услуги се показва само делът за електроенергия. Квитанции — при издаден документ.',
     waterHistoryTabReadings: 'История на показанията',
     waterHistoryTabFinance: 'Финансова история',
     waterHistoryFinanceKindFilter: 'Тип операция',

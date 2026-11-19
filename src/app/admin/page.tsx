@@ -156,6 +156,7 @@ import { AdminElectricityMetersRegister } from '@/components/admin/AdminElectric
 import type { ElectricityMeterRegisterRow } from '@/lib/electricityMetersRegister';
 import { AdminElectricityReadingsRegister } from '@/components/admin/AdminElectricityReadingsRegister';
 import { AdminElectricityReadingSubmitForm } from '@/components/admin/AdminElectricityReadingSubmitForm';
+import { AdminElectricityHistoryWorkplace } from '@/components/admin/AdminElectricityHistoryWorkplace';
 import type { ElectricityReadingRegisterRow } from '@/lib/electricityReadingsRegister';
 import {
   electricitySubmitMeterAmbiguous,
@@ -5654,16 +5655,20 @@ function AdminPortal() {
           </div>
         );
 
-        const historyPanel = !selectedElId ? (
-          <div className="space-y-3">
-            {elAptPicker}
-            <AdminEmptyState title={t('form.pickApt')} />
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {elAptPicker}
-            {readingsHistoryBlock}
-          </div>
+        const historyPanel = (
+          <AdminElectricityHistoryWorkplace
+            supabase={supabase}
+            properties={properties}
+            canOperate={showElectricity}
+            staffRole={staffRole}
+            staffActive={staffActive}
+            onFillUk={() => {
+              if (typeof window === 'undefined') return;
+              window.location.assign(
+                '/admin?section=%D0%BD%D0%B0%D1%81%D1%82%D1%80%D0%BE%D0%B9%D0%BA%D0%B8',
+              );
+            }}
+          />
         );
 
         const elFocusProperty =

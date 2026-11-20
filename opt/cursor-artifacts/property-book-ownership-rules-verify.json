@@ -1,0 +1,21 @@
+{
+  "results": [
+    {
+      "check": "db rollback suite",
+      "ok": true,
+      "detail": "BEGIN\n              set_config              \n--------------------------------------\n 41fb7be1-8355-412d-af12-3f38655a5f5b\n(1 row)\n\n   set_config    \n-----------------\n admin@e2e.local\n(1 row)\n\n  set_config   \n---------------\n authenticated\n(1 row)\n\nDO\nROLLBACK\npsql:/tmp/verify_book_ownership_rules.sql:225: NOTICE:  ALL_OWNERSHIP_RULE_CHECKS_PASSED pid=5 email=partial.a1@example.com owns_before=f owns_after=f\n"
+    },
+    {
+      "check": "approve UI does not create invite",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "card save uses card-owners RPC not replace",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "failed": 0,
+  "passed": true
+}

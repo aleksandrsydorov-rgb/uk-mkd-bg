@@ -4427,6 +4427,17 @@ export const ru = {
     bookComplete: 'Полная',
     bookIncomplete: 'Неполная',
     bookNeedsClarification: 'Требует уточнения',
+    bookIssue_post_transfer_review:
+      'После смены собственника уточните карточку Книги (отдельно от статуса заявки)',
+    bookClearReviewTitle: 'Снять отметку «Требует уточнения»?',
+    bookClearReviewBody:
+      'Отметка после подтверждённой смены собственника снимается только этим действием. Обычное сохранение карточки её не снимает.',
+    bookClearReviewConfirm: 'Уточнение внесено',
+    bookClearReviewDone: 'Отметка уточнения снята.',
+    bookErrEmailChangeBlocked:
+      'Смена email в карточке заблокирована: email привязывает доступ к кабинету. Меняйте состав через подтверждённую смену собственника или разделите контакт и привязку доступа.',
+    bookErrOwnerRemovalBlocked:
+      'Удаление собственника из карточки заблокировано: доступ отзывается только при подтверждённой смене собственника.',
     bookEmailNotSet: 'Email не указан — приглашение недоступно. Скопируйте текст запроса для передачи другим способом.',
     bookClarificationCopyRequest: 'Скопировать запрос на уточнение',
     bookClarificationCopied: 'Текст запроса скопирован. Внешние письма на этом этапе не отправляются.',
@@ -10622,6 +10633,17 @@ export const en: Messages = {
     bookComplete: 'Complete',
     bookIncomplete: 'Incomplete',
     bookNeedsClarification: 'Needs clarification',
+    bookIssue_post_transfer_review:
+      'After an ownership transfer, review the Property Book card (separate from the request status)',
+    bookClearReviewTitle: 'Clear “Needs clarification”?',
+    bookClearReviewBody:
+      'The post-transfer review mark is cleared only by this action. Saving the card alone does not clear it.',
+    bookClearReviewConfirm: 'Review completed',
+    bookClearReviewDone: 'Review mark cleared.',
+    bookErrEmailChangeBlocked:
+      'Changing email on the card is blocked: email binds cabinet access. Change ownership via an approved transfer, or split contact data from the access binding.',
+    bookErrOwnerRemovalBlocked:
+      'Removing an owner from the card is blocked: access is revoked only by an approved ownership transfer.',
     bookEmailNotSet: 'Email not set — invite unavailable. Copy the request text to deliver another way.',
     bookClarificationCopyRequest: 'Copy clarification request',
     bookClarificationCopied: 'Request text copied. External email is not sent at this stage.',
@@ -16826,6 +16848,17 @@ export const bg: Messages = {
     bookComplete: 'Пълна',
     bookIncomplete: 'Непълна',
     bookNeedsClarification: 'Изисква уточнение',
+    bookIssue_post_transfer_review:
+      'След смяна на собственик уточнете картата в Книгата (отделно от статуса на заявката)',
+    bookClearReviewTitle: 'Да се премахне отметката „Изисква уточнение“?',
+    bookClearReviewBody:
+      'Отметката след потвърдена смяна се премахва само с това действие. Обикновеното записване на картата не я маха.',
+    bookClearReviewConfirm: 'Уточнението е направено',
+    bookClearReviewDone: 'Отметката за уточнение е премахната.',
+    bookErrEmailChangeBlocked:
+      'Смяната на email в картата е блокирана: email връзва достъпа до кабинета. Сменяйте собствеността чрез потвърдена смяна или разделете контакт и привързване на достъп.',
+    bookErrOwnerRemovalBlocked:
+      'Премахването на собственик от картата е блокирано: достъпът се отнема само при потвърдена смяна на собственик.',
     bookEmailNotSet: 'Email не е посочен — поканата е недостъпна. Копирайте текста на заявката за друг канал.',
     bookClarificationCopyRequest: 'Копирай заявка за уточнение',
     bookClarificationCopied: 'Текстът е копиран. Външни писма на този етап не се изпращат.',

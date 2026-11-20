@@ -120,8 +120,11 @@ export type PropertyBookListRow = {
   owner_phone_secondary?: string | null;
   book_complete: boolean;
   needs_clarification?: boolean;
+  /** Post-transfer review mark; cleared only via admin_clear_property_book_review_required. */
+  book_review_required?: boolean;
   clarification?: {
     needs_clarification?: boolean;
+    book_review_required?: boolean;
     importable?: boolean;
     book_complete?: boolean;
     hard_errors?: string[];

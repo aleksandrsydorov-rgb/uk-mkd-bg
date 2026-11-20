@@ -6451,9 +6451,18 @@ export interface Database {
           owner_phone_secondary: string | null;
           book_complete: boolean;
           needs_clarification: boolean;
+          book_review_required: boolean;
           clarification: Record<string, unknown>;
           validation: Record<string, unknown>;
         }[];
+      };
+      admin_save_property_book_card_owners: {
+        Args: { p_property_id: number; p_owners: unknown };
+        Returns: Record<string, unknown>;
+      };
+      admin_clear_property_book_review_required: {
+        Args: { p_property_id: number; p_note?: string | null };
+        Returns: Record<string, unknown>;
       };
       admin_record_property_book_clarification_request: {
         Args: {

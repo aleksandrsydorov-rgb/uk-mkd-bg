@@ -23,8 +23,19 @@ import {
   type PropertyBookListRow,
 } from '@/lib/propertyBookAdmin';
 
+function bookRowReviewRequired(row: PropertyBookListRow): boolean {
+  return (
+    row.book_review_required === true ||
+    row.clarification?.book_review_required === true ||
+    (row.clarification?.issues ?? []).some(
+      (i) => String((i as { code?: string }).code ?? '') === 'post_transfer_review',
+    )
+  );
+}
+
 function bookRowNeedsClarification(row: PropertyBookListRow): boolean {
   return (
+    bookRowReviewRequired(row) ||
     row.needs_clarification === true ||
     row.clarification?.needs_clarification === true ||
     (!row.book_complete && row.validation?.importable !== false)
@@ -35,7 +46,13 @@ function bookStatusBadge(row: PropertyBookListRow, t: (k: string) => string): {
   label: string;
   tone: 'success' | 'warning' | 'danger' | 'neutral';
 } {
-  if (row.book_complete) return { label: t('admin.bookComplete'), tone: 'success' };
+  // Post-transfer review is a separate mark from transfer/legal status; same visible label.
+  if (bookRowReviewRequired(row)) {
+    return { label: t('admin.bookNeedsClarification'), tone: 'warning' };
+  }
+  if (row.book_complete && !bookRowNeedsClarification(row)) {
+    return { label: t('admin.bookComplete'), tone: 'success' };
+  }
   if (bookRowNeedsClarification(row)) {
     return { label: t('admin.bookNeedsClarification'), tone: 'warning' };
   }
@@ -101,6 +118,9 @@ const CARD_TABS: CardTab[] = ['apartment', 'owners', 'ideal', 'history'];
 /** Map clarification / validation codes to the card tab that owns the field. */
 function cardTabForIssueCode(code: string): CardTab {
   const c = code.toLowerCase();
+  if (c === 'post_transfer_review' || c === 'book_review_required') {
+    return 'apartment';
+  }
   if (
     c.includes('object_ideal') ||
     c === 'ideal_parts_percent' ||
@@ -781,6 +801,33 @@ export function AdminPropertyBook({
     return 'apartment' as CardTab;
   }
 
+  async function clearBookReviewRequired() {
+    if (!selectedId) return;
+    const ok = await confirm({
+      title: t('admin.bookClearReviewTitle'),
+      description: t('admin.bookClearReviewBody'),
+      confirmLabel: t('admin.bookClearReviewConfirm'),
+      cancelLabel: t('common.cancel'),
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const { error: rpcErr } = await supabase.rpc('admin_clear_property_book_review_required', {
+        p_property_id: selectedId,
+        p_note: null,
+      });
+      if (rpcErr) throw rpcErr;
+      setSuccess(t('admin.bookClearReviewDone'));
+      await load();
+    } catch (err: unknown) {
+      setError(ownerVisibleError(err, t('admin.errGeneric'), t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveCard() {
     if (!selectedId) return;
     setBusy(true);
@@ -827,9 +874,11 @@ export function AdminPropertyBook({
       });
       if (objErr) throw objErr;
 
-      const { data, error: ownErr } = await supabase.rpc('admin_replace_property_book_owners', {
+      // Card save must not revoke access: in-place update RPC (no deregister/replace).
+      const { data, error: ownErr } = await supabase.rpc('admin_save_property_book_card_owners', {
         p_property_id: selectedId,
         p_owners: owners.map((o) => ({
+          id: o.id ?? null,
           entity_kind: o.entity_kind,
           first_name: o.first_name || null,
           middle_name: o.middle_name || null,
@@ -917,21 +966,30 @@ export function AdminPropertyBook({
         }),
       );
     } catch (e: unknown) {
-      const msg = ownerVisibleError(e, t('admin.errGeneric'), t);
-      setError(msg);
-      const lower = msg.toLowerCase();
-      const codes: string[] = [];
-      if (lower.includes('mixed') || lower.includes('смеш')) codes.push('mixed_ownership');
-      if (lower.includes('living') || lower.includes('жил')) {
-        codes.push('living_area_sqm');
-      } else if (lower.includes('area') || lower.includes('площад') || lower.includes('площ')) {
-        codes.push('area_required');
+      const raw = e instanceof Error ? e.message : String(e ?? '');
+      if (/email_change_blocked/i.test(raw)) {
+        setError(t('admin.bookErrEmailChangeBlocked'));
+        setCardTab('owners');
+      } else if (/owner_removal_blocked/i.test(raw)) {
+        setError(t('admin.bookErrOwnerRemovalBlocked'));
+        setCardTab('owners');
+      } else {
+        const msg = ownerVisibleError(e, t('admin.errGeneric'), t);
+        setError(msg);
+        const lower = msg.toLowerCase();
+        const codes: string[] = [];
+        if (lower.includes('mixed') || lower.includes('смеш')) codes.push('mixed_ownership');
+        if (lower.includes('living') || lower.includes('жил')) {
+          codes.push('living_area_sqm');
+        } else if (lower.includes('area') || lower.includes('площад') || lower.includes('площ')) {
+          codes.push('area_required');
+        }
+        if (lower.includes('ideal') || lower.includes('идеал')) codes.push('object_ideal_parts_required');
+        if (lower.includes('owner') || lower.includes('собствен') || lower.includes('собств')) {
+          codes.push('owners_required');
+        }
+        if (codes.length > 0) openCardTabForCodes(codes);
       }
-      if (lower.includes('ideal') || lower.includes('идеал')) codes.push('object_ideal_parts_required');
-      if (lower.includes('owner') || lower.includes('собствен') || lower.includes('собств')) {
-        codes.push('owners_required');
-      }
-      if (codes.length > 0) openCardTabForCodes(codes);
     } finally {
       setBusy(false);
     }
@@ -1860,6 +1918,15 @@ export function AdminPropertyBook({
                   })}
                 </ul>
                 <div className="flex flex-wrap gap-2">
+                  {bookRowReviewRequired(selectedRow) ? (
+                    <AdminPrimaryButton
+                      type="button"
+                      disabled={busy || cardEditing}
+                      onClick={() => void clearBookReviewRequired()}
+                    >
+                      {t('admin.bookClearReviewConfirm')}
+                    </AdminPrimaryButton>
+                  ) : null}
                   <AdminSecondaryButton
                     type="button"
                     disabled={busy}

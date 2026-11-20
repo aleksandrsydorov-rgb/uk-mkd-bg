@@ -3955,7 +3955,7 @@ function AdminPortal() {
               <div className="flex flex-wrap items-center justify-end gap-2">
                 {canManageCriticalAccess ? (
                   <AdminPrimaryButton type="button" onClick={startNewProp}>
-                    {t('admin.addPlus')}
+                    {t('admin.addApartment')}
                   </AdminPrimaryButton>
                 ) : null}
                 <button
@@ -4328,13 +4328,13 @@ function AdminPortal() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className={adminTableHeadRowClass}>
-                    <th className={`${adminTableCellClass} text-left`}>{t('form.colApt')}</th>
+                    <th className={`${adminTableCellClass} text-left`}>{t('admin.aptColApt')}</th>
                     <th className={`${adminTableCellClass} text-center`}>{t('admin.aptColSectionBlock')}</th>
                     <th className={`${adminTableCellClass} text-left`}>{t('form.colOwner')}</th>
-                    <th className={`${adminTableCellClass} text-center`}>{t('form.colArea')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('admin.aptColArea')}</th>
                     <th className={`${adminTableCellClass} text-center`}>{t('form.colFloor')}</th>
-                    <th className={`${adminTableCellClass} text-center`}>{t('form.colMode')}</th>
-                    <th className={`${adminTableCellClass} text-center`}>{t('account.debt')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('admin.aptColLiving')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('admin.aptColDebt')}</th>
                     {canManageCriticalAccess ? (
                       <th className={`${adminTableCellClass} text-center`}>{t('admin.uaColActions')}</th>
                     ) : null}
@@ -7606,6 +7606,22 @@ function ApartmentDetailModal({
   const formsDirty = isGuestFormDirty(guestForm) || isPetFormDirty(petForm);
   const contentScrollRef = useRef<HTMLDivElement | null>(null);
   const tabScrollRef = useRef<Partial<Record<ApartmentCardTab, number>>>({});
+  const petFormRef = useRef(petForm);
+  const guestFormRef = useRef(guestForm);
+  petFormRef.current = petForm;
+  guestFormRef.current = guestForm;
+
+  function setGuestFormAndDirty(next: typeof EMPTY_GUEST_FORM) {
+    guestFormRef.current = next;
+    setGuestForm(next);
+    onDirtyChange?.(isGuestFormDirty(next) || isPetFormDirty(petFormRef.current));
+  }
+
+  function setPetFormAndDirty(next: typeof EMPTY_PET_FORM) {
+    petFormRef.current = next;
+    setPetForm(next);
+    onDirtyChange?.(isGuestFormDirty(guestFormRef.current) || isPetFormDirty(next));
+  }
 
   useEffect(() => {
     onDirtyChange?.(formsDirty);
@@ -7625,8 +7641,8 @@ function ApartmentDetailModal({
   useEffect(() => {
     setActiveTab(parseApartmentCardTab(initialTab));
     setLocalError(null);
-    setPetForm({ ...EMPTY_PET_FORM });
-    setGuestForm({ ...EMPTY_GUEST_FORM });
+    setPetFormAndDirty({ ...EMPTY_PET_FORM });
+    setGuestFormAndDirty({ ...EMPTY_GUEST_FORM });
     setWaterTariffPrice(null);
     setElectricityTariff(null);
     tabScrollRef.current = {};
@@ -7640,7 +7656,9 @@ function ApartmentDetailModal({
   }, [initialTab]);
 
   async function confirmDiscardForms(): Promise<boolean> {
-    if (!formsDirty) return true;
+    if (!formsDirty && !isGuestFormDirty(guestFormRef.current) && !isPetFormDirty(petFormRef.current)) {
+      return true;
+    }
     return confirm({
       title: t('common.discardChangesTitle'),
       description: t('common.discardChangesBody'),
@@ -7650,6 +7668,13 @@ function ApartmentDetailModal({
     });
   }
 
+  async function requestCloseCard() {
+    const ok = await confirmDiscardForms();
+    if (!ok) return;
+    onDirtyChange?.(false);
+    onClose();
+  }
+
   async function selectTab(tab: ApartmentCardTab) {
     if (tab === activeTab) return;
     const ok = await confirmDiscardForms();
@@ -7657,8 +7682,8 @@ function ApartmentDetailModal({
     if (contentScrollRef.current) {
       tabScrollRef.current[activeTab] = contentScrollRef.current.scrollTop;
     }
-    setGuestForm({ ...EMPTY_GUEST_FORM });
-    setPetForm({ ...EMPTY_PET_FORM });
+    setGuestFormAndDirty({ ...EMPTY_GUEST_FORM });
+    setPetFormAndDirty({ ...EMPTY_PET_FORM });
     setActiveTab(tab);
     onTabChange?.(tab);
     requestAnimationFrame(() => {
@@ -7729,7 +7754,7 @@ function ApartmentDetailModal({
         passport_no: petForm.passport_no.trim() || null,
       });
       if (error) throw error;
-      setPetForm({ species: 'dog', name: '', chip_no: '', passport_no: '' });
+      setPetFormAndDirty({ species: 'dog', name: '', chip_no: '', passport_no: '' });
       await onChanged();
     } catch (err: any) {
       setLocalError(toUserFacingMessage(err, t, { fallback: t('err.save') }));
@@ -7781,7 +7806,7 @@ function ApartmentDetailModal({
       }
       if (error) throw error;
       // Full reset so dirty-guard clears after successful save (dates intentionally not kept).
-      setGuestForm({ ...EMPTY_GUEST_FORM });
+      setGuestFormAndDirty({ ...EMPTY_GUEST_FORM });
       await onChanged();
     } catch (err: any) {
       setLocalError(toUserFacingMessage(err, t, { fallback: t('err.addGuest') }));
@@ -7851,8 +7876,8 @@ function ApartmentDetailModal({
         bodyRef={contentScrollRef}
         title={identityTitle}
         closeLabel={t('common.close')}
-        onClose={onClose}
-        onRequestClose={onClose}
+        onClose={() => { void requestCloseCard(); }}
+        onRequestClose={() => { void requestCloseCard(); }}
         titleMeta={
           <>
             <span>
@@ -7939,6 +7964,12 @@ function ApartmentDetailModal({
             {localError}
           </div>
         ) : null}
+        <span
+          data-testid="apartment-card-dirty"
+          data-dirty={formsDirty ? '1' : '0'}
+          className="sr-only"
+          aria-hidden
+        />
 
         {/* Tab panels — shell body scrolls; do not remount shell when activeTab changes */}
         <div>
@@ -7970,18 +8001,16 @@ function ApartmentDetailModal({
                   <InfoRow label={t('admin.phCompany')} value={property.company_name.trim()} />
                 ) : null}
               </div>
-              <div className={`${adminCardClass} space-y-2 p-3 sm:col-span-2`}>
-                <h4 className="text-xs font-semibold text-secondary">{t('admin.aptStatusMode')}</h4>
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge
-                    label={labelListing(listingStatus(property.status), t)}
-                    tone="info"
-                  />
-                  <StatusBadge
-                    label={labelOccupancy(property.occupancy_status, t)}
-                    tone={property.occupancy_status === 'standby' ? 'warning' : 'info'}
-                  />
-                </div>
+              <div className={`${adminCardClass} space-y-0 p-3 sm:col-span-2`}>
+                <h4 className="mb-2 text-xs font-semibold text-secondary">{t('admin.aptStatusMode')}</h4>
+                <InfoRow
+                  label={t('form.colStatus')}
+                  value={labelListing(listingStatus(property.status), t)}
+                />
+                <InfoRow
+                  label={t('form.colMode')}
+                  value={labelOccupancy(property.occupancy_status, t)}
+                />
               </div>
             </div>
           )}
@@ -8149,7 +8178,7 @@ function ApartmentDetailModal({
                     className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
                     placeholder={t('account.firstName')}
                     value={guestForm.first_name}
-                    onChange={(e) => setGuestForm({ ...guestForm, first_name: e.target.value })}
+                    onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, first_name: e.target.value })}
                     required
                     data-testid="apartment-guest-first-name"
                   />
@@ -8157,7 +8186,7 @@ function ApartmentDetailModal({
                     className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
                     placeholder={t('account.lastName')}
                     value={guestForm.last_name}
-                    onChange={(e) => setGuestForm({ ...guestForm, last_name: e.target.value })}
+                    onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, last_name: e.target.value })}
                     required
                     data-testid="apartment-guest-last-name"
                   />
@@ -8168,13 +8197,13 @@ function ApartmentDetailModal({
                     min="1900"
                     max={new Date().getFullYear()}
                     value={guestForm.birth_year}
-                    onChange={(e) => setGuestForm({ ...guestForm, birth_year: e.target.value })}
+                    onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, birth_year: e.target.value })}
                   />
                   <label className="flex items-center gap-2 text-sm text-secondary">
                     <input
                       type="checkbox"
                       checked={guestForm.is_child}
-                      onChange={(e) => setGuestForm({ ...guestForm, is_child: e.target.checked })}
+                      onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, is_child: e.target.checked })}
                       className="h-4 w-4 accent-accent"
                     />
                     {t('account.child18')}
@@ -8183,7 +8212,7 @@ function ApartmentDetailModal({
                     <input
                       type="checkbox"
                       checked={guestForm.is_permanent}
-                      onChange={(e) => setGuestForm({ ...guestForm, is_permanent: e.target.checked })}
+                      onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, is_permanent: e.target.checked })}
                       className="h-4 w-4 accent-accent"
                     />
                     {t('registry.resident')}
@@ -8192,14 +8221,14 @@ function ApartmentDetailModal({
                     type="date"
                     className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
                     value={guestForm.check_in}
-                    onChange={(e) => setGuestForm({ ...guestForm, check_in: e.target.value })}
+                    onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, check_in: e.target.value })}
                     title={t('account.checkIn')}
                   />
                   <input
                     type="date"
                     className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
                     value={guestForm.check_out}
-                    onChange={(e) => setGuestForm({ ...guestForm, check_out: e.target.value })}
+                    onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, check_out: e.target.value })}
                     title={t('account.checkOut')}
                   />
                   <button
@@ -8265,20 +8294,20 @@ function ApartmentDetailModal({
                 <p className="mb-3 text-xs text-muted">{t('registry.petsHintChip')}</p>
                 <form onSubmit={handleAddPet} className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
                   <select className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
-                    value={petForm.species} onChange={(e) => setPetForm({ ...petForm, species: e.target.value })}>
+                    value={petForm.species} onChange={(e) => setPetFormAndDirty({ ...petFormRef.current, species: e.target.value })}>
                     <option value="dog">{t('registry.dog')}</option>
                     <option value="cat">{t('registry.cat')}</option>
                     <option value="other">{t('registry.otherPet')}</option>
                   </select>
                   <input className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
                     placeholder={t('registry.petName')} value={petForm.name}
-                    onChange={(e) => setPetForm({ ...petForm, name: e.target.value })} />
+                    onChange={(e) => setPetFormAndDirty({ ...petFormRef.current, name: e.target.value })} />
                   <input className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
                     placeholder={t('registry.chip')} value={petForm.chip_no}
-                    onChange={(e) => setPetForm({ ...petForm, chip_no: e.target.value })} />
+                    onChange={(e) => setPetFormAndDirty({ ...petFormRef.current, chip_no: e.target.value })} />
                   <input className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
                     placeholder={t('registry.passport')} value={petForm.passport_no}
-                    onChange={(e) => setPetForm({ ...petForm, passport_no: e.target.value })} />
+                    onChange={(e) => setPetFormAndDirty({ ...petFormRef.current, passport_no: e.target.value })} />
                   <button type="submit" disabled={petSaving}
                     className="rounded-lg bg-accent px-3 py-2 text-sm text-white disabled:opacity-50">
                     {t('registry.addPet')}

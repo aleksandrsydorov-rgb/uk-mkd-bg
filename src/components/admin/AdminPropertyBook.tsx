@@ -41,14 +41,31 @@ function bookStatusBadge(row: PropertyBookListRow, t: (k: string) => string): {
   }
   return { label: t('admin.bookIncomplete'), tone: 'danger' };
 }
+
+function bookRowClarificationTooltip(
+  row: PropertyBookListRow,
+  t: (k: string) => string,
+): string | null {
+  const issues = (row.clarification?.issues ?? []) as PropertyBookClarificationIssue[];
+  if (issues.length === 0) return null;
+  const parts = issues
+    .map((i) => {
+      const code = String(i.code ?? i.field ?? '').trim();
+      if (!code) return '';
+      const labelKey = `admin.bookIssue_${code}`;
+      const label = t(labelKey);
+      return label === labelKey ? code : label;
+    })
+    .filter(Boolean);
+  return parts.length > 0 ? parts.join('; ') : null;
+}
+
+import { Info, Pencil, RefreshCw } from 'lucide-react';
 import {
-  AdminPageHeader,
   AdminEmptyState,
-  AdminFilterBar,
   AdminInlineAlert,
   AdminPrimaryButton,
   AdminSecondaryButton,
-  AdminTabBar,
   AdminTableShell,
   AdminInfoRow,
   adminCardClass,
@@ -58,6 +75,13 @@ import {
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
+import {
+  AdminUtilityRegisterFiltersBar,
+  utilityRegisterFilterLabelClass,
+  utilityRegisterFilterSelectClass,
+} from '@/components/admin/AdminUtilityRegisterFiltersBar';
+import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import { formatSupportFeeSectionBlock } from '@/lib/supportFeeRegister';
 import { AppFilePicker, formatAcceptHint } from '@/components/ui/AppFilePicker';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 
@@ -115,7 +139,6 @@ import { normalizeFirstRunErrors, type FirstRunErrorRow } from '@/lib/firstRun';
 import { presentImportReason } from '@/lib/firstRunUserMessage';
 import { FirstRunErrorTable } from '@/components/admin/FirstRunSteps';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
-import { PropertyIdentityLink } from '@/components/admin/PropertyIdentityLink';
 
 type PropertyOption = {
   id: number;
@@ -429,6 +452,18 @@ export function AdminPropertyBook({
   );
 
   const filterOptions = useMemo(() => collectPropertyBookFilterOptions(rows), [rows]);
+  const bookBlockFilterOptions = useMemo(() => {
+    const section = listFilters.section.trim();
+    if (!section) return filterOptions.blocks;
+    const blocks = new Set<string>();
+    for (const row of rows) {
+      if (String(row.section_code ?? '').trim() !== section) continue;
+      const block = String(row.block_code ?? '').trim();
+      if (block) blocks.add(block);
+    }
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    return [...blocks].sort(collator.compare);
+  }, [rows, listFilters.section, filterOptions.blocks]);
   const filtered = useMemo(
     () => filterPropertyBookListRows(rows, listFilters),
     [rows, listFilters],
@@ -1098,16 +1133,14 @@ export function AdminPropertyBook({
   if (!canSee) {
     return (
       <div className="space-y-4">
-        <AdminPageHeader title={t('admin.book')} secondary={t('admin.bookLead')} />
         <AdminInlineAlert tone="warning">{t('admin.errNoAccess')}</AdminInlineAlert>
       </div>
     );
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {dialog}
-      <AdminPageHeader title={t('admin.book')} secondary={t('admin.bookLead')} />
       {error && !importOpen && !inviteOpen && !selectedId ? (
         <AdminInlineAlert tone="danger">{error}</AdminInlineAlert>
       ) : null}
@@ -1116,7 +1149,10 @@ export function AdminPropertyBook({
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
-        <AdminSecondaryButton
+        <p className="mr-auto text-xs tabular-nums text-muted">
+          {t('admin.shownOf', { n: filtered.length, total: rows.length })}
+        </p>
+        <AdminPrimaryButton
           ref={importBtnRef}
           type="button"
           onClick={() => {
@@ -1126,7 +1162,7 @@ export function AdminPropertyBook({
           }}
         >
           {t('admin.bookImport')}
-        </AdminSecondaryButton>
+        </AdminPrimaryButton>
         <AdminSecondaryButton
           ref={inviteBtnRef}
           type="button"
@@ -1140,70 +1176,62 @@ export function AdminPropertyBook({
         >
           {t('admin.bookCabinetInvites')}
         </AdminSecondaryButton>
-        <AdminSecondaryButton type="button" disabled={busy || loading} onClick={() => void load()}>
-          {t('admin.secRefresh')}
-        </AdminSecondaryButton>
+        <button
+          type="button"
+          disabled={busy || loading}
+          title={t('admin.secRefresh')}
+          aria-label={t('admin.secRefresh')}
+          onClick={() => void load()}
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <RefreshCw className="h-5 w-5" strokeWidth={1.75} aria-hidden />
+        </button>
       </div>
 
-      <section className="space-y-3">
-        <h3 className="text-base font-semibold text-foreground">{t('admin.bookList')}</h3>
-
-        <AdminFilterBar>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
-            <label className="grid gap-1 text-xs text-secondary">
-              {t('admin.status')}
-              <select
-                className={adminFieldClass}
-                value={listFilters.completeness}
-                onChange={(e) =>
-                  setListFilters((prev) => ({
-                    ...prev,
-                    completeness: e.target.value as PropertyBookListFilters['completeness'],
-                  }))
-                }
-              >
-                <option value="all">{t('admin.bookFilterAll')}</option>
-                <option value="complete">{t('admin.bookFilterComplete')}</option>
-                <option value="incomplete">{t('admin.bookFilterIncomplete')}</option>
-                <option value="needs_clarification">{t('admin.bookFilterNeedsClarification')}</option>
-              </select>
-            </label>
-            <label className="grid gap-1 text-xs text-secondary">
-              {t('admin.bookBlock')}
-              <select
-                className={adminFieldClass}
-                value={listFilters.block}
-                onChange={(e) => setListFilters((prev) => ({ ...prev, block: e.target.value }))}
-              >
-                <option value="">{t('admin.bookFilterAll')}</option>
-                {filterOptions.blocks.map((block) => (
-                  <option key={block} value={block}>
-                    {block}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="grid gap-1 text-xs text-secondary">
-              {t('admin.bookSection')}
-              <select
-                className={adminFieldClass}
-                value={listFilters.section}
-                onChange={(e) => setListFilters((prev) => ({ ...prev, section: e.target.value }))}
-              >
-                <option value="">{t('admin.bookFilterAll')}</option>
-                {filterOptions.sections.map((section) => (
-                  <option key={section} value={section}>
-                    {section}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="grid gap-1 text-xs text-secondary">
+      <AdminUtilityRegisterFiltersBar
+        search={{
+          value: listFilters.apartmentQuery,
+          onChange: (apartmentQuery) =>
+            setListFilters((prev) => ({ ...prev, apartmentQuery })),
+          placeholder: t('admin.bookFilterAptPh'),
+          label: t('admin.utilRegFilterSearch'),
+        }}
+        section={{
+          value: listFilters.section,
+          onChange: (section) =>
+            setListFilters((prev) => ({
+              ...prev,
+              section,
+              block:
+                section &&
+                prev.block.trim() &&
+                !rows.some(
+                  (r) =>
+                    String(r.section_code ?? '').trim() === section &&
+                    String(r.block_code ?? '').trim() === prev.block.trim(),
+                )
+                  ? ''
+                  : prev.block,
+            })),
+          options: filterOptions.sections.map((s) => ({ value: s, label: s })),
+          label: t('admin.utilRegFilterSection'),
+        }}
+        block={{
+          value: listFilters.block,
+          onChange: (block) => setListFilters((prev) => ({ ...prev, block })),
+          options: bookBlockFilterOptions.map((b) => ({ value: b, label: b })),
+          label: t('admin.bookBlock'),
+        }}
+        extras={
+          <>
+            <label className={utilityRegisterFilterLabelClass}>
               {t('admin.phFloor')}
               <select
-                className={adminFieldClass}
                 value={listFilters.floor}
-                onChange={(e) => setListFilters((prev) => ({ ...prev, floor: e.target.value }))}
+                onChange={(e) =>
+                  setListFilters((prev) => ({ ...prev, floor: e.target.value }))
+                }
+                className={utilityRegisterFilterSelectClass}
               >
                 <option value="">{t('admin.bookFilterAll')}</option>
                 {filterOptions.floors.map((floorOption) => (
@@ -1213,182 +1241,206 @@ export function AdminPropertyBook({
                 ))}
               </select>
             </label>
-            <label className="grid gap-1 text-xs text-secondary">
-              {t('admin.apartments')}
-              <input
-                className={adminFieldClass}
-                value={listFilters.apartmentQuery}
-                placeholder={t('admin.bookFilterAptPh')}
+            <label className={utilityRegisterFilterLabelClass}>
+              {t('admin.status')}
+              <select
+                value={listFilters.completeness}
                 onChange={(e) =>
-                  setListFilters((prev) => ({ ...prev, apartmentQuery: e.target.value }))
+                  setListFilters((prev) => ({
+                    ...prev,
+                    completeness: e.target.value as PropertyBookListFilters['completeness'],
+                  }))
                 }
-              />
+                className={utilityRegisterFilterSelectClass}
+              >
+                <option value="all">{t('admin.bookFilterAll')}</option>
+                <option value="complete">{t('admin.bookFilterComplete')}</option>
+                <option value="incomplete">{t('admin.bookFilterIncomplete')}</option>
+                <option value="needs_clarification">{t('admin.bookFilterNeedsClarification')}</option>
+              </select>
             </label>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-muted">
-              {t('admin.bookFilterCount', {
-                shown: String(filtered.length),
-                total: String(rows.length),
-              })}
-            </p>
-            <AdminSecondaryButton
-              type="button"
-              className="min-h-9 px-3 text-sm"
-              disabled={!filtersActive}
-              onClick={() => setListFilters(EMPTY_PROPERTY_BOOK_LIST_FILTERS)}
-            >
-              {t('common.resetFilters')}
-            </AdminSecondaryButton>
-          </div>
-        </AdminFilterBar>
-
-        {loading ? (
-          <p className="text-sm text-muted">{t('common.loading')}</p>
-        ) : filtered.length === 0 ? (
-          <AdminEmptyState title={t('admin.bookEmpty')} />
-        ) : (
-          <>
-            <div className="space-y-1.5 md:hidden">
-              {filtered.map((row) => {
-                const active = selectedId === row.property_id;
-                return (
-                  <button
-                    key={row.property_id}
-                    type="button"
-                    disabled={busy}
-                    data-book-row={row.property_id}
-                    onClick={(e) => {
-                      rowFocusRef.current = e.currentTarget;
-                      void openProperty(row.property_id);
-                    }}
-                    className={`${adminCardClass} w-full px-3 py-2.5 text-left ${
-                      active ? 'border-accent/40 ring-1 ring-accent/25' : ''
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-foreground">
-                          {formatPropertyIdentity(
-                            {
-                              apartment_number: row.apartment_number,
-                              section_code: row.section_code,
-                              block_code: row.block_code,
-                            },
-                            t,
-                          )}
-                        </p>
-                        <p className="truncate text-xs text-muted">
-                          {[
-                            row.block_code,
-                            row.section_code,
-                            row.floor != null ? `${t('common.floor')} ${row.floor}` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ') || '—'}
-                        </p>
-                        {row.owner_phone?.trim() ? (
-                          <p className="truncate text-xs text-muted">
-                            {t('admin.phPhonePrimary')}: {row.owner_phone}
-                          </p>
-                        ) : null}
-                        {row.owner_phone_secondary?.trim() ? (
-                          <p className="truncate text-xs text-muted">
-                            {t('admin.phPhoneSecondary')}: {row.owner_phone_secondary}
-                          </p>
-                        ) : null}
-                      </div>
-                      <StatusBadge
-                        label={bookStatusBadge(row, t).label}
-                        tone={bookStatusBadge(row, t).tone}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-            <AdminTableShell className="hidden md:block">
-              <table className="w-full min-w-[48rem] text-sm">
-                <thead>
-                  <tr className={adminTableHeadRowClass}>
-                    <th className={adminTableCellClass}>{t('admin.apartments')}</th>
-                    <th className={adminTableCellClass}>{t('admin.bookBlock')}</th>
-                    <th className={adminTableCellClass}>{t('admin.bookSection')}</th>
-                    <th className={adminTableCellClass}>{t('admin.phFloor')}</th>
-                    <th className={adminTableCellClass}>{t('admin.bookOwnershipType')}</th>
-                    <th className={adminTableCellClass}>{t('admin.bookOwners')}</th>
-                    <th className={adminTableCellClass}>{t('admin.phPhonePrimary')}</th>
-                    <th className={adminTableCellClass}>{t('admin.phPhoneSecondary')}</th>
-                    <th className={adminTableCellClass}>{t('admin.status')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((row) => {
-                    const active = selectedId === row.property_id;
-                    return (
-                      <tr
-                        key={row.property_id}
-                        tabIndex={0}
-                        data-book-row={row.property_id}
-                        className={`${adminTableRowClass} cursor-pointer ${
-                          active ? 'bg-accent-bg/60' : ''
-                        }`}
-                        onClick={(e) => {
-                          if (busy) return;
-                          rowFocusRef.current = e.currentTarget;
-                          void openProperty(row.property_id);
-                        }}
-                        onKeyDown={(e) => {
-                          if (busy) return;
-                          if (e.key !== 'Enter' && e.key !== ' ') return;
-                          e.preventDefault();
-                          rowFocusRef.current = e.currentTarget;
-                          void openProperty(row.property_id);
-                        }}
-                      >
-                        <td className={`${adminTableCellClass} font-semibold text-foreground`}>
-                          <PropertyIdentityLink
-                            property={{
-                              id: row.property_id,
-                              apartment_number: row.apartment_number,
-                              section_code: row.section_code,
-                              block_code: row.block_code,
-                            }}
-                            module="info"
-                          />
-                        </td>
-                        <td className={adminTableCellClass}>{row.block_code || '—'}</td>
-                        <td className={adminTableCellClass}>{row.section_code || '—'}</td>
-                        <td className={adminTableCellClass}>
-                          {row.floor != null ? String(row.floor) : '—'}
-                        </td>
-                        <td className={adminTableCellClass}>
-                          {row.ownership_type
-                            ? t(`admin.bookType_${row.ownership_type}`)
-                            : '—'}
-                        </td>
-                        <td className={adminTableCellClass}>{row.owner_count}</td>
-                        <td className={adminTableCellClass}>
-                          {row.owner_phone?.trim() || '—'}
-                        </td>
-                        <td className={adminTableCellClass}>
-                          {row.owner_phone_secondary?.trim() || '—'}
-                        </td>
-                        <td className={adminTableCellClass}>
-                          <StatusBadge
-                            label={bookStatusBadge(row, t).label}
-                            tone={bookStatusBadge(row, t).tone}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </AdminTableShell>
           </>
-        )}
-      </section>
+        }
+        reset={{
+          disabled: !filtersActive,
+          onClick: () => setListFilters(EMPTY_PROPERTY_BOOK_LIST_FILTERS),
+        }}
+      />
+
+      {loading ? (
+        <p className="text-sm text-muted">{t('common.loading')}</p>
+      ) : filtered.length === 0 ? (
+        <AdminEmptyState title={t('admin.bookEmpty')} />
+      ) : (
+        <>
+          <div className="space-y-1.5 md:hidden">
+            {filtered.map((row) => {
+              const active = selectedId === row.property_id;
+              const aptNo = String(row.apartment_number ?? '').trim();
+              const aptShort = aptNo
+                ? t('property.identityApt', { n: aptNo })
+                : formatPropertyIdentity(
+                    {
+                      apartment_number: row.apartment_number,
+                      section_code: row.section_code,
+                      block_code: row.block_code,
+                    },
+                    t,
+                  );
+              const issueTip = bookRowClarificationTooltip(row, t);
+              const status = bookStatusBadge(row, t);
+              return (
+                <button
+                  key={row.property_id}
+                  type="button"
+                  disabled={busy}
+                  data-book-row={row.property_id}
+                  onClick={(e) => {
+                    rowFocusRef.current = e.currentTarget;
+                    void openProperty(row.property_id);
+                  }}
+                  className={`${adminCardClass} w-full px-3 py-2.5 text-left ${
+                    active ? 'border-accent/40 ring-1 ring-accent/25' : ''
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground">{aptShort}</p>
+                      <p className="truncate text-xs text-muted">
+                        {formatSupportFeeSectionBlock(
+                          String(row.section_code ?? ''),
+                          String(row.block_code ?? ''),
+                        ) || '—'}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-muted">
+                        {row.ownership_type
+                          ? t(`admin.bookType_${row.ownership_type}`)
+                          : '—'}
+                        {' · '}
+                        {t('admin.bookOwners')}:{' '}
+                        {row.owner_count <= 0 ? '—' : String(row.owner_count)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {issueTip ? (
+                        <span
+                          title={issueTip}
+                          aria-label={issueTip}
+                          className="inline-flex text-warning"
+                        >
+                          <Info className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+                        </span>
+                      ) : null}
+                      <StatusBadge label={status.label} tone={status.tone} />
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <AdminTableShell className="hidden md:block">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className={adminTableHeadRowClass}>
+                  <th className={adminTableCellClass}>{t('admin.bookColApt')}</th>
+                  <th className={`${adminTableCellClass} text-center`}>
+                    {t('admin.bookColSectionBlock')}
+                  </th>
+                  <th className={`${adminTableCellClass} text-center`}>{t('admin.phFloor')}</th>
+                  <th className={`${adminTableCellClass} text-center`}>
+                    {t('admin.bookOwnershipType')}
+                  </th>
+                  <th className={adminTableCellClass}>{t('admin.bookOwners')}</th>
+                  <th className={adminTableCellClass}>{t('admin.status')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((row) => {
+                  const active = selectedId === row.property_id;
+                  const aptNo = String(row.apartment_number ?? '').trim();
+                  const identity = {
+                    apartment_number: row.apartment_number,
+                    section_code: row.section_code,
+                    block_code: row.block_code,
+                  };
+                  const aptShort = aptNo
+                    ? t('property.identityApt', { n: aptNo })
+                    : formatPropertyIdentity(identity, t);
+                  const aptFull = formatPropertyIdentity(identity, t);
+                  const issueTip = bookRowClarificationTooltip(row, t);
+                  const status = bookStatusBadge(row, t);
+                  return (
+                    <tr
+                      key={row.property_id}
+                      tabIndex={0}
+                      data-book-row={row.property_id}
+                      className={`${adminTableRowClass} cursor-pointer ${
+                        active ? 'bg-accent-bg/60' : ''
+                      }`}
+                      onClick={(e) => {
+                        if (busy) return;
+                        rowFocusRef.current = e.currentTarget;
+                        void openProperty(row.property_id);
+                      }}
+                      onKeyDown={(e) => {
+                        if (busy) return;
+                        if (e.key !== 'Enter' && e.key !== ' ') return;
+                        e.preventDefault();
+                        rowFocusRef.current = e.currentTarget;
+                        void openProperty(row.property_id);
+                      }}
+                    >
+                      <td
+                        className={`${adminTableCellClass} font-semibold text-foreground`}
+                        title={aptFull}
+                      >
+                        <span title={aptFull} aria-label={aptFull}>
+                          {aptShort}
+                        </span>
+                      </td>
+                      <td className={`${adminTableCellClass} text-center`}>
+                        {formatSupportFeeSectionBlock(
+                          String(row.section_code ?? ''),
+                          String(row.block_code ?? ''),
+                        ) || '—'}
+                      </td>
+                      <td className={`${adminTableCellClass} text-center tabular-nums`}>
+                        {row.floor != null ? String(row.floor) : '—'}
+                      </td>
+                      <td className={`${adminTableCellClass} text-center`}>
+                        {row.ownership_type ? t(`admin.bookType_${row.ownership_type}`) : '—'}
+                      </td>
+                      <td className={adminTableCellClass}>
+                        {row.owner_count <= 0 ? (
+                          '—'
+                        ) : (
+                          <span title={t('admin.bookOwnersCountHint')} className="tabular-nums">
+                            {String(row.owner_count)}
+                          </span>
+                        )}
+                      </td>
+                      <td className={adminTableCellClass}>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge label={status.label} tone={status.tone} />
+                          {issueTip ? (
+                            <span
+                              title={issueTip}
+                              aria-label={issueTip}
+                              className="inline-flex text-warning"
+                            >
+                              <Info className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden />
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </AdminTableShell>
+        </>
+      )}
 
       <AdminModal
         open={importOpen}
@@ -1654,13 +1706,20 @@ export function AdminPropertyBook({
 
             <AdminModal
         open={Boolean(selectedId)}
-        title={t('admin.bookAptTitle', {
-          n: aptLabel(
-            apartmentNumber ||
+        title={formatPropertyIdentity(
+          {
+            apartment_number:
+              apartmentNumber.trim() ||
               sortedProps.find((p) => p.id === selectedId)?.apartment_number ||
               rows.find((r) => r.property_id === selectedId)?.apartment_number,
-          ),
-        })}
+            section_code:
+              sectionCode.trim() ||
+              rows.find((r) => r.property_id === selectedId)?.section_code,
+            block_code:
+              blockCode.trim() || rows.find((r) => r.property_id === selectedId)?.block_code,
+          },
+          t,
+        )}
         size="workplace"
         entityKey={selectedId ?? undefined}
         closeLabel={t('common.close')}
@@ -1673,8 +1732,6 @@ export function AdminPropertyBook({
           const metaParts: string[] = [];
           if (areaSqm.trim()) metaParts.push(`${areaSqm.trim()} ${t('common.sqm')}`);
           if (floor.trim()) metaParts.push(`${floor.trim()} ${t('common.floor')}`);
-          if (sectionCode.trim()) metaParts.push(`${t('admin.bookSection')}: ${sectionCode.trim()}`);
-          if (blockCode.trim()) metaParts.push(`${t('admin.bookBlock')}: ${blockCode.trim()}`);
           return (
             <>
               {metaParts.length > 0 ? <span>{metaParts.join(' · ')}</span> : null}
@@ -1684,9 +1741,16 @@ export function AdminPropertyBook({
         })()}
         headerActions={
           !cardEditing ? (
-            <AdminSecondaryButton type="button" disabled={busy} onClick={() => setCardEditing(true)}>
-              {t('common.edit')}
-            </AdminSecondaryButton>
+            <button
+              type="button"
+              disabled={busy}
+              title={t('common.edit')}
+              aria-label={t('common.edit')}
+              onClick={() => setCardEditing(true)}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Pencil className="h-5 w-5" strokeWidth={1.75} aria-hidden />
+            </button>
           ) : null
         }
         subheader={(() => {
@@ -1701,10 +1765,11 @@ export function AdminPropertyBook({
                 issues.some((i) => cardTabForIssueCode(String(i.code ?? i.field ?? '')) === tab),
             );
           return (
-            <AdminTabBar
-              active={cardTab}
+            <SectionPanelTabs
+              aria-label={t('admin.book')}
+              value={cardTab}
               onChange={(id) => setCardTab(id as CardTab)}
-              tabs={CARD_TABS.map((id) => ({
+              items={CARD_TABS.map((id) => ({
                 id,
                 label: t(`admin.bookCardTab_${id}`),
                 badge: badgeFor(id),
@@ -1909,43 +1974,57 @@ export function AdminPropertyBook({
                 </label>
               </div>
             ) : (
-              <div className={`${adminInfoGridClass} text-sm`}>
-                <AdminInfoRow
-                  label={t('admin.phAptNo')}
-                  value={displayValue(apartmentNumber, t('book.notSpecified'))}
-                />
-                <AdminInfoRow
-                  label={t('admin.phFloor')}
-                  value={displayValue(floor, t('book.notSpecified'))}
-                />
-                <AdminInfoRow
-                  label={t('admin.bookSection')}
-                  value={displayValue(sectionCode, t('book.notSpecified'))}
-                />
-                <AdminInfoRow
-                  label={t('admin.bookBlock')}
-                  value={displayValue(blockCode, t('book.notSpecified'))}
-                />
-                <AdminInfoRow
-                  label={t('admin.bookPurpose')}
-                  value={displayValue(purpose, t('book.notSpecified'))}
-                />
-                <AdminInfoRow
-                  label={t('admin.bookArea')}
-                  value={
-                    areaSqm.trim()
-                      ? `${areaSqm.trim()} ${t('common.sqm')}`
-                      : t('book.notSpecified')
-                  }
-                />
-                <AdminInfoRow
-                  label={t('admin.bookLivingArea')}
-                  value={
-                    livingAreaSqm.trim()
-                      ? `${livingAreaSqm.trim()} ${t('common.sqm')}`
-                      : t('book.notSpecified')
-                  }
-                />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className={`${adminCardClass} space-y-2 p-4 text-sm`}>
+                  <p className="text-sm font-semibold text-foreground">
+                    {t('admin.bookObjectParams')}
+                  </p>
+                  <div className={adminInfoGridClass}>
+                    <AdminInfoRow
+                      label={t('admin.phAptNo')}
+                      value={displayValue(apartmentNumber, t('book.notSpecified'))}
+                    />
+                    <AdminInfoRow
+                      label={t('admin.bookSection')}
+                      value={displayValue(sectionCode, t('book.notSpecified'))}
+                    />
+                    <AdminInfoRow
+                      label={t('admin.bookBlock')}
+                      value={displayValue(blockCode, t('book.notSpecified'))}
+                    />
+                    <AdminInfoRow
+                      label={t('admin.phFloor')}
+                      value={displayValue(floor, t('book.notSpecified'))}
+                    />
+                  </div>
+                </div>
+                <div className={`${adminCardClass} space-y-2 p-4 text-sm`}>
+                  <p className="text-sm font-semibold text-foreground">
+                    {t('admin.bookAreasPurpose')}
+                  </p>
+                  <div className={adminInfoGridClass}>
+                    <AdminInfoRow
+                      label={t('admin.bookPurpose')}
+                      value={displayValue(purpose, t('book.notSpecified'))}
+                    />
+                    <AdminInfoRow
+                      label={t('admin.bookArea')}
+                      value={
+                        areaSqm.trim()
+                          ? `${areaSqm.trim()} ${t('common.sqm')}`
+                          : t('book.notSpecified')
+                      }
+                    />
+                    <AdminInfoRow
+                      label={t('admin.bookLivingArea')}
+                      value={
+                        livingAreaSqm.trim()
+                          ? `${livingAreaSqm.trim()} ${t('common.sqm')}`
+                          : t('book.notSpecified')
+                      }
+                    />
+                  </div>
+                </div>
               </div>
             )
           ) : null}

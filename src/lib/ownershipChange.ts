@@ -164,6 +164,23 @@ function rpcNameFromMessage(message: string): string | null {
  * True only when PostgREST reports the RPC is absent from the schema cache.
  * Not true for: permission denied, signature/arity mismatch, JWT/network, or SQL business errors.
  */
+/**
+ * True when the browser client failed to INSERT/UPDATE a building_documents row
+ * (missing GRANT or RLS), typically during supporting-doc registration before approve.
+ * Not a generic “admin is forbidden to approve” signal.
+ */
+export function isBuildingDocumentsRegisterFailure(err: unknown): boolean {
+  const { code, message, details, hint } = postgrestErrParts(err);
+  const probe = [code, message, details, hint].filter(Boolean).join(' | ');
+  if (!/building_documents/i.test(probe)) return false;
+  return (
+    code === '42501' ||
+    /permission denied/i.test(probe) ||
+    /row-level security/i.test(probe) ||
+    /violates row-level/i.test(probe)
+  );
+}
+
 export function isMissingRpcError(err: unknown): boolean {
   const { code, message, details, hint } = postgrestErrParts(err);
 

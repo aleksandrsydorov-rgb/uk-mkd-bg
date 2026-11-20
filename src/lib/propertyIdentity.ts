@@ -3,6 +3,8 @@
  * Always operate on property id for actions; this is display-only.
  */
 
+import { compareSupportFeeSectionCodes } from '@/lib/supportFeeRegister';
+
 export type PropertyIdentityFields = {
   id?: number;
   apartment_number?: string | number | null;
@@ -79,6 +81,24 @@ function normalizeQuery(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+/** Section A→Б→В, then block, then natural apartment number. */
+export function comparePropertyIdentityOrder(
+  a: PropertyIdentityFields,
+  b: PropertyIdentityFields,
+): number {
+  const bySection = compareSupportFeeSectionCodes(
+    propertySectionCode(a),
+    propertySectionCode(b),
+  );
+  if (bySection !== 0) return bySection;
+  const byBlock = compareSupportFeeSectionCodes(propertyBlockCode(a), propertyBlockCode(b));
+  if (byBlock !== 0) return byBlock;
+  return propertyApartmentNumber(a).localeCompare(propertyApartmentNumber(b), undefined, {
+    numeric: true,
+    sensitivity: 'base',
+  });
+}
+
 /**
  * Rank properties for apartment search.
  * Exact apartment number beats prefix, then partial, then section/block/owner.
@@ -90,12 +110,7 @@ export function rankPropertySearch(
   const q = normalizeQuery(queryRaw);
   if (!q) {
     return [...properties]
-      .sort((a, b) =>
-        propertyApartmentNumber(a).localeCompare(propertyApartmentNumber(b), undefined, {
-          numeric: true,
-          sensitivity: 'base',
-        })
-      )
+      .sort(comparePropertyIdentityOrder)
       .map((property) => ({ property, score: 0, matchKind: 'other' as const }));
   }
 
@@ -146,11 +161,7 @@ export function rankPropertySearch(
 
   hits.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
-    return propertyApartmentNumber(a.property).localeCompare(
-      propertyApartmentNumber(b.property),
-      undefined,
-      { numeric: true, sensitivity: 'base' }
-    );
+    return comparePropertyIdentityOrder(a.property, b.property);
   });
   return hits;
 }

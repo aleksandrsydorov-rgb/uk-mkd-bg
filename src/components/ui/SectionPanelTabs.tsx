@@ -18,6 +18,11 @@ export type SectionPanelTabItem = {
   badge?: boolean;
   badgeLabel?: string;
   count?: number;
+  /**
+   * Amber circular issue counter (e.g. Book card approval blockers).
+   * Distinct from `count` (neutral tabular) and `badge` (dot).
+   */
+  issueCount?: number;
   disabled?: boolean;
   /** When set, renders a link (URL nav) instead of a tab button. */
   href?: string;
@@ -121,6 +126,18 @@ export function SectionPanelTabs({
                 }`}
               >
                 {item.count}
+              </span>
+            ) : null}
+            {typeof item.issueCount === 'number' && item.issueCount > 0 ? (
+              <span
+                className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${
+                  selected
+                    ? 'bg-amber-500 text-white'
+                    : 'bg-amber-100 text-amber-800 ring-1 ring-amber-300/80'
+                }`}
+                aria-hidden
+              >
+                {item.issueCount > 99 ? '99+' : item.issueCount}
               </span>
             ) : null}
             {item.badge ? (

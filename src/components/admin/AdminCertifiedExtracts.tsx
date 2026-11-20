@@ -23,6 +23,8 @@ type Props = {
   canManage: boolean;
   propertyLabel: (id: number) => string;
   onError: (message: string) => void;
+  /** When true, render tools without nested card / show-hide chrome. */
+  embedded?: boolean;
 };
 
 export function AdminCertifiedExtracts({
@@ -30,12 +32,13 @@ export function AdminCertifiedExtracts({
   canManage,
   propertyLabel,
   onError,
+  embedded = false,
 }: Props) {
   const { t, locale } = useI18n();
   const { prompt, dialog } = useAppConfirm(t('common.close'));
   const [rows, setRows] = useState<ExtractRow[]>([]);
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(embedded);
 
   const reload = useCallback(async () => {
     if (!canManage) return;
@@ -98,22 +101,8 @@ export function AdminCertifiedExtracts({
 
   const pending = rows.filter((r) => r.certified_request_status === 'requested').length;
 
-  return (
-    <AdminCard>
-      {dialog}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-sm text-secondary">
-          {t('xfer.certifiedAdminTitle')} ({pending})
-        </div>
-        <AdminSecondaryButton type="button" onClick={() => setOpen((v) => !v)}>
-          {open ? t('xfer.hide') : t('xfer.show')}
-        </AdminSecondaryButton>
-      </div>
-      <p className="mt-2 text-xs text-muted">{t('xfer.certifiedAdminLead')}</p>
-      <AdminInlineAlert tone="info">{t('xfer.certifiedNoFakeSign')}</AdminInlineAlert>
-
-      {open && (
-        <div className="mt-3 space-y-2">
+  const list = open ? (
+        <div className={embedded ? 'space-y-2' : 'mt-3 space-y-2'}>
           {rows.length === 0 ? (
             <AdminEmptyState title={t('xfer.noCertifiedRequests')} />
           ) : (
@@ -157,7 +146,36 @@ export function AdminCertifiedExtracts({
             ))
           )}
         </div>
-      )}
+  ) : null;
+
+  if (embedded) {
+    return (
+      <div className="space-y-3">
+        {dialog}
+        <p className="text-xs text-muted">
+          {t('xfer.certifiedAdminLead')}
+          {pending > 0 ? ` (${pending})` : ''}
+        </p>
+        <AdminInlineAlert tone="info">{t('xfer.certifiedNoFakeSign')}</AdminInlineAlert>
+        {list}
+      </div>
+    );
+  }
+
+  return (
+    <AdminCard>
+      {dialog}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm text-secondary">
+          {t('xfer.certifiedAdminTitle')} ({pending})
+        </div>
+        <AdminSecondaryButton type="button" onClick={() => setOpen((v) => !v)}>
+          {open ? t('xfer.hide') : t('xfer.show')}
+        </AdminSecondaryButton>
+      </div>
+      <p className="mt-2 text-xs text-muted">{t('xfer.certifiedAdminLead')}</p>
+      <AdminInlineAlert tone="info">{t('xfer.certifiedNoFakeSign')}</AdminInlineAlert>
+      {list}
     </AdminCard>
   );
 }

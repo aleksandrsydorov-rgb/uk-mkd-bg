@@ -29,6 +29,14 @@ import {
 export const OWNERSHIP_TYPES = ['sole', 'shared'] as const;
 export type OwnershipType = (typeof OWNERSHIP_TYPES)[number];
 
+/** Canonical stored purpose values on `properties.purpose` (BG Book source language). */
+export const BOOK_PURPOSE_VALUES = ['Жилое', 'Коммерческое'] as const;
+export type BookPurposeValue = (typeof BOOK_PURPOSE_VALUES)[number];
+
+export function isBookPurposeValue(raw: string): raw is BookPurposeValue {
+  return (BOOK_PURPOSE_VALUES as readonly string[]).includes(raw);
+}
+
 export const BOOK_ENTITY_KINDS = ['natural_person', 'legal_entity', 'sole_trader'] as const;
 export type BookEntityKind = (typeof BOOK_ENTITY_KINDS)[number];
 
@@ -122,6 +130,12 @@ export type PropertyBookListRow = {
   needs_clarification?: boolean;
   /** Post-transfer review mark; cleared only via admin_clear_property_book_review_required. */
   book_review_required?: boolean;
+  /** First admin approval of Book source card (distinct from field incompleteness). */
+  book_card_approved?: boolean;
+  book_card_approved_at?: string | null;
+  /** Pre-scheme cabinet access; not a formal first-approval event. */
+  book_card_legacy_access?: boolean;
+  book_card_version?: number | null;
   clarification?: {
     needs_clarification?: boolean;
     book_review_required?: boolean;

@@ -32,6 +32,7 @@ export function ApartmentCombobox({
   disabled = false,
   required = false,
   className = '',
+  'aria-labelledby': ariaLabelledBy,
 }: {
   properties: ApartmentOption[];
   value: number | '';
@@ -39,6 +40,7 @@ export function ApartmentCombobox({
   disabled?: boolean;
   required?: boolean;
   className?: string;
+  'aria-labelledby'?: string;
 }) {
   const { t } = useI18n();
   const listId = useId();
@@ -94,6 +96,8 @@ export function ApartmentCombobox({
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={activeId}
+          aria-labelledby={ariaLabelledBy}
+          aria-required={required || undefined}
           disabled={disabled}
           className={adminFieldClass}
           placeholder={t('admin.aptSearchPlaceholder')}
@@ -142,8 +146,9 @@ export function ApartmentCombobox({
             <li className="px-3 py-2 text-sm text-muted">{t('admin.aptSearchEmpty')}</li>
           ) : (
             filtered.map((property, index) => {
-              const label = apartmentOptionLabel(property, t);
-              const chunks = highlightPropertyMatch(label, query);
+              const identity = formatPropertyIdentity(property, t);
+              const owner = (property.owner_name ?? '').trim();
+              const chunks = highlightPropertyMatch(identity, query);
               const isActive = index === active;
               const isSelected = property.id === value;
               return (
@@ -152,6 +157,7 @@ export function ApartmentCombobox({
                   id={`${listId}-${property.id}`}
                   role="option"
                   aria-selected={isSelected}
+                  aria-label={owner ? `${identity} — ${owner}` : identity}
                   className={`cursor-pointer px-3 py-2 text-sm ${isActive ? 'bg-hover text-foreground' : 'text-secondary'}`}
                   onMouseEnter={() => setActive(index)}
                   onMouseDown={(event) => {
@@ -159,15 +165,18 @@ export function ApartmentCombobox({
                     choose(property.id);
                   }}
                 >
-                  {chunks.map((chunk, i) =>
-                    chunk.match ? (
-                      <mark key={i} className="rounded-sm bg-accent/15 px-0.5 text-foreground">
-                        {chunk.text}
-                      </mark>
-                    ) : (
-                      <span key={i}>{chunk.text}</span>
-                    )
-                  )}
+                  <div>
+                    {chunks.map((chunk, i) =>
+                      chunk.match ? (
+                        <mark key={i} className="rounded-sm bg-accent/15 px-0.5 text-foreground">
+                          {chunk.text}
+                        </mark>
+                      ) : (
+                        <span key={i}>{chunk.text}</span>
+                      ),
+                    )}
+                  </div>
+                  {owner ? <div className="mt-0.5 text-xs text-muted">{owner}</div> : null}
                 </li>
               );
             })

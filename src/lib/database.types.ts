@@ -1596,6 +1596,60 @@ export interface Database {
         };
         Relationships: [];
       };
+      property_owner_access_email_changes: {
+        Row: {
+          id: number;
+          property_id: number;
+          registry_people_id: number;
+          old_email: string | null;
+          new_email: string;
+          status: string;
+          initiated_by_email: string;
+          note: string | null;
+          confirmation_token_hash: string | null;
+          confirmation_expires_at: string | null;
+          confirmed_at: string | null;
+          confirmed_by: string | null;
+          confirmation_method: string | null;
+          access_switched_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: number;
+          property_id: number;
+          registry_people_id: number;
+          old_email?: string | null;
+          new_email: string;
+          status?: string;
+          initiated_by_email: string;
+          note?: string | null;
+          confirmation_token_hash?: string | null;
+          confirmation_expires_at?: string | null;
+          confirmed_at?: string | null;
+          confirmed_by?: string | null;
+          confirmation_method?: string | null;
+          access_switched_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: number;
+          property_id?: number;
+          registry_people_id?: number;
+          old_email?: string | null;
+          new_email?: string;
+          status?: string;
+          initiated_by_email?: string;
+          note?: string | null;
+          confirmation_token_hash?: string | null;
+          confirmation_expires_at?: string | null;
+          confirmed_at?: string | null;
+          confirmed_by?: string | null;
+          confirmation_method?: string | null;
+          access_switched_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       property_absence_periods: {
         Row: {
           id: number;
@@ -4585,6 +4639,10 @@ export interface Database {
         Args: { p_document_id: string };
         Returns: Database['public']['Tables']['building_documents']['Row'];
       };
+      admin_cleanup_unlinked_building_document_attempt: {
+        Args: { p_document_id: string; p_storage_path: string };
+        Returns: Json;
+      };
       publish_general_meeting: {
         Args: { p_meeting_id: string };
         Returns: Database['public']['Tables']['general_meetings']['Row'];
@@ -6457,7 +6515,38 @@ export interface Database {
         }[];
       };
       admin_save_property_book_card_owners: {
-        Args: { p_property_id: number; p_owners: unknown };
+        Args: {
+          p_property_id: number;
+          p_owners: unknown;
+          p_expected_version?: number | null;
+        };
+        Returns: Record<string, unknown>;
+      };
+      admin_approve_property_book_card: {
+        Args: {
+          p_property_id: number;
+          p_expected_version?: number | null;
+        };
+        Returns: Record<string, unknown>;
+      };
+      admin_request_owner_access_email_change: {
+        Args: {
+          p_registry_people_id: number;
+          p_new_email: string;
+          p_note?: string | null;
+        };
+        Returns: Record<string, unknown>;
+      };
+      admin_confirm_owner_access_email_change: {
+        Args: {
+          p_change_id: number;
+          p_confirmation_token?: string | null;
+          p_attestation_note?: string | null;
+        };
+        Returns: Record<string, unknown>;
+      };
+      admin_cancel_owner_access_email_change: {
+        Args: { p_change_id: number };
         Returns: Record<string, unknown>;
       };
       admin_clear_property_book_review_required: {

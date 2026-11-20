@@ -11,6 +11,7 @@ import {
   OWNERSHIP_CHANGE_REASONS,
   emptyRosterOwner,
   formsToTargetOwners,
+  isBuildingDocumentsRegisterFailure,
   isMissingRpcError,
   targetOwnersToForms,
   validateRosterForms,
@@ -21,33 +22,39 @@ import { toUserFacingMessage } from '@/lib/userFacingError';
 import { OwnershipRosterEditor } from '@/components/ownership/OwnershipRosterEditor';
 import { AdminOwnershipStage3Panel } from '@/components/admin/AdminOwnershipStage3Panel';
 import { AdminCertifiedExtracts } from '@/components/admin/AdminCertifiedExtracts';
+import { ApartmentCombobox } from '@/components/admin/ApartmentCombobox';
+import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import {
   BUILDING_DOCUMENTS_BUCKET,
   MAX_BUILDING_DOCUMENT_BYTES,
   buildPrivateStoragePath,
 } from '@/lib/buildingDocuments';
 import {
-  AdminCard,
   AdminEmptyState,
   AdminInlineAlert,
   AdminMetricCard,
-  AdminPageHeader,
   AdminPrimaryButton,
   AdminSecondaryButton,
+  adminCardClass,
+  adminCardPad,
   adminFieldClass,
+  adminTableCellClass,
+  adminTableHeadRowClass,
+  adminTableRowClass,
 } from '@/components/admin/AdminUi';
 import { AppFilePicker, formatAcceptHint, formatFileSizeMb } from '@/components/ui/AppFilePicker';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
+import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import { WorkplaceCardShell } from '@/components/ui/WorkplaceCardShell';
 import {
   OwnershipCompare,
   OwnershipHint,
-  OwnershipProcessSteps,
-  OwnershipSectionCard,
-  OwnershipTransferCard,
   OwnershipWizardSteps,
   ownerDisplayName,
   rosterDisplayName,
 } from '@/components/ownership/OwnershipTransferUi';
+
+type PanelTab = 'requests' | 'create' | 'correction' | 'linked' | 'certified';
 
 type DebtStatus = {
   overdue_unpaid_eur?: number;
@@ -60,6 +67,9 @@ type PropertyOpt = {
   id: number;
   apartment_number: string | number | null;
   ideal_parts_percent: number | null;
+  section_code?: string | null;
+  block_code?: string | null;
+  owner_name?: string | null;
 };
 
 type Props = {
@@ -114,9 +124,11 @@ export function AdminOwnershipTransfers({
   onError,
 }: Props) {
   const { t, locale } = useI18n();
-  const { prompt, dialog } = useAppConfirm(t('common.close'));
+  const { prompt, confirm, dialog } = useAppConfirm(t('common.close'));
   const [busyId, setBusyId] = useState<number | null>(null);
   const [approveId, setApproveId] = useState<number | null>(null);
+  const [panelTab, setPanelTab] = useState<PanelTab>('requests');
+  const savedScrollTop = useRef(0);
   const [roster, setRoster] = useState<RosterOwnerForm[]>([emptyRosterOwner()]);
   const [legalDate, setLegalDate] = useState('');
   const [changeReason, setChangeReason] = useState<OwnershipChangeReason>('sale');
@@ -125,7 +137,7 @@ export function AdminOwnershipTransfers({
   const [docDate, setDocDate] = useState('');
   const [docFile, setDocFile] = useState<File | null>(null);
   const [uploadedPath, setUploadedPath] = useState<string | null>(null);
-  const [adminInitOpen, setAdminInitOpen] = useState(false);
+  const [uploadedDocId, setUploadedDocId] = useState<string | null>(null);
   const [initStep, setInitStep] = useState(0);
   const [initPropertyId, setInitPropertyId] = useState('');
   const [initCurrentOwners, setInitCurrentOwners] = useState<OwnershipTargetOwner[]>([]);
@@ -134,13 +146,15 @@ export function AdminOwnershipTransfers({
   const [initReason, setInitReason] = useState<OwnershipChangeReason>('sale');
   const [initNote, setInitNote] = useState('');
   const [initError, setInitError] = useState<string | null>(null);
-  const [correctionOpen, setCorrectionOpen] = useState(false);
   const [corrPropertyId, setCorrPropertyId] = useState('');
   const [corrRoster, setCorrRoster] = useState<RosterOwnerForm[]>([emptyRosterOwner()]);
   const [corrReason, setCorrReason] = useState('');
   const [corrEvidenceNote, setCorrEvidenceNote] = useState('');
   const [corrFile, setCorrFile] = useState<File | null>(null);
-  const [linkedOpen, setLinkedOpen] = useState(false);
+  const [corrAttempted, setCorrAttempted] = useState(false);
+  const [initRosterAttempted, setInitRosterAttempted] = useState(false);
+  const [linkedRosterAttempted, setLinkedRosterAttempted] = useState(false);
+  const [approveRosterAttempted, setApproveRosterAttempted] = useState(false);
   const [linkedSourceId, setLinkedSourceId] = useState('');
   const [linkedRoster, setLinkedRoster] = useState<RosterOwnerForm[]>([emptyRosterOwner()]);
   const [linkedNote, setLinkedNote] = useState('');
@@ -258,7 +272,45 @@ export function AdminOwnershipTransfers({
     };
   }, [approveId, approvePropertyId, supabase]);
 
-  async function uploadSupportingDoc(file: File, titlePrefix: string): Promise<string> {
+  type SupportingDocAttempt = { storagePath: string; documentId: string };
+
+  /**
+   * Remove artifacts created by this approve attempt only when still unlinked.
+   * Never deletes paths/docs already referenced by other durable records.
+   */
+  async function cleanupUnlinkedSupportingAttempt(attempt: SupportingDocAttempt | null) {
+    if (!attempt?.storagePath) return;
+    try {
+      const { data, error } = await supabase.rpc('admin_cleanup_unlinked_building_document_attempt', {
+        p_document_id: attempt.documentId,
+        p_storage_path: attempt.storagePath,
+      });
+      if (error) {
+        console.error('[xfer approve cleanup]', error.message);
+        return;
+      }
+      const payload = (data ?? {}) as {
+        ok?: boolean;
+        reason?: string;
+        storage_safe_to_remove?: boolean;
+      };
+      if (payload.ok && payload.storage_safe_to_remove) {
+        const { error: rmErr } = await supabase.storage
+          .from(BUILDING_DOCUMENTS_BUCKET)
+          .remove([attempt.storagePath]);
+        if (rmErr) console.error('[xfer approve cleanup storage]', rmErr.message);
+      } else if (payload.reason === 'referenced') {
+        console.error('[xfer approve cleanup] skipped: path already referenced');
+      }
+    } catch (cleanupErr: unknown) {
+      console.error(
+        '[xfer approve cleanup]',
+        cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)
+      );
+    }
+  }
+
+  async function uploadSupportingDoc(file: File, titlePrefix: string): Promise<SupportingDocAttempt> {
     if (file.size > MAX_BUILDING_DOCUMENT_BYTES) {
       throw new Error(t('docs.fileTooLarge'));
     }
@@ -286,10 +338,18 @@ export function AdminOwnershipTransfers({
       created_by_email: sessionEmail,
     });
     if (docErr) {
-      await supabase.storage.from(BUILDING_DOCUMENTS_BUCKET).remove([built.storagePath]);
-      throw new Error(docErr.message);
+      // Insert never linked this path — safe to drop this attempt's storage object.
+      await cleanupUnlinkedSupportingAttempt({
+        storagePath: built.storagePath,
+        documentId: built.objectId,
+      });
+      const err = new Error(docErr.message) as Error & { code?: string; details?: string; hint?: string };
+      err.code = typeof docErr.code === 'string' ? docErr.code : undefined;
+      err.details = typeof docErr.details === 'string' ? docErr.details : undefined;
+      err.hint = typeof docErr.hint === 'string' ? docErr.hint : undefined;
+      throw err;
     }
-    return built.storagePath;
+    return { storagePath: built.storagePath, documentId: built.objectId };
   }
 
   async function handleApprove(tr: OwnerTransfer) {
@@ -300,6 +360,7 @@ export function AdminOwnershipTransfers({
     const ideal = propertyIdealParts(tr.property_id);
     const validation = validateRosterForms(roster, ideal);
     if (!validation.ok) {
+      setApproveRosterAttempted(true);
       onError(t('xfer.errRosterInvalid'));
       return;
     }
@@ -312,11 +373,19 @@ export function AdminOwnershipTransfers({
       return;
     }
     setBusyId(tr.id);
+    let attempt: SupportingDocAttempt | null =
+      uploadedPath && uploadedDocId
+        ? { storagePath: uploadedPath, documentId: uploadedDocId }
+        : null;
+    let createdThisCall = false;
     try {
       let path = uploadedPath;
       if (docFile) {
-        path = await uploadSupportingDoc(docFile, `Ownership ${tr.id}`);
-        setUploadedPath(path);
+        attempt = await uploadSupportingDoc(docFile, `Ownership ${tr.id}`);
+        createdThisCall = true;
+        path = attempt.storagePath;
+        setUploadedPath(attempt.storagePath);
+        setUploadedDocId(attempt.documentId);
       }
       if (!path) {
         onError(t('xfer.errDocUploadRequired'));
@@ -335,9 +404,19 @@ export function AdminOwnershipTransfers({
       });
       if (error) throw error;
       setApproveId(null);
+      setUploadedPath(null);
+      setUploadedDocId(null);
+      setDocFile(null);
       await onChanged();
     } catch (e: unknown) {
+      // Approve failed after this attempt registered a doc/path: drop only unlinked artifacts.
+      if (createdThisCall || (attempt && uploadedPath === attempt.storagePath)) {
+        await cleanupUnlinkedSupportingAttempt(attempt);
+        setUploadedPath(null);
+        setUploadedDocId(null);
+      }
       if (isMissingRpcError(e)) onError(t('xfer.errMigrationRequired'));
+      else if (isBuildingDocumentsRegisterFailure(e)) onError(t('xfer.errApproveDocumentRegister'));
       else onError(toUserFacingMessage(e, t, { fallback: t('xfer.errApprove') }));
     } finally {
       setBusyId(null);
@@ -348,6 +427,7 @@ export function AdminOwnershipTransfers({
     if (!canManage) return;
     const ideal = propertyIdealParts(tr.property_id);
     if (!validateRosterForms(roster, ideal).ok) {
+      setApproveRosterAttempted(true);
       onError(t('xfer.errRosterInvalid'));
       return;
     }
@@ -432,6 +512,7 @@ export function AdminOwnershipTransfers({
     setInitReason('sale');
     setInitNote('');
     setInitError(null);
+    setInitRosterAttempted(false);
   }
 
   async function selectInitProperty(rawId: string) {
@@ -471,6 +552,7 @@ export function AdminOwnershipTransfers({
     if (from === 2) {
       const ideal = propertyIdealParts(Number(initPropertyId) || 0);
       if (!validateRosterForms(initRoster, ideal).ok) {
+        setInitRosterAttempted(true);
         setInitError(t('xfer.errRosterInvalid'));
         return false;
       }
@@ -492,6 +574,7 @@ export function AdminOwnershipTransfers({
     }
     const ideal = propertyIdealParts(propertyId);
     if (!validateRosterForms(initRoster, ideal).ok) {
+      setInitRosterAttempted(true);
       setInitError(t('xfer.errRosterInvalid'));
       setInitStep(2);
       onError(t('xfer.errRosterInvalid'));
@@ -509,8 +592,8 @@ export function AdminOwnershipTransfers({
         p_as_admin: true,
       });
       if (error) throw error;
-      setAdminInitOpen(false);
       resetAdminInitiate();
+      setPanelTab('requests');
       await onChanged();
     } catch (err: unknown) {
       const message = isMissingRpcError(err)
@@ -535,6 +618,7 @@ export function AdminOwnershipTransfers({
   async function handleCorrection(e: React.FormEvent) {
     e.preventDefault();
     if (!canManage) return;
+    setCorrAttempted(true);
     const propertyId = Number(corrPropertyId);
     if (!propertyId || !corrReason.trim()) {
       onError(t('xfer.errCorrectionReason'));
@@ -550,20 +634,27 @@ export function AdminOwnershipTransfers({
       return;
     }
     setBusyId(-2);
+    let attempt: SupportingDocAttempt | null = null;
     try {
-      const evidencePath = await uploadSupportingDoc(corrFile, `Book correction ${propertyId}`);
+      attempt = await uploadSupportingDoc(corrFile, `Book correction ${propertyId}`);
       const { error } = await supabase.rpc('admin_record_ownership_correction', {
         p_property_id: propertyId,
         p_after_owners: formsToTargetOwners(corrRoster) as unknown as Json,
         p_reason: corrReason.trim(),
-        p_evidence_document_path: evidencePath,
+        p_evidence_document_path: attempt.storagePath,
         p_evidence_note: corrEvidenceNote.trim() || null,
       });
       if (error) throw error;
-      setCorrectionOpen(false);
       setCorrFile(null);
+      setCorrPropertyId('');
+      setCorrReason('');
+      setCorrEvidenceNote('');
+      setCorrRoster([emptyRosterOwner()]);
+      setCorrAttempted(false);
+      setPanelTab('requests');
       await onChanged();
     } catch (err: unknown) {
+      if (attempt) await cleanupUnlinkedSupportingAttempt(attempt);
       if (isMissingRpcError(err)) onError(t('xfer.errMigrationRequired'));
       else onError(toUserFacingMessage(err, t, { fallback: t('xfer.errCorrection') }));
     } finally {
@@ -616,31 +707,32 @@ export function AdminOwnershipTransfers({
     }
     const ideal = propertyIdealParts(source.property_id);
     if (!validateRosterForms(linkedRoster, ideal).ok) {
+      setLinkedRosterAttempted(true);
       onError(t('xfer.errRosterInvalid'));
       return;
     }
     setBusyId(-3);
+    let attempt: SupportingDocAttempt | null = null;
     try {
-      const evidencePath = await uploadSupportingDoc(
-        linkedFile,
-        `Linked correction of #${sourceId}`
-      );
+      attempt = await uploadSupportingDoc(linkedFile, `Linked correction of #${sourceId}`);
       const { error } = await supabase.rpc('admin_submit_linked_ownership_correction', {
         p_approved_transfer_id: sourceId,
         p_target_owners: formsToTargetOwners(linkedRoster) as unknown as Json,
         p_document_type: linkedDocType.trim(),
         p_document_number: linkedDocNumber.trim(),
         p_document_date: linkedDocDate,
-        p_supporting_document_path: evidencePath,
+        p_supporting_document_path: attempt.storagePath,
         p_legal_effective_date: linkedLegalDate || null,
         p_note: linkedNote.trim(),
       });
       if (error) throw error;
-      setLinkedOpen(false);
       setLinkedSourceId('');
       setLinkedFile(null);
+      setLinkedNote('');
+      setPanelTab('requests');
       await onChanged();
     } catch (err: unknown) {
+      if (attempt) await cleanupUnlinkedSupportingAttempt(attempt);
       if (isMissingRpcError(err)) onError(t('xfer.errMigrationRequired'));
       else onError(toUserFacingMessage(err, t, { fallback: t('xfer.errLinkedCorrection') }));
     } finally {
@@ -649,687 +741,838 @@ export function AdminOwnershipTransfers({
   }
 
   const pendingTotal = rpcPendingCount ?? pendingCount;
+  const approvedTotal = transfers.filter((tr) => tr.status === 'утверждена').length;
+  const approveTransfer = approveId == null ? null : transfers.find((x) => x.id === approveId) ?? null;
+
+  function rememberScroll() {
+    const work = document.querySelector<HTMLElement>('[data-workplace-work-area="true"]');
+    savedScrollTop.current = work?.scrollTop ?? window.scrollY;
+  }
+
+  function restoreScroll() {
+    requestAnimationFrame(() => {
+      const work = document.querySelector<HTMLElement>('[data-workplace-work-area="true"]');
+      if (work) work.scrollTop = savedScrollTop.current;
+      else window.scrollTo({ top: savedScrollTop.current });
+    });
+  }
+
+  function createDirty() {
+    return (
+      initStep > 0 ||
+      Boolean(initPropertyId) ||
+      Boolean(initNote.trim()) ||
+      initRoster.some(
+        (o) =>
+          o.first_name.trim() ||
+          o.last_name.trim() ||
+          o.email.trim() ||
+          o.entity_name.trim(),
+      )
+    );
+  }
+
+  function correctionDirty() {
+    return Boolean(corrPropertyId) || Boolean(corrReason.trim()) || Boolean(corrFile);
+  }
+
+  function linkedDirty() {
+    return Boolean(linkedSourceId) || Boolean(linkedNote.trim()) || Boolean(linkedFile);
+  }
+
+  async function requestPanelTab(next: PanelTab) {
+    if (next === panelTab) return;
+    if (!canManage && next !== 'requests') return;
+
+    const leavingDirty =
+      (panelTab === 'create' && createDirty()) ||
+      (panelTab === 'correction' && correctionDirty()) ||
+      (panelTab === 'linked' && linkedDirty());
+
+    if (leavingDirty) {
+      const ok = await confirm({
+        title: t('common.close'),
+        description: t('xfer.leaveTabConfirm'),
+        confirmLabel: t('common.close'),
+        cancelLabel: t('common.cancel'),
+        tone: 'default',
+      });
+      if (!ok) return;
+      if (panelTab === 'create') resetAdminInitiate();
+      if (panelTab === 'correction') {
+        setCorrPropertyId('');
+        setCorrReason('');
+        setCorrEvidenceNote('');
+        setCorrFile(null);
+        setCorrRoster([emptyRosterOwner()]);
+        setCorrAttempted(false);
+      }
+      if (panelTab === 'linked') {
+        setLinkedSourceId('');
+        setLinkedNote('');
+        setLinkedFile(null);
+        setLinkedRosterAttempted(false);
+      }
+    }
+
+    if (next === 'create' && panelTab !== 'create') {
+      resetAdminInitiate();
+    }
+    setPanelTab(next);
+  }
+
+  function openApprove(trId: number) {
+    rememberScroll();
+    setApproveRosterAttempted(false);
+    setApproveId(trId);
+  }
+
+  function closeApprove() {
+    setApproveId(null);
+    setApproveRosterAttempted(false);
+    restoreScroll();
+  }
+
+  function openLinkedFromRow(transferId: number) {
+    setLinkedSourceId(String(transferId));
+    loadApprovedIntoLinked(transferId);
+    setPanelTab('linked');
+  }
+
+  const panelItems = [
+    { id: 'requests', label: t('xfer.tabRequests') },
+    ...(canManage
+      ? [
+          { id: 'create', label: t('xfer.tabNewTransfer') },
+          { id: 'correction', label: t('xfer.tabBookCorrection') },
+          { id: 'linked', label: t('xfer.tabLinkedCorrection') },
+          { id: 'certified', label: t('xfer.tabCertifiedExtract') },
+        ]
+      : []),
+  ];
+
+  const createForm = (
+    <form
+      onSubmit={(e) => {
+        if (initStep < 3) {
+          e.preventDefault();
+          return;
+        }
+        void handleAdminInitiate(e);
+      }}
+      className={`${adminCardClass} ${adminCardPad} space-y-4`}
+    >
+      <OwnershipWizardSteps
+        steps={[
+          t('xfer.adminStepApt'),
+          t('xfer.adminStepCurrent'),
+          t('xfer.adminStepNew'),
+          t('xfer.adminStepReview'),
+        ]}
+        current={initStep}
+      />
+
+      {initError ? <AdminInlineAlert tone="danger">{initError}</AdminInlineAlert> : null}
+
+      {initStep === 0 ? (
+        <div className="space-y-3">
+          <label className="grid gap-1 text-sm text-secondary">
+            {t('xfer.adminStepApt')}
+            <ApartmentCombobox
+              className="mt-0"
+              properties={properties}
+              value={initPropertyId ? Number(initPropertyId) : ''}
+              onChange={(id) => void selectInitProperty(id === '' ? '' : String(id))}
+              required
+            />
+          </label>
+          <OwnershipHint>{t('xfer.adminStepAptText')}</OwnershipHint>
+        </div>
+      ) : null}
+
+      {initStep === 1 ? (
+        <div className="space-y-3">
+          <p className="text-sm font-medium text-foreground">
+            {(() => {
+              const selected = properties.find((p) => String(p.id) === initPropertyId);
+              return selected
+                ? formatPropertyIdentity(selected, t)
+                : t('picker.apt', { n: initPropertyId });
+            })()}
+          </p>
+          {initCurrentLoading ? (
+            <p className="text-sm text-muted">{t('common.loading')}</p>
+          ) : initCurrentOwners.length === 0 ? (
+            <AdminEmptyState title={t('xfer.adminNoCurrentOwners')} />
+          ) : (
+            <ul className="space-y-1.5">
+              {initCurrentOwners.map((owner, idx) => (
+                <li
+                  key={`${owner.email}-${idx}`}
+                  className="rounded-xl border border-border bg-surface-secondary/40 px-3 py-2"
+                >
+                  <p className="text-sm font-medium text-foreground">{ownerDisplayName(owner)}</p>
+                  <p className="text-xs text-muted">
+                    {owner.email || '—'} · {t('xfer.sharePercent')}: {owner.ownership_share_percent}% ·{' '}
+                    {t('xfer.idealParts')}: {owner.ideal_parts_percent}%
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <OwnershipHint>{t('xfer.adminStepCurrentText')}</OwnershipHint>
+        </div>
+      ) : null}
+
+      {initStep === 2 ? (
+        <div className="space-y-3">
+          <label className="grid gap-1 text-sm text-secondary">
+            {t('xfer.adminStepReason')}
+            <select
+              className={adminFieldClass}
+              value={initReason}
+              onChange={(e) => setInitReason(e.target.value as OwnershipChangeReason)}
+            >
+              {OWNERSHIP_CHANGE_REASONS.filter((r) => r !== 'correction').map((r) => (
+                <option key={r} value={r}>
+                  {reasonLabel(r, t)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <OwnershipHint>{t('xfer.shareHint')}</OwnershipHint>
+          <OwnershipRosterEditor
+            owners={initRoster}
+            onChange={(next) => {
+              setInitRoster(next);
+              setInitError(null);
+            }}
+            propertyIdealParts={propertyIdealParts(Number(initPropertyId) || 0)}
+            showSummaryErrors={initRosterAttempted}
+          />
+          <textarea
+            className={adminFieldClass}
+            placeholder={t('account.phCommentUk')}
+            rows={2}
+            value={initNote}
+            onChange={(e) => setInitNote(e.target.value)}
+          />
+        </div>
+      ) : null}
+
+      {initStep === 3 ? (
+        <div className="space-y-3">
+          <div className="rounded-[14px] border border-border bg-surface-secondary/40 px-3 py-3 text-sm">
+            <p className="font-medium text-foreground">
+              {(() => {
+                const selected = properties.find((p) => String(p.id) === initPropertyId);
+                return selected
+                  ? formatPropertyIdentity(selected, t)
+                  : t('picker.apt', { n: initPropertyId });
+              })()}
+            </p>
+            <p className="mt-1 text-secondary">{reasonLabel(initReason, t)}</p>
+            {initNote.trim() ? <p className="mt-1 text-xs text-muted">{initNote}</p> : null}
+            <p className="mt-2 text-xs text-muted">
+              {t('xfer.adminReviewNewOwners')}:{' '}
+              {initRoster.map((o) => rosterDisplayName(o)).filter(Boolean).join(', ') || '—'}
+            </p>
+          </div>
+          <OwnershipCompare
+            beforeLabel={t('xfer.compareBefore')}
+            afterLabel={t('xfer.compareAfter')}
+            before={initCurrentOwners}
+            after={initRoster}
+            emptyBefore={t('xfer.compareEmptyBefore')}
+            emptyAfter={t('xfer.compareEmptyAfter')}
+            shareLabel={t('xfer.sharePercent')}
+            idealLabel={t('xfer.idealParts')}
+          />
+          <OwnershipHint>{t('xfer.adminStepReviewText')}</OwnershipHint>
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <AdminSecondaryButton
+          type="button"
+          disabled={initStep === 0 || busyId === -1}
+          onClick={() => {
+            setInitError(null);
+            setInitStep((s) => Math.max(0, s - 1));
+          }}
+        >
+          {t('common.back')}
+        </AdminSecondaryButton>
+        {initStep < 3 ? (
+          <AdminPrimaryButton
+            type="button"
+            disabled={busyId === -1 || (initStep === 0 && initCurrentLoading)}
+            onClick={() => {
+              if (!canAdvanceInitStep(initStep)) return;
+              setInitStep((s) => Math.min(3, s + 1));
+            }}
+          >
+            {t('xfer.nextStep')}
+          </AdminPrimaryButton>
+        ) : (
+          <AdminPrimaryButton type="submit" disabled={busyId === -1}>
+            {t('xfer.submitAdmin')}
+          </AdminPrimaryButton>
+        )}
+      </div>
+    </form>
+  );
+
+  const correctionForm = (
+    <form onSubmit={handleCorrection} className={`${adminCardClass} ${adminCardPad} space-y-3`}>
+      <OwnershipHint>{t('xfer.correctionLead')}</OwnershipHint>
+      <div className="grid gap-1 text-sm text-secondary">
+        <span className="xfer-field-label text-xs font-medium" id="xfer-corr-property-label">
+          {t('xfer.pickProperty')}
+          <span className="text-danger"> *</span>
+        </span>
+        <ApartmentCombobox
+          properties={properties}
+          value={corrPropertyId ? Number(corrPropertyId) : ''}
+          onChange={(id) => {
+            const raw = id === '' ? '' : String(id);
+            setCorrPropertyId(raw);
+            setCorrAttempted(false);
+            if (id !== '') void loadBookIntoCorrection(id);
+            else setCorrRoster([emptyRosterOwner()]);
+          }}
+          required
+          aria-labelledby="xfer-corr-property-label"
+        />
+      </div>
+      <label className="grid gap-1 text-sm text-secondary" htmlFor="xfer-corr-reason">
+        <span className="xfer-field-label text-xs font-medium">
+          {t('xfer.correctionReason')}
+          <span className="text-danger"> *</span>
+        </span>
+        <input
+          id="xfer-corr-reason"
+          className={adminFieldClass}
+          value={corrReason}
+          onChange={(e) => setCorrReason(e.target.value)}
+          required
+          aria-required
+        />
+      </label>
+      <OwnershipRosterEditor
+        owners={corrRoster}
+        onChange={setCorrRoster}
+        propertyIdealParts={propertyIdealParts(Number(corrPropertyId) || 0)}
+        showSummaryErrors={corrAttempted}
+      />
+      <OwnershipHint>{t('xfer.docsHintAdmin')}</OwnershipHint>
+      <AppFilePicker
+        accept=".pdf,image/*"
+        required
+        files={corrFile ? [corrFile] : []}
+        hint={t('common.fileHintFormatsSize', {
+          formats: formatAcceptHint('.pdf,image/*'),
+          size: formatFileSizeMb(MAX_BUILDING_DOCUMENT_BYTES),
+        })}
+        onChange={(picked) => setCorrFile(picked[0] ?? null)}
+      />
+      <label className="grid gap-1 text-sm text-secondary" htmlFor="xfer-corr-evidence-note">
+        <span className="xfer-field-label text-xs font-medium">{t('xfer.evidenceNote')}</span>
+        <textarea
+          id="xfer-corr-evidence-note"
+          className={adminFieldClass}
+          rows={2}
+          value={corrEvidenceNote}
+          onChange={(e) => setCorrEvidenceNote(e.target.value)}
+        />
+      </label>
+      <AdminPrimaryButton
+        type="submit"
+        disabled={busyId === -2}
+        onClick={() => setCorrAttempted(true)}
+      >
+        {t('xfer.applyCorrection')}
+      </AdminPrimaryButton>
+    </form>
+  );
+
+  const linkedForm = (
+    <form onSubmit={handleLinkedCorrection} className={`${adminCardClass} ${adminCardPad} space-y-3`}>
+      <OwnershipHint>{t('xfer.linkedLead')}</OwnershipHint>
+      <select
+        className={adminFieldClass}
+        value={linkedSourceId}
+        onChange={(e) => {
+          setLinkedSourceId(e.target.value);
+          const id = Number(e.target.value);
+          if (id) loadApprovedIntoLinked(id);
+        }}
+        required
+      >
+        <option value="">{t('xfer.pickApprovedTransfer')}</option>
+        {approvedTransfers.map((tr) => (
+          <option key={tr.id} value={tr.id}>
+            {propertyLabel(tr.property_id)} · {tr.to_owner_name}
+            {tr.legal_effective_date ? ` · ${tr.legal_effective_date}` : ''}
+          </option>
+        ))}
+      </select>
+      {approvedTransfers.length === 0 && (
+        <AdminInlineAlert tone="info">{t('xfer.noApprovedForLink')}</AdminInlineAlert>
+      )}
+      <textarea
+        className={adminFieldClass}
+        placeholder={t('xfer.linkedReason')}
+        rows={2}
+        value={linkedNote}
+        onChange={(e) => setLinkedNote(e.target.value)}
+        required
+      />
+      <OwnershipRosterEditor
+        owners={linkedRoster}
+        onChange={setLinkedRoster}
+        propertyIdealParts={
+          propertyIdealParts(
+            approvedTransfers.find((x) => x.id === Number(linkedSourceId))?.property_id ?? 0,
+          )
+        }
+        showSummaryErrors={linkedRosterAttempted}
+      />
+      <div className="grid gap-2 sm:grid-cols-2">
+        <input
+          className={adminFieldClass}
+          type="date"
+          value={linkedLegalDate}
+          onChange={(e) => setLinkedLegalDate(e.target.value)}
+          title={t('xfer.legalDate')}
+          aria-label={t('xfer.legalDate')}
+        />
+        <input
+          className={adminFieldClass}
+          placeholder={t('xfer.docType')}
+          value={linkedDocType}
+          onChange={(e) => setLinkedDocType(e.target.value)}
+          required
+          aria-label={t('xfer.docType')}
+        />
+        <input
+          className={adminFieldClass}
+          placeholder={t('xfer.docNumber')}
+          value={linkedDocNumber}
+          onChange={(e) => setLinkedDocNumber(e.target.value)}
+          required
+          aria-label={t('xfer.docNumber')}
+        />
+        <input
+          className={adminFieldClass}
+          type="date"
+          value={linkedDocDate}
+          onChange={(e) => setLinkedDocDate(e.target.value)}
+          required
+          aria-label={t('xfer.docDate')}
+        />
+      </div>
+      <AppFilePicker
+        accept=".pdf,image/*"
+        required
+        files={linkedFile ? [linkedFile] : []}
+        hint={t('common.fileHintFormatsSize', {
+          formats: formatAcceptHint('.pdf,image/*'),
+          size: formatFileSizeMb(MAX_BUILDING_DOCUMENT_BYTES),
+        })}
+        onChange={(picked) => setLinkedFile(picked[0] ?? null)}
+      />
+      <AdminInlineAlert tone="warning">{t('xfer.linkedImmutableNote')}</AdminInlineAlert>
+      <AdminPrimaryButton type="submit" disabled={busyId === -3 || !linkedSourceId}>
+        {t('xfer.submitLinkedCorrection')}
+      </AdminPrimaryButton>
+    </form>
+  );
 
   return (
     <div className="space-y-4">
       {dialog}
-      <AdminPageHeader
-        title={t('admin.transfers')}
-        secondary={t('xfer.adminLead', { n: pendingTotal })}
+
+      <SectionPanelTabs
+        aria-label={t('admin.transfers')}
+        value={panelTab}
+        onChange={(id) => void requestPanelTab(id as PanelTab)}
+        items={panelItems}
       />
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <AdminMetricCard
-          label={t('xfer.metricPending')}
-          value={String(pendingTotal)}
-          secondary={t('xfer.metricPendingHint')}
-          alert={pendingTotal > 0}
-        />
-        <AdminMetricCard
-          label={t('xfer.metricApproved')}
-          value={String(transfers.filter((tr) => tr.status === 'утверждена').length)}
-        />
-        <AdminMetricCard
-          label={t('xfer.metricTotal')}
-          value={String(transfers.length)}
-        />
-      </div>
-
-      <OwnershipProcessSteps
-        steps={[
-          { title: t('xfer.adminStepApt'), text: t('xfer.adminStepAptText') },
-          { title: t('xfer.adminStepCurrent'), text: t('xfer.adminStepCurrentText') },
-          { title: t('xfer.adminStepNew'), text: t('xfer.adminStepNewText') },
-          { title: t('xfer.adminStepReview'), text: t('xfer.adminStepReviewText') },
-        ]}
-      />
-
-      <AdminInlineAlert tone="info">{t('xfer.debtGateNote')}</AdminInlineAlert>
       {rpcMissing ? (
         <AdminInlineAlert tone="warning">{t('xfer.migrationPending')}</AdminInlineAlert>
       ) : null}
 
-      <OwnershipSectionCard title={t('xfer.stage3Title')} description={t('xfer.stage3Lead')}>
-        <AdminOwnershipStage3Panel
-          supabase={supabase}
-          properties={properties}
-          canManage={canManage}
-          sessionEmail={sessionEmail}
-          onError={onError}
-          onChanged={onChanged}
-        />
-      </OwnershipSectionCard>
-
-      <OwnershipSectionCard
-        title={t('xfer.certifiedAdminTitle')}
-        description={t('xfer.certifiedAdminLead')}
-      >
-        <AdminCertifiedExtracts
-          supabase={supabase}
-          canManage={canManage}
-          propertyLabel={propertyLabel}
-          onError={onError}
-        />
-      </OwnershipSectionCard>
-
-      {canManage && (
-        <OwnershipSectionCard
-          title={t('xfer.adminInitiate')}
-          description={t('xfer.adminInitiateLead')}
-          open={adminInitOpen}
-          onOpenChange={(open) => {
-            setAdminInitOpen(open);
-            if (!open) resetAdminInitiate();
-          }}
-        >
-          <form
-            onSubmit={(e) => {
-              if (initStep < 3) {
-                e.preventDefault();
-                return;
-              }
-              void handleAdminInitiate(e);
-            }}
-            className="space-y-4"
-          >
-            <OwnershipWizardSteps
-              steps={[
-                t('xfer.adminStepApt'),
-                t('xfer.adminStepCurrent'),
-                t('xfer.adminStepNew'),
-                t('xfer.adminStepReview'),
-              ]}
-              current={initStep}
+      {panelTab === 'requests' ? (
+        <>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <AdminMetricCard label={t('xfer.metricTotal')} value={String(transfers.length)} />
+            <AdminMetricCard
+              label={t('xfer.metricPending')}
+              value={String(pendingTotal)}
+              alert={pendingTotal > 0}
             />
+            <AdminMetricCard label={t('xfer.metricApproved')} value={String(approvedTotal)} />
+          </div>
 
-            {initError ? <AdminInlineAlert tone="danger">{initError}</AdminInlineAlert> : null}
-
-            {initStep === 0 ? (
-              <div className="space-y-3">
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('xfer.adminStepApt')}
-                  <select
-                    className={adminFieldClass}
-                    value={initPropertyId}
-                    onChange={(e) => void selectInitProperty(e.target.value)}
-                    required
-                  >
-                    <option value="">{t('xfer.pickProperty')}</option>
-                    {properties.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {t('picker.apt', { n: p.apartment_number ?? p.id })}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <OwnershipHint>{t('xfer.adminStepAptText')}</OwnershipHint>
+          {canManage ? (
+            <details className="rounded-xl border border-border bg-surface-secondary/30 px-3 py-2">
+              <summary className="cursor-pointer text-sm font-medium text-foreground">
+                {t('xfer.stage3Title')}
+              </summary>
+              <div className="mt-3 space-y-3">
+                <AdminInlineAlert tone="info">{t('xfer.debtGateNote')}</AdminInlineAlert>
+                <AdminOwnershipStage3Panel
+                  supabase={supabase}
+                  properties={properties}
+                  canManage={canManage}
+                  sessionEmail={sessionEmail}
+                  onError={onError}
+                  onChanged={onChanged}
+                  embedded
+                />
               </div>
-            ) : null}
+            </details>
+          ) : null}
 
-            {initStep === 1 ? (
-              <div className="space-y-3">
-                <p className="text-sm font-medium text-foreground">
-                  {t('picker.apt', {
-                    n:
-                      properties.find((p) => String(p.id) === initPropertyId)?.apartment_number ??
-                      initPropertyId,
-                  })}
-                </p>
-                {initCurrentLoading ? (
-                  <p className="text-sm text-muted">{t('common.loading')}</p>
-                ) : initCurrentOwners.length === 0 ? (
-                  <AdminEmptyState title={t('xfer.adminNoCurrentOwners')} />
-                ) : (
-                  <ul className="space-y-1.5">
-                    {initCurrentOwners.map((owner, idx) => (
-                      <li
-                        key={`${owner.email}-${idx}`}
-                        className="rounded-xl border border-border bg-surface-secondary/40 px-3 py-2"
+          <section className={`${adminCardClass} ${adminCardPad} space-y-3`}>
+            <h2 className="text-sm font-semibold text-foreground">{t('xfer.requestsRegistryTitle')}</h2>
+            {transfers.length === 0 ? (
+              <AdminEmptyState title={t('xfer.emptyShort')} />
+            ) : (
+              <>
+                <div className="space-y-1.5 md:hidden">
+                  {transfers.map((tr) => {
+                    const afterOwners = asTargetOwners(tr.target_owners);
+                    const afterTitle = afterOwners?.length
+                      ? afterOwners.map(ownerDisplayName).join(', ')
+                      : tr.to_owner_name;
+                    return (
+                      <div
+                        key={tr.id}
+                        className="rounded-xl border border-border bg-surface-secondary/30 px-3 py-2.5"
                       >
-                        <p className="text-sm font-medium text-foreground">
-                          {ownerDisplayName(owner)}
+                        <p className="text-sm font-semibold text-foreground">
+                          {propertyLabel(tr.property_id)}
                         </p>
                         <p className="text-xs text-muted">
-                          {owner.email || '—'} · {t('xfer.sharePercent')}:{' '}
-                          {owner.ownership_share_percent}% · {t('xfer.idealParts')}:{' '}
-                          {owner.ideal_parts_percent}%
+                          {tr.from_owner_name ?? '—'} → {afterTitle}
                         </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <OwnershipHint>{t('xfer.adminStepCurrentText')}</OwnershipHint>
-              </div>
-            ) : null}
-
-            {initStep === 2 ? (
-              <div className="space-y-3">
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('xfer.adminStepReason')}
-                  <select
-                    className={adminFieldClass}
-                    value={initReason}
-                    onChange={(e) => setInitReason(e.target.value as OwnershipChangeReason)}
-                  >
-                    {OWNERSHIP_CHANGE_REASONS.filter((r) => r !== 'correction').map((r) => (
-                      <option key={r} value={r}>
-                        {reasonLabel(r, t)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <OwnershipHint>{t('xfer.shareHint')}</OwnershipHint>
-                <OwnershipRosterEditor
-                  owners={initRoster}
-                  onChange={(next) => {
-                    setInitRoster(next);
-                    setInitError(null);
-                  }}
-                  propertyIdealParts={propertyIdealParts(Number(initPropertyId) || 0)}
-                />
-                <textarea
-                  className={adminFieldClass}
-                  placeholder={t('account.phCommentUk')}
-                  rows={2}
-                  value={initNote}
-                  onChange={(e) => setInitNote(e.target.value)}
-                />
-              </div>
-            ) : null}
-
-            {initStep === 3 ? (
-              <div className="space-y-3">
-                <div className="rounded-[14px] border border-border bg-surface-secondary/40 px-3 py-3 text-sm">
-                  <p className="font-medium text-foreground">
-                    {t('picker.apt', {
-                      n:
-                        properties.find((p) => String(p.id) === initPropertyId)?.apartment_number ??
-                        initPropertyId,
-                    })}
-                  </p>
-                  <p className="mt-1 text-secondary">{reasonLabel(initReason, t)}</p>
-                  {initNote.trim() ? <p className="mt-1 text-xs text-muted">{initNote}</p> : null}
-                  <p className="mt-2 text-xs text-muted">
-                    {t('xfer.adminReviewNewOwners')}:{' '}
-                    {initRoster.map((o) => rosterDisplayName(o)).filter(Boolean).join(', ') || '—'}
-                  </p>
+                        <p className="mt-1 text-xs text-muted">
+                          {formatOwnerDateTime(tr.created_at, locale)} · {labelTransfer(tr.status, t)}
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {tr.status === 'ожидает' && canManage ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openApprove(tr.id)}
+                                className="rounded-full border border-accent/25 bg-accent-bg px-3 py-1.5 text-xs font-medium text-accent"
+                                aria-label={t('admin.approve')}
+                              >
+                                {t('admin.approve')}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === tr.id}
+                                onClick={() => void handleReject(tr)}
+                                className="rounded-full border border-danger/25 bg-danger-bg px-3 py-1.5 text-xs font-medium text-danger"
+                                aria-label={t('admin.reject')}
+                              >
+                                {t('admin.reject')}
+                              </button>
+                            </>
+                          ) : null}
+                          {tr.status === 'утверждена' && canManage ? (
+                            <button
+                              type="button"
+                              onClick={() => openLinkedFromRow(tr.id)}
+                              className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs text-secondary"
+                              aria-label={t('xfer.correctThisTransfer')}
+                            >
+                              {t('xfer.correctThisTransfer')}
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-                <OwnershipCompare
-                  beforeLabel={t('xfer.compareBefore')}
-                  afterLabel={t('xfer.compareAfter')}
-                  before={initCurrentOwners}
-                  after={initRoster}
-                  emptyBefore={t('xfer.compareEmptyBefore')}
-                  emptyAfter={t('xfer.compareEmptyAfter')}
-                  shareLabel={t('xfer.sharePercent')}
-                  idealLabel={t('xfer.idealParts')}
-                />
-                <OwnershipHint>{t('xfer.adminStepReviewText')}</OwnershipHint>
-              </div>
-            ) : null}
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <AdminSecondaryButton
-                type="button"
-                disabled={initStep === 0 || busyId === -1}
-                onClick={() => {
-                  setInitError(null);
-                  setInitStep((s) => Math.max(0, s - 1));
-                }}
-              >
-                {t('common.back')}
-              </AdminSecondaryButton>
-              {initStep < 3 ? (
-                <AdminPrimaryButton
-                  type="button"
-                  disabled={busyId === -1 || (initStep === 0 && initCurrentLoading)}
-                  onClick={() => {
-                    if (!canAdvanceInitStep(initStep)) return;
-                    setInitStep((s) => Math.min(3, s + 1));
-                  }}
-                >
-                  {t('xfer.nextStep')}
-                </AdminPrimaryButton>
-              ) : (
-                <AdminPrimaryButton type="submit" disabled={busyId === -1}>
-                  {t('xfer.submitAdmin')}
-                </AdminPrimaryButton>
-              )}
-            </div>
-          </form>
-        </OwnershipSectionCard>
-      )}
-
-      {canManage && (
-        <AdminCard>
-          <div className="text-sm font-semibold text-foreground">{t('xfer.modesTitle')}</div>
-          <p className="mt-1 text-sm text-secondary">{t('xfer.modesLead')}</p>
-          <ul className="mt-3 space-y-2 text-sm text-secondary">
-            <li className="rounded-xl border border-border bg-surface-secondary/40 px-3 py-2">
-              {t('xfer.modeNewTransfer')}
-            </li>
-            <li className="rounded-xl border border-border bg-surface-secondary/40 px-3 py-2">
-              {t('xfer.modeBookCorrection')}
-            </li>
-            <li className="rounded-xl border border-border bg-surface-secondary/40 px-3 py-2">
-              {t('xfer.modeLinkedCorrection')}
-            </li>
-          </ul>
-        </AdminCard>
-      )}
-
-      {canManage && (
-        <OwnershipSectionCard title={t('xfer.correctionTitle')} description={t('xfer.correctionLead')}>
-          <form onSubmit={handleCorrection} className="space-y-3">
-            <select
-              className={adminFieldClass}
-              value={corrPropertyId}
-              onChange={(e) => {
-                setCorrPropertyId(e.target.value);
-                const id = Number(e.target.value);
-                if (id) void loadBookIntoCorrection(id);
-              }}
-              required
-            >
-              <option value="">{t('xfer.pickProperty')}</option>
-              {properties.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {t('picker.apt', { n: p.apartment_number ?? p.id })}
-                </option>
-              ))}
-            </select>
-            <input
-              className={adminFieldClass}
-              placeholder={t('xfer.correctionReason')}
-              value={corrReason}
-              onChange={(e) => setCorrReason(e.target.value)}
-              required
-            />
-            <OwnershipRosterEditor
-              owners={corrRoster}
-              onChange={setCorrRoster}
-              propertyIdealParts={propertyIdealParts(Number(corrPropertyId) || 0)}
-            />
-            <OwnershipHint>{t('xfer.docsHintAdmin')}</OwnershipHint>
-            <AppFilePicker
-              accept=".pdf,image/*"
-              required
-              files={corrFile ? [corrFile] : []}
-              hint={t('common.fileHintFormatsSize', {
-                formats: formatAcceptHint('.pdf,image/*'),
-                size: formatFileSizeMb(MAX_BUILDING_DOCUMENT_BYTES),
-              })}
-              onChange={(picked) => setCorrFile(picked[0] ?? null)}
-            />
-            <textarea
-              className={adminFieldClass}
-              placeholder={t('xfer.evidenceNote')}
-              rows={2}
-              value={corrEvidenceNote}
-              onChange={(e) => setCorrEvidenceNote(e.target.value)}
-            />
-            <AdminPrimaryButton type="submit" disabled={busyId === -2}>
-              {t('xfer.applyCorrection')}
-            </AdminPrimaryButton>
-          </form>
-        </OwnershipSectionCard>
-      )}
-
-      {canManage && (
-        <OwnershipSectionCard
-          title={t('xfer.linkedTitle')}
-          description={t('xfer.linkedLead')}
-          open={linkedOpen}
-          onOpenChange={setLinkedOpen}
-        >
-          <form onSubmit={handleLinkedCorrection} className="space-y-3">
-            <select
-              className={adminFieldClass}
-              value={linkedSourceId}
-              onChange={(e) => {
-                setLinkedSourceId(e.target.value);
-                const id = Number(e.target.value);
-                if (id) {
-                  setLinkedOpen(true);
-                  loadApprovedIntoLinked(id);
-                }
-              }}
-              required
-            >
-              <option value="">{t('xfer.pickApprovedTransfer')}</option>
-              {approvedTransfers.map((tr) => (
-                <option key={tr.id} value={tr.id}>
-                  {propertyLabel(tr.property_id)} · {tr.to_owner_name}
-                  {tr.legal_effective_date ? ` · ${tr.legal_effective_date}` : ''}
-                </option>
-              ))}
-            </select>
-            {approvedTransfers.length === 0 && (
-              <AdminInlineAlert tone="info">{t('xfer.noApprovedForLink')}</AdminInlineAlert>
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className={adminTableHeadRowClass}>
+                        <th className={adminTableCellClass}>{t('admin.bookColApt')}</th>
+                        <th className={adminTableCellClass}>{t('xfer.colTransfer')}</th>
+                        <th className={`${adminTableCellClass} text-center`}>{t('xfer.colDate')}</th>
+                        <th className={`${adminTableCellClass} text-center`}>{t('admin.status')}</th>
+                        <th className={`${adminTableCellClass} text-right`}>{t('xfer.colActions')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {transfers.map((tr) => {
+                        const afterOwners = asTargetOwners(tr.target_owners);
+                        const afterTitle = afterOwners?.length
+                          ? afterOwners.map(ownerDisplayName).join(', ')
+                          : tr.to_owner_name;
+                        return (
+                          <tr key={tr.id} className={adminTableRowClass}>
+                            <td className={`${adminTableCellClass} font-medium text-foreground`}>
+                              {propertyLabel(tr.property_id)}
+                            </td>
+                            <td className={adminTableCellClass}>
+                              <span className="text-secondary">
+                                {tr.from_owner_name ?? '—'} → {afterTitle}
+                              </span>
+                            </td>
+                            <td className={`${adminTableCellClass} text-center tabular-nums text-muted`}>
+                              {formatOwnerDateTime(tr.created_at, locale)}
+                            </td>
+                            <td className={`${adminTableCellClass} text-center`}>
+                              {labelTransfer(tr.status, t)}
+                            </td>
+                            <td className={`${adminTableCellClass} text-right`}>
+                              <div className="inline-flex flex-wrap justify-end gap-2">
+                                {tr.status === 'ожидает' && canManage ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => openApprove(tr.id)}
+                                      className="rounded-full border border-accent/25 bg-accent-bg px-3 py-1.5 text-xs font-medium text-accent"
+                                      aria-label={t('admin.approve')}
+                                    >
+                                      {t('admin.approve')}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busyId === tr.id}
+                                      onClick={() => void handleReject(tr)}
+                                      className="rounded-full border border-danger/25 bg-danger-bg px-3 py-1.5 text-xs font-medium text-danger"
+                                      aria-label={t('admin.reject')}
+                                    >
+                                      {t('admin.reject')}
+                                    </button>
+                                  </>
+                                ) : null}
+                                {tr.status === 'утверждена' && canManage ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openLinkedFromRow(tr.id)}
+                                    className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs text-secondary"
+                                    aria-label={t('xfer.correctThisTransfer')}
+                                  >
+                                    {t('xfer.correctThisTransfer')}
+                                  </button>
+                                ) : null}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
-            <textarea
-              className={adminFieldClass}
-              placeholder={t('xfer.linkedReason')}
-              rows={2}
-              value={linkedNote}
-              onChange={(e) => setLinkedNote(e.target.value)}
-              required
-            />
-            <OwnershipRosterEditor
-              owners={linkedRoster}
-              onChange={setLinkedRoster}
-              propertyIdealParts={
-                propertyIdealParts(
-                  approvedTransfers.find((x) => x.id === Number(linkedSourceId))?.property_id ?? 0
-                )
-              }
-            />
-            <div className="grid gap-2 sm:grid-cols-2">
-              <input
-                className={adminFieldClass}
-                type="date"
-                value={linkedLegalDate}
-                onChange={(e) => setLinkedLegalDate(e.target.value)}
-                title={t('xfer.legalDate')}
-              />
-              <input
-                className={adminFieldClass}
-                placeholder={t('xfer.docType')}
-                value={linkedDocType}
-                onChange={(e) => setLinkedDocType(e.target.value)}
-                required
-              />
-              <input
-                className={adminFieldClass}
-                placeholder={t('xfer.docNumber')}
-                value={linkedDocNumber}
-                onChange={(e) => setLinkedDocNumber(e.target.value)}
-                required
-              />
-              <input
-                className={adminFieldClass}
-                type="date"
-                value={linkedDocDate}
-                onChange={(e) => setLinkedDocDate(e.target.value)}
-                required
-              />
-            </div>
-            <AppFilePicker
-              accept=".pdf,image/*"
-              required
-              files={linkedFile ? [linkedFile] : []}
-              hint={t('common.fileHintFormatsSize', {
-                formats: formatAcceptHint('.pdf,image/*'),
-                size: formatFileSizeMb(MAX_BUILDING_DOCUMENT_BYTES),
-              })}
-              onChange={(picked) => setLinkedFile(picked[0] ?? null)}
-            />
-            <AdminInlineAlert tone="warning">{t('xfer.linkedImmutableNote')}</AdminInlineAlert>
-            <AdminPrimaryButton type="submit" disabled={busyId === -3 || !linkedSourceId}>
-              {t('xfer.submitLinkedCorrection')}
-            </AdminPrimaryButton>
-          </form>
-        </OwnershipSectionCard>
-      )}
+          </section>
+        </>
+      ) : null}
 
-      <AdminCard>
-        <div className="mb-3 text-sm font-semibold text-foreground">{t('xfer.requestsTitle')}</div>
-        {transfers.length === 0 ? (
-          <AdminEmptyState title={t('admin.noTransfers')} text={t('xfer.emptyAdminList')} />
-        ) : (
+      {panelTab === 'create' && canManage ? createForm : null}
+      {panelTab === 'correction' && canManage ? correctionForm : null}
+      {panelTab === 'linked' && canManage ? linkedForm : null}
+      {panelTab === 'certified' && canManage ? (
+        <div className={`${adminCardClass} ${adminCardPad}`}>
+          <AdminCertifiedExtracts
+            supabase={supabase}
+            canManage={canManage}
+            propertyLabel={propertyLabel}
+            onError={onError}
+            embedded
+          />
+        </div>
+      ) : null}
+
+      <WorkplaceCardShell
+        open={approveTransfer != null}
+        title={
+          approveTransfer
+            ? `${t('admin.approve')} · ${propertyLabel(approveTransfer.property_id)}`
+            : t('admin.approve')
+        }
+        onClose={closeApprove}
+        closeLabel={t('common.close')}
+        entityKey={approveTransfer?.id}
+      >
+        {approveTransfer ? (
           <div className="space-y-3">
-            {transfers.map((tr) => {
-              const afterOwners = asTargetOwners(tr.target_owners);
-              const beforeOwners = asTargetOwners(tr.baseline_owners);
-              const afterTitle = afterOwners?.length
-                ? afterOwners.map(ownerDisplayName).join(', ')
-                : tr.to_owner_name;
-              return (
-                <OwnershipTransferCard
-                  key={tr.id}
-                  title={propertyLabel(tr.property_id)}
-                  subtitle={`${tr.from_owner_name ?? '—'} → ${afterTitle}`}
-                  status={tr.status}
-                  statusLabel={labelTransfer(tr.status, t)}
-                  note={tr.note}
-                  rejectReason={tr.reject_reason}
-                  meta={
-                    <>
-                      <span className="rounded-full border border-border bg-surface-secondary px-2 py-0.5">
-                        {kindLabel(tr.change_kind, t)}
-                      </span>
-                      {tr.change_reason ? (
-                        <span className="rounded-full border border-border bg-surface-secondary px-2 py-0.5">
-                          {reasonLabel(tr.change_reason, t)}
-                        </span>
-                      ) : null}
-                      {tr.corrects_transfer_id ? (
-                        <span className="rounded-full border border-border bg-surface-secondary px-2 py-0.5">
-                          {t('xfer.correctsLink', { id: String(tr.corrects_transfer_id) })}
-                        </span>
-                      ) : null}
-                      {Array.isArray(tr.target_owners) && tr.target_owners.length > 1 ? (
-                        <span className="rounded-full border border-border bg-surface-secondary px-2 py-0.5">
-                          {t('xfer.multiOwners', { n: tr.target_owners.length })}
-                        </span>
-                      ) : null}
-                      <span className="rounded-full border border-border bg-surface-secondary px-2 py-0.5">
-                        {formatOwnerDateTime(tr.created_at, locale)}
-                      </span>
-                      {tr.decided_at ? (
-                        <span className="rounded-full border border-border bg-surface-secondary px-2 py-0.5">
-                          {t('xfer.approvalDate')}: {formatOwnerDateTime(tr.decided_at, locale)}
-                        </span>
-                      ) : null}
-                    </>
-                  }
-                  actions={
-                    <div className="flex flex-wrap justify-end gap-2">
-                      {tr.status === 'ожидает' && canManage ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setApproveId(tr.id === approveId ? null : tr.id)}
-                            className="rounded-full border border-accent/25 bg-accent-bg px-3 py-1.5 text-xs font-medium text-accent"
-                          >
-                            {t('admin.approve')}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === tr.id}
-                            onClick={() => void handleReject(tr)}
-                            className="rounded-full border border-danger/25 bg-danger-bg px-3 py-1.5 text-xs font-medium text-danger"
-                          >
-                            {t('admin.reject')}
-                          </button>
-                        </>
-                      ) : null}
-                      {tr.status === 'утверждена' && canManage ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setLinkedOpen(true);
-                            setLinkedSourceId(String(tr.id));
-                            loadApprovedIntoLinked(tr.id);
-                          }}
-                          className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs text-secondary"
-                        >
-                          {t('xfer.correctThisTransfer')}
-                        </button>
-                      ) : null}
-                    </div>
-                  }
+            {(asTargetOwners(approveTransfer.baseline_owners)?.length ||
+              asTargetOwners(approveTransfer.target_owners)?.length) ? (
+              <OwnershipCompare
+                beforeLabel={t('xfer.compareBefore')}
+                afterLabel={t('xfer.compareAfter')}
+                before={asTargetOwners(approveTransfer.baseline_owners)}
+                after={asTargetOwners(approveTransfer.target_owners)}
+                emptyBefore={t('xfer.compareEmptyBefore')}
+                emptyAfter={t('xfer.compareEmptyAfter')}
+                shareLabel={t('xfer.sharePercent')}
+                idealLabel={t('xfer.idealParts')}
+              />
+            ) : null}
+            {approveDebtLoading ? (
+              <div className="text-xs text-muted">{t('common.loading')}</div>
+            ) : null}
+            {approveDebt && Number(approveDebt.overdue_unpaid_eur ?? 0) > 0 && (
+              <AdminInlineAlert tone="warning">
+                {t('xfer.debtOverdueWarning', {
+                  amount: String(approveDebt.overdue_unpaid_eur ?? 0),
+                  reason: t('xfer.debtReasonOverdue'),
+                })}
+                {approveTransfer.change_kind === 'inheritance' ||
+                approveTransfer.change_reason === 'inheritance'
+                  ? ` ${t('xfer.debtInheritanceExempt')}`
+                  : approveDebt.ordinary_debt_gate_enabled
+                    ? ` ${t('xfer.debtGateWillBlock')}`
+                    : ` ${t('xfer.debtGateDisabledWarn')}`}
+              </AdminInlineAlert>
+            )}
+            <div className="text-sm font-medium text-foreground">{t('xfer.rosterEditor')}</div>
+            <select
+              className={adminFieldClass}
+              value={changeReason}
+              onChange={(e) => setChangeReason(e.target.value as OwnershipChangeReason)}
+              aria-label={t('xfer.adminStepReason')}
+            >
+              {OWNERSHIP_CHANGE_REASONS.map((r) => (
+                <option key={r} value={r}>
+                  {reasonLabel(r, t)}
+                </option>
+              ))}
+            </select>
+            <OwnershipRosterEditor
+              owners={roster}
+              onChange={setRoster}
+              propertyIdealParts={propertyIdealParts(approveTransfer.property_id)}
+              showSummaryErrors={approveRosterAttempted}
+            />
+            <div className="space-y-1">
+              <label
+                htmlFor={`xfer-legal-date-${approveTransfer.id}`}
+                className="block text-xs font-medium text-foreground"
+              >
+                {t('xfer.legalDate')}
+              </label>
+              <p id={`xfer-legal-date-help-${approveTransfer.id}`} className="text-xs text-muted">
+                {t('xfer.legalDateHelp')}
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <input
+                  id={`xfer-legal-date-${approveTransfer.id}`}
+                  className={adminFieldClass}
+                  type="date"
+                  value={legalDate}
+                  onChange={(e) => setLegalDate(e.target.value)}
+                  aria-describedby={`xfer-legal-date-help-${approveTransfer.id}`}
+                />
+                <AdminSecondaryButton
+                  type="button"
+                  disabled={busyId === approveTransfer.id}
+                  onClick={() => void handleSavePendingRoster(approveTransfer)}
                 >
-                  {(beforeOwners?.length || afterOwners?.length) && tr.status === 'ожидает' ? (
-                    <div className="mt-3 border-t border-border pt-3">
-                      <OwnershipCompare
-                        beforeLabel={t('xfer.compareBefore')}
-                        afterLabel={t('xfer.compareAfter')}
-                        before={beforeOwners}
-                        after={afterOwners}
-                        emptyBefore={t('xfer.compareEmptyBefore')}
-                        emptyAfter={t('xfer.compareEmptyAfter')}
-                        shareLabel={t('xfer.sharePercent')}
-                        idealLabel={t('xfer.idealParts')}
-                      />
-                    </div>
-                  ) : null}
-
-                  {approveId === tr.id && (
-                    <div className="mt-3 space-y-3 border-t border-border pt-3">
-                      {approveDebtLoading ? (
-                        <div className="text-xs text-muted">{t('common.loading')}</div>
-                      ) : null}
-                      {approveDebt && Number(approveDebt.overdue_unpaid_eur ?? 0) > 0 && (
-                        <AdminInlineAlert tone="warning">
-                          {t('xfer.debtOverdueWarning', {
-                            amount: String(approveDebt.overdue_unpaid_eur ?? 0),
-                            reason: t('xfer.debtReasonOverdue'),
-                          })}
-                          {tr.change_kind === 'inheritance' || tr.change_reason === 'inheritance'
-                            ? ` ${t('xfer.debtInheritanceExempt')}`
-                            : approveDebt.ordinary_debt_gate_enabled
-                              ? ` ${t('xfer.debtGateWillBlock')}`
-                              : ` ${t('xfer.debtGateDisabledWarn')}`}
-                        </AdminInlineAlert>
-                      )}
-                      <div className="text-sm font-medium text-foreground">{t('xfer.rosterEditor')}</div>
-                      <select
-                        className={adminFieldClass}
-                        value={changeReason}
-                        onChange={(e) => setChangeReason(e.target.value as OwnershipChangeReason)}
-                      >
-                        {OWNERSHIP_CHANGE_REASONS.map((r) => (
-                          <option key={r} value={r}>
-                            {reasonLabel(r, t)}
-                          </option>
-                        ))}
-                      </select>
-                      <OwnershipRosterEditor
-                        owners={roster}
-                        onChange={setRoster}
-                        propertyIdealParts={propertyIdealParts(tr.property_id)}
-                      />
-                      <div className="space-y-1">
-                        <label
-                          htmlFor={`xfer-legal-date-${tr.id}`}
-                          className="block text-xs font-medium text-foreground"
-                        >
-                          {t('xfer.legalDate')}
-                        </label>
-                        <p id={`xfer-legal-date-help-${tr.id}`} className="text-xs text-muted">
-                          {t('xfer.legalDateHelp')}
-                        </p>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          <input
-                            id={`xfer-legal-date-${tr.id}`}
-                            className={adminFieldClass}
-                            type="date"
-                            value={legalDate}
-                            onChange={(e) => setLegalDate(e.target.value)}
-                            aria-describedby={`xfer-legal-date-help-${tr.id}`}
-                          />
-                          <AdminSecondaryButton
-                            type="button"
-                            disabled={busyId === tr.id}
-                            onClick={() => void handleSavePendingRoster(tr)}
-                          >
-                            {busyId === tr.id ? t('common.saving') : t('xfer.savePendingRoster')}
-                          </AdminSecondaryButton>
-                        </div>
-                      </div>
-                      <div className="text-sm font-medium text-foreground">{t('xfer.docSection')}</div>
-                      <OwnershipHint>{t('xfer.docsHintAdmin')}</OwnershipHint>
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`xfer-doc-type-${tr.id}`}
-                            className="block text-xs font-medium text-foreground"
-                          >
-                            {t('xfer.docType')}
-                          </label>
-                          <input
-                            id={`xfer-doc-type-${tr.id}`}
-                            className={adminFieldClass}
-                            placeholder={t('xfer.docType')}
-                            value={docType}
-                            onChange={(e) => setDocType(e.target.value)}
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`xfer-doc-number-${tr.id}`}
-                            className="block text-xs font-medium text-foreground"
-                          >
-                            {t('xfer.docNumber')}
-                          </label>
-                          <input
-                            id={`xfer-doc-number-${tr.id}`}
-                            className={adminFieldClass}
-                            placeholder={t('xfer.docNumber')}
-                            value={docNumber}
-                            onChange={(e) => setDocNumber(e.target.value)}
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`xfer-doc-date-${tr.id}`}
-                            className="block text-xs font-medium text-foreground"
-                          >
-                            {t('xfer.docDate')}
-                          </label>
-                          <input
-                            id={`xfer-doc-date-${tr.id}`}
-                            className={adminFieldClass}
-                            type="date"
-                            value={docDate}
-                            onChange={(e) => setDocDate(e.target.value)}
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <AppFilePicker
-                            id={`xfer-doc-file-${tr.id}`}
-                            label={t('xfer.supportingFile')}
-                            accept=".pdf,image/*"
-                            files={docFile ? [docFile] : []}
-                            hint={t('common.fileHintFormatsSize', {
-                              formats: formatAcceptHint('.pdf,image/*'),
-                              size: formatFileSizeMb(MAX_BUILDING_DOCUMENT_BYTES),
-                            })}
-                            onChange={(picked) => {
-                              setDocFile(picked[0] ?? null);
-                              setUploadedPath(null);
-                            }}
-                          />
-                        </div>
-                      </div>
-                      {!docFile && !uploadedPath ? (
-                        <AdminInlineAlert tone="warning">{t('xfer.docUploadBlocked')}</AdminInlineAlert>
-                      ) : (
-                        <div className="text-xs text-success">
-                          {uploadedPath ? t('xfer.docAttached') : t('xfer.docReady')}
-                        </div>
-                      )}
-                      <div className="flex flex-wrap gap-2">
-                        <AdminPrimaryButton
-                          type="button"
-                          disabled={busyId === tr.id || (!docFile && !uploadedPath)}
-                          onClick={() => void handleApprove(tr)}
-                        >
-                          {busyId === tr.id ? t('common.saving') : t('xfer.confirmApprove')}
-                        </AdminPrimaryButton>
-                        <AdminSecondaryButton type="button" onClick={() => setApproveId(null)}>
-                          {t('common.cancel')}
-                        </AdminSecondaryButton>
-                      </div>
-                    </div>
-                  )}
-                </OwnershipTransferCard>
-              );
-            })}
+                  {busyId === approveTransfer.id ? t('common.saving') : t('xfer.savePendingRoster')}
+                </AdminSecondaryButton>
+              </div>
+            </div>
+            <div className="text-sm font-medium text-foreground">{t('xfer.docSection')}</div>
+            <OwnershipHint>{t('xfer.docsHintAdmin')}</OwnershipHint>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label
+                  htmlFor={`xfer-doc-type-${approveTransfer.id}`}
+                  className="block text-xs font-medium text-foreground"
+                >
+                  {t('xfer.docType')}
+                </label>
+                <input
+                  id={`xfer-doc-type-${approveTransfer.id}`}
+                  className={adminFieldClass}
+                  placeholder={t('xfer.docType')}
+                  value={docType}
+                  onChange={(e) => setDocType(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor={`xfer-doc-number-${approveTransfer.id}`}
+                  className="block text-xs font-medium text-foreground"
+                >
+                  {t('xfer.docNumber')}
+                </label>
+                <input
+                  id={`xfer-doc-number-${approveTransfer.id}`}
+                  className={adminFieldClass}
+                  placeholder={t('xfer.docNumber')}
+                  value={docNumber}
+                  onChange={(e) => setDocNumber(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor={`xfer-doc-date-${approveTransfer.id}`}
+                  className="block text-xs font-medium text-foreground"
+                >
+                  {t('xfer.docDate')}
+                </label>
+                <input
+                  id={`xfer-doc-date-${approveTransfer.id}`}
+                  className={adminFieldClass}
+                  type="date"
+                  value={docDate}
+                  onChange={(e) => setDocDate(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <AppFilePicker
+                  id={`xfer-doc-file-${approveTransfer.id}`}
+                  label={t('xfer.supportingFile')}
+                  accept=".pdf,image/*"
+                  files={docFile ? [docFile] : []}
+                  hint={t('common.fileHintFormatsSize', {
+                    formats: formatAcceptHint('.pdf,image/*'),
+                    size: formatFileSizeMb(MAX_BUILDING_DOCUMENT_BYTES),
+                  })}
+                  onChange={(picked) => {
+                    setDocFile(picked[0] ?? null);
+                    setUploadedPath(null);
+                    setUploadedDocId(null);
+                  }}
+                />
+              </div>
+            </div>
+            {!docFile && !uploadedPath ? (
+              <AdminInlineAlert tone="warning">{t('xfer.docUploadBlocked')}</AdminInlineAlert>
+            ) : (
+              <div className="text-xs text-success">
+                {uploadedPath ? t('xfer.docAttached') : t('xfer.docReady')}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <AdminPrimaryButton
+                type="button"
+                disabled={busyId === approveTransfer.id || (!docFile && !uploadedPath)}
+                onClick={() => void handleApprove(approveTransfer)}
+              >
+                {busyId === approveTransfer.id ? t('common.saving') : t('xfer.confirmApprove')}
+              </AdminPrimaryButton>
+              <AdminSecondaryButton type="button" onClick={closeApprove}>
+                {t('common.cancel')}
+              </AdminSecondaryButton>
+            </div>
           </div>
-        )}
-      </AdminCard>
+        ) : null}
+      </WorkplaceCardShell>
     </div>
   );
 }

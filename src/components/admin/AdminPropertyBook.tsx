@@ -8,8 +8,10 @@ import { ownerVisibleError } from '@/lib/ownerError';
 import { isMissingRelation } from '@/lib/polls';
 import {
   BOOK_ENTITY_KINDS,
+  BOOK_PURPOSE_VALUES,
   EMPTY_PROPERTY_BOOK_LIST_FILTERS,
   OWNERSHIP_TYPES,
+  isBookPurposeValue,
   canSeePropertyBookAdmin,
   collectPropertyBookFilterOptions,
   downloadPropertyBookExcelTemplate,
@@ -46,7 +48,16 @@ function bookStatusBadge(row: PropertyBookListRow, t: (k: string) => string): {
   label: string;
   tone: 'success' | 'warning' | 'danger' | 'neutral';
 } {
-  // Post-transfer review is a separate mark from transfer/legal status; same visible label.
+  // Formal first-approval only (never treat legacy access as approved).
+  if (row.book_card_approved === true || row.book_card_approved_at) {
+    return { label: t('admin.bookCardApproved'), tone: 'success' };
+  }
+  if (row.book_card_legacy_access === true) {
+    return { label: t('admin.bookCardLegacyAccess'), tone: 'neutral' };
+  }
+  if (row.book_card_approved === false || row.needs_clarification === true) {
+    return { label: t('admin.bookNeedsClarification'), tone: 'warning' };
+  }
   if (bookRowReviewRequired(row)) {
     return { label: t('admin.bookNeedsClarification'), tone: 'warning' };
   }
@@ -86,7 +97,7 @@ function bookRowClarificationTooltip(
   return parts.length > 0 ? parts.join('; ') : null;
 }
 
-import { Info, Pencil, RefreshCw } from 'lucide-react';
+import { FileSpreadsheet, Info, Pencil, RefreshCw } from 'lucide-react';
 import {
   AdminEmptyState,
   AdminInlineAlert,
@@ -95,6 +106,7 @@ import {
   AdminTableShell,
   AdminInfoRow,
   adminCardClass,
+  adminCardPad,
   adminInfoGridClass,
   adminFieldClass,
   adminTableCellClass,
@@ -111,9 +123,9 @@ import { formatSupportFeeSectionBlock } from '@/lib/supportFeeRegister';
 import { AppFilePicker, formatAcceptHint } from '@/components/ui/AppFilePicker';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 
-type CardTab = 'apartment' | 'owners' | 'ideal' | 'history';
+type CardTab = 'apartment' | 'owners' | 'history';
 
-const CARD_TABS: CardTab[] = ['apartment', 'owners', 'ideal', 'history'];
+const CARD_TABS: CardTab[] = ['apartment', 'owners', 'history'];
 
 /** Map clarification / validation codes to the card tab that owns the field. */
 function cardTabForIssueCode(code: string): CardTab {
@@ -128,7 +140,7 @@ function cardTabForIssueCode(code: string): CardTab {
     c === 'ideal_parts_note' ||
     (c.includes('ideal_parts') && !c.includes('owner_ideal'))
   ) {
-    return 'ideal';
+    return 'apartment';
   }
   if (
     c.includes('owner') ||
@@ -137,6 +149,12 @@ function cardTabForIssueCode(code: string): CardTab {
     c.includes('eik') ||
     c.includes('email') ||
     c.includes('share') ||
+    c === 'shares_must_sum_100' ||
+    c === 'sole_share_must_be_100' ||
+    c === 'legal_must_own_100' ||
+    c === 'sole_requires_one_owner' ||
+    c === 'shared_requires_two_owners' ||
+    c === 'mixed_natural_legal_forbidden' ||
     c.includes('natural_name') ||
     c.includes('legal_name') ||
     c.includes('sole_trader') ||
@@ -158,6 +176,14 @@ import {
 } from '@/lib/emailCoreAdapters';
 import { presentPropertyBookHistoryEntry } from '@/lib/propertyBookHistory';
 import { formatIdealPartsPercent, ownershipComposition } from '@/lib/propertyBook';
+import { formatAreaSqm } from '@/lib/utilities';
+import {
+  buildBookApproveIssues,
+  bookApproveFieldHintKey,
+  countBookApproveIssuesByTab,
+  firstBookApproveIssue,
+  type BookApproveIssue,
+} from '@/lib/propertyBookApproveIssues';
 import {
   computeOwnerVoteWeightPercent,
   ownerDocumentedIdealDiverges,
@@ -178,7 +204,7 @@ type PropertyOption = {
 
 type OwnerForm = {
   id?: number | null;
-  entity_kind: BookEntityKind;
+  entity_kind: BookEntityKind | '';
   first_name: string;
   middle_name: string;
   last_name: string;
@@ -190,6 +216,11 @@ type OwnerForm = {
   ownership_share_percent: string;
   ideal_parts_percent: string;
 };
+
+const approveWarnFieldClass =
+  'border-amber-400/90 focus-visible:border-amber-500 focus-visible:ring-amber-400/30';
+const approveWarnHintClass = 'text-xs text-amber-800';
+const approveWarnRowClass = 'rounded-lg ring-1 ring-amber-300/70 bg-amber-50/40';
 
 const emptyOwner = (): OwnerForm => ({
   id: null,
@@ -207,9 +238,10 @@ const emptyOwner = (): OwnerForm => ({
 });
 
 function mapOwnerFromRpc(o: Record<string, unknown>): OwnerForm {
+  const rawKind = String(o.entity_kind ?? '').trim();
   return {
     id: o.id != null ? Number(o.id) : null,
-    entity_kind: String(o.entity_kind || 'natural_person') as BookEntityKind,
+    entity_kind: (rawKind || '') as BookEntityKind | '',
     first_name: String(o.first_name ?? ''),
     middle_name: String(o.middle_name ?? ''),
     last_name: String(o.last_name ?? ''),
@@ -335,6 +367,40 @@ function ownerDisplayName(o: OwnerForm, fallback: string) {
   return name || o.email.trim() || fallback;
 }
 
+function ownersShareSum(owners: OwnerForm[]): number {
+  return owners.reduce((acc, o) => {
+    const n = parseOptionalPercent(o.ownership_share_percent);
+    return n != null ? acc + n : acc;
+  }, 0);
+}
+
+function bookApproveIssueLabel(
+  code: string,
+  t: (key: string, params?: Record<string, string | number>) => string,
+  locale: string,
+  shareSum: number | null | undefined,
+): string {
+  const sumFmt =
+    shareSum != null && Number.isFinite(shareSum)
+      ? (formatIdealPartsPercent(String(shareSum), locale) ?? String(shareSum))
+      : '—';
+  const withSum =
+    code === 'shares_must_sum_100' ||
+    code === 'sole_share_must_be_100' ||
+    code === 'legal_must_own_100';
+  const labelKey = `admin.bookIssue_${code}`;
+  const label = withSum ? t(labelKey, { sum: sumFmt }) : t(labelKey);
+  return label === labelKey ? code : label;
+}
+
+function formatBookAreaDisplay(raw: string, locale: string, sqmLabel: string, empty: string) {
+  const n = Number(String(raw).trim().replace(/\s/g, '').replace(',', '.'));
+  if (!String(raw).trim()) return empty;
+  if (!Number.isFinite(n)) return `${raw.trim()} ${sqmLabel}`;
+  const formatted = formatAreaSqm(n, locale);
+  return formatted != null ? `${formatted} ${sqmLabel}` : `${raw.trim()} ${sqmLabel}`;
+}
+
 export function AdminPropertyBook({
   supabase,
   properties,
@@ -368,8 +434,17 @@ export function AdminPropertyBook({
   const [idealParts, setIdealParts] = useState('');
   const [idealPartsSource, setIdealPartsSource] = useState('');
   const [idealPartsNote, setIdealPartsNote] = useState('');
-  const [ownershipType, setOwnershipType] = useState<OwnershipType>('sole');
+  const [ownershipType, setOwnershipType] = useState<OwnershipType | ''>('');
   const [owners, setOwners] = useState<OwnerForm[]>([emptyOwner()]);
+  const [cardApproved, setCardApproved] = useState(false);
+  const [cardLegacyAccess, setCardLegacyAccess] = useState(false);
+  const [cardVersion, setCardVersion] = useState(0);
+  const [cardValidation, setCardValidation] = useState<{
+    ok?: boolean;
+    errors?: string[];
+    warnings?: string[];
+    share_sum?: number;
+  } | null>(null);
   const [changeLog, setChangeLog] = useState<
     Array<{
       id: string;
@@ -427,11 +502,25 @@ export function AdminPropertyBook({
   const [cardTab, setCardTab] = useState<CardTab>('apartment');
   const [cardEditing, setCardEditing] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<string, string>>>({});
+  const [emailChangeOwnerId, setEmailChangeOwnerId] = useState<number | null>(null);
+  const [emailChangeNew, setEmailChangeNew] = useState('');
+  const [emailChangeNote, setEmailChangeNote] = useState('');
+  const [emailChangeAttest, setEmailChangeAttest] = useState('');
+  const [emailChangePending, setEmailChangePending] = useState<{
+    id: number;
+    registry_people_id: number;
+    old_email: string | null;
+    new_email: string;
+    status: string;
+    auth_user_exists_for_new?: boolean;
+    confirmation_token?: string;
+  } | null>(null);
+  const [emailChangeBusy, setEmailChangeBusy] = useState(false);
   const importBtnRef = useRef<HTMLButtonElement>(null);
   const inviteBtnRef = useRef<HTMLButtonElement>(null);
   const rowFocusRef = useRef<HTMLElement | null>(null);
   const aptNoRef = useRef<HTMLInputElement>(null);
-  const purposeRef = useRef<HTMLInputElement>(null);
+  const purposeRef = useRef<HTMLSelectElement>(null);
   const areaRef = useRef<HTMLInputElement>(null);
   const livingAreaRef = useRef<HTMLInputElement>(null);
   const idealPartsRef = useRef<HTMLInputElement>(null);
@@ -481,6 +570,90 @@ export function AdminPropertyBook({
   );
 
   const filterOptions = useMemo(() => collectPropertyBookFilterOptions(rows), [rows]);
+
+  const approveIssues = useMemo(() => {
+    if (cardApproved) return [] as BookApproveIssue[];
+    const serverCodes = [
+      ...(cardValidation?.errors ?? []).map(String),
+      ...(cardValidation?.warnings ?? []).map(String),
+    ];
+    return buildBookApproveIssues({
+      purpose,
+      areaSqm,
+      idealParts,
+      ownershipType,
+      owners,
+      serverCodes,
+    });
+  }, [
+    cardApproved,
+    cardValidation,
+    purpose,
+    areaSqm,
+    idealParts,
+    ownershipType,
+    owners,
+  ]);
+
+  const approveIssueCounts = useMemo(
+    () => countBookApproveIssuesByTab(approveIssues),
+    [approveIssues],
+  );
+
+  const approveIssueTotal = approveIssues.length;
+
+  function approveIssueFor(
+    field: string,
+    ownerIndex?: number,
+  ): BookApproveIssue | undefined {
+    return approveIssues.find(
+      (i) =>
+        i.field === field &&
+        (ownerIndex == null ? i.ownerIndex == null : i.ownerIndex === ownerIndex),
+    );
+  }
+
+  function approveHint(code: string): string {
+    const key = `admin.${bookApproveFieldHintKey(code)}`;
+    const label = t(key);
+    return label === key ? t('admin.bookFieldHint_generic') : label;
+  }
+
+  function jumpToApproveIssue(issue: BookApproveIssue, opts?: { forceEdit?: boolean }) {
+    const goEdit = opts?.forceEdit || !cardEditing;
+    if (goEdit && !cardEditing) {
+      setCardEditing(true);
+    }
+    setCardTab(issue.tab === 'history' ? 'apartment' : issue.tab);
+    window.setTimeout(() => {
+      const sel =
+        issue.ownerIndex != null
+          ? `[data-book-field="${issue.field}"][data-owner-index="${issue.ownerIndex}"]`
+          : `[data-book-field="${issue.field}"]`;
+      const el = document.querySelector<HTMLElement>(sel);
+      if (el) {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        if (typeof (el as HTMLInputElement).focus === 'function') {
+          (el as HTMLInputElement).focus();
+        }
+      } else if (issue.field === 'owners') {
+        document
+          .querySelector<HTMLElement>('[data-book-field="owners"]')
+          ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      } else if (issue.field === 'share_sum') {
+        document
+          .querySelector<HTMLElement>('[data-book-field="share_sum"]')
+          ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }, goEdit && !cardEditing ? 80 : 40);
+  }
+
+  function jumpToFirstApproveIssue() {
+    const first = firstBookApproveIssue(approveIssues);
+    if (!first) return;
+    jumpToApproveIssue(first, { forceEdit: true });
+  }
+
   const bookBlockFilterOptions = useMemo(() => {
     const section = listFilters.section.trim();
     if (!section) return filterOptions.blocks;
@@ -549,13 +722,31 @@ export function AdminPropertyBook({
           ideal_parts_source?: string | null;
           ideal_parts_note?: string | null;
           ownership_type: string | null;
+          book_card_approved?: boolean;
+          book_card_approved_at?: string | null;
+          book_card_legacy_access?: boolean;
+          book_card_version?: number | null;
         };
         owners: Array<Record<string, unknown>>;
+        validation?: {
+          ok?: boolean;
+          errors?: string[];
+          warnings?: string[];
+          share_sum?: number;
+        };
+        approval_blockers?: string[];
       };
       setSelectedId(id);
       setCardTab('apartment');
       setCardEditing(false);
       setFieldErrors({});
+      setCardApproved(
+        payload.property.book_card_approved === true ||
+          payload.property.book_card_approved_at != null,
+      );
+      setCardLegacyAccess(payload.property.book_card_legacy_access === true);
+      setCardVersion(Number(payload.property.book_card_version ?? 0));
+      setCardValidation(payload.validation ?? null);
       setApartmentNumber(
         payload.property.apartment_number != null
           ? String(payload.property.apartment_number)
@@ -576,8 +767,13 @@ export function AdminPropertyBook({
       );
       setIdealPartsSource(payload.property.ideal_parts_source ?? '');
       setIdealPartsNote(payload.property.ideal_parts_note ?? '');
+      // Do not invent ownership_type when DB has null.
       setOwnershipType(
-        payload.property.ownership_type === 'shared' ? 'shared' : 'sole',
+        payload.property.ownership_type === 'shared'
+          ? 'shared'
+          : payload.property.ownership_type === 'sole'
+            ? 'sole'
+            : '',
       );
       const mapped = (payload.owners ?? []).map((o) => mapOwnerFromRpc(o as Record<string, unknown>));
       setOwners(mapped.length > 0 ? mapped : [emptyOwner()]);
@@ -657,6 +853,10 @@ export function AdminPropertyBook({
 
   async function createOwnerInvite(registryPeopleId: number) {
     if (!selectedId) return;
+    if (!cardApproved) {
+      setError(t('admin.bookInviteAfterApprove'));
+      return;
+    }
     setInviteOwnerId(registryPeopleId);
     setBusy(true);
     setError(null);
@@ -790,10 +990,23 @@ export function AdminPropertyBook({
                 ? 'ideal_parts_percent'
                 : code.includes('ownership_type')
                   ? 'ownership_type'
-                  : code.includes('apartment')
+                  : code.includes('share')
+                    ? 'ownership_share_percent'
+                    : code.includes('apartment')
                     ? 'apartment_number'
                     : '';
-        if (field) focusCardField(field);
+        if (field === 'ownership_share_percent') {
+          window.setTimeout(() => {
+            document
+              .querySelector<HTMLElement>('[data-book-field="ownership_share_percent"]')
+              ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            document
+              .querySelector<HTMLInputElement>('[data-book-field="ownership_share_percent"]')
+              ?.focus();
+          }, 50);
+        } else if (field) {
+          focusCardField(field);
+        }
         return tab;
       }
     }
@@ -823,6 +1036,189 @@ export function AdminPropertyBook({
       await load();
     } catch (err: unknown) {
       setError(ownerVisibleError(err, t('admin.errGeneric'), t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openEmailChange(ownerId: number) {
+    const owner = owners.find((o) => o.id === ownerId);
+    setEmailChangeOwnerId(ownerId);
+    setEmailChangeNew('');
+    setEmailChangeNote('');
+    setEmailChangeAttest('');
+    setEmailChangePending(null);
+    setError(null);
+    setSuccess(null);
+    void (async () => {
+      const { data } = await supabase
+        .from('property_owner_access_email_changes')
+        .select('id, registry_people_id, old_email, new_email, status')
+        .eq('registry_people_id', ownerId)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (data) {
+        setEmailChangePending({
+          id: Number(data.id),
+          registry_people_id: Number(data.registry_people_id),
+          old_email: data.old_email != null ? String(data.old_email) : null,
+          new_email: String(data.new_email),
+          status: String(data.status),
+        });
+        setEmailChangeNew(String(data.new_email));
+      } else if (owner) {
+        setEmailChangeNew('');
+      }
+    })();
+  }
+
+  async function requestAccessEmailChange() {
+    if (emailChangeOwnerId == null) return;
+    const next = emailChangeNew.trim().toLowerCase();
+    if (!next || !next.includes('@')) {
+      setError(t('admin.bookAccessEmailInvalid'));
+      return;
+    }
+    setEmailChangeBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const { data, error: rpcErr } = await supabase.rpc('admin_request_owner_access_email_change', {
+        p_registry_people_id: emailChangeOwnerId,
+        p_new_email: next,
+        p_note: emailChangeNote.trim() || null,
+      });
+      if (rpcErr) throw rpcErr;
+      const payload = data as Record<string, unknown>;
+      setEmailChangePending({
+        id: Number(payload.change_id),
+        registry_people_id: Number(payload.registry_people_id),
+        old_email: payload.old_email != null ? String(payload.old_email) : null,
+        new_email: String(payload.new_email),
+        status: String(payload.status ?? 'pending'),
+        auth_user_exists_for_new: payload.auth_user_exists_for_new === true,
+        confirmation_token:
+          payload.confirmation_token != null ? String(payload.confirmation_token) : undefined,
+      });
+      setSuccess(
+        payload.auth_user_exists_for_new === true
+          ? t('admin.bookAccessEmailRequestedConflict')
+          : t('admin.bookAccessEmailRequested'),
+      );
+    } catch (e: unknown) {
+      const raw = e instanceof Error ? e.message : String(e ?? '');
+      if (/email_already_owner_on_property/i.test(raw)) {
+        setError(t('admin.bookAccessEmailConflictOnProperty'));
+      } else if (/same email/i.test(raw)) {
+        setError(t('admin.bookAccessEmailSame'));
+      } else {
+        setError(ownerVisibleError(e, t('admin.errGeneric'), t));
+      }
+    } finally {
+      setEmailChangeBusy(false);
+    }
+  }
+
+  async function confirmAccessEmailChange() {
+    if (!emailChangePending) return;
+    const useToken = Boolean(emailChangePending.confirmation_token);
+    if (!useToken && !emailChangeAttest.trim()) {
+      setError(t('admin.bookAccessEmailAttestRequired'));
+      return;
+    }
+    setEmailChangeBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const { data, error: rpcErr } = await supabase.rpc('admin_confirm_owner_access_email_change', {
+        p_change_id: emailChangePending.id,
+        p_confirmation_token: useToken ? emailChangePending.confirmation_token! : null,
+        p_attestation_note: useToken ? null : emailChangeAttest.trim(),
+      });
+      if (rpcErr) throw rpcErr;
+      const payload = data as Record<string, unknown>;
+      setSuccess(t('admin.bookAccessEmailConfirmed'));
+      setEmailChangeOwnerId(null);
+      setEmailChangePending(null);
+      setEmailChangeNew('');
+      setEmailChangeAttest('');
+      await load();
+      if (selectedId !== '' && payload.new_email) {
+        // reload card owners via load already; keep invite hint visible
+      }
+    } catch (e: unknown) {
+      const raw = e instanceof Error ? e.message : String(e ?? '');
+      if (/email_already_owner_on_property/i.test(raw)) {
+        setError(t('admin.bookAccessEmailConflictOnProperty'));
+      } else if (/expired/i.test(raw)) {
+        setError(t('admin.bookAccessEmailExpired'));
+      } else {
+        setError(ownerVisibleError(e, t('admin.errGeneric'), t));
+      }
+    } finally {
+      setEmailChangeBusy(false);
+    }
+  }
+
+  async function cancelAccessEmailChange() {
+    if (!emailChangePending) {
+      setEmailChangeOwnerId(null);
+      return;
+    }
+    setEmailChangeBusy(true);
+    setError(null);
+    try {
+      const { error: rpcErr } = await supabase.rpc('admin_cancel_owner_access_email_change', {
+        p_change_id: emailChangePending.id,
+      });
+      if (rpcErr) throw rpcErr;
+      setEmailChangePending(null);
+      setEmailChangeOwnerId(null);
+      setSuccess(t('admin.bookAccessEmailCancelled'));
+    } catch (e: unknown) {
+      setError(ownerVisibleError(e, t('admin.errGeneric'), t));
+    } finally {
+      setEmailChangeBusy(false);
+    }
+  }
+
+  async function approveCard() {
+    if (!selectedId || cardApproved) return;
+    if (cardDirty) {
+      setError(t('admin.bookApproveSaveFirst'));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const { data, error: rpcErr } = await supabase.rpc('admin_approve_property_book_card', {
+        p_property_id: selectedId,
+        p_expected_version: cardVersion,
+      });
+      if (rpcErr) throw rpcErr;
+      const payload = data as Record<string, unknown>;
+      if (payload.ok === false) throw new Error(String(payload.error ?? 'approve failed'));
+      setSuccess(t('admin.bookCardApprovedDone'));
+      setCardApproved(true);
+      setCardVersion(Number(payload.book_card_version ?? cardVersion + 1));
+      await load();
+      await openProperty(selectedId);
+    } catch (e: unknown) {
+      const raw = e instanceof Error ? e.message : String(e ?? '');
+      if (/already_approved/i.test(raw)) {
+        setError(t('admin.bookCardAlreadyApproved'));
+        setCardApproved(true);
+      } else if (/stale_card_version/i.test(raw)) {
+        setError(t('admin.bookCardStaleVersion'));
+      } else if (/validation_failed/i.test(raw)) {
+        setError(t('admin.bookCardApproveValidationFailed'));
+        setCardTab('owners');
+      } else {
+        setError(ownerVisibleError(e, t('admin.errGeneric'), t));
+      }
     } finally {
       setBusy(false);
     }
@@ -860,8 +1256,8 @@ export function AdminPropertyBook({
         p_property_id: selectedId,
         p_purpose: purpose,
         p_area_sqm: Number(areaSqm),
-        p_ideal_parts_percent: Number(idealParts),
-        p_ownership_type: ownershipType,
+        p_ideal_parts_percent: idealParts.trim() ? Number(idealParts) : null,
+        p_ownership_type: ownershipType || null,
         p_ideal_parts_source: idealPartsSource || null,
         p_apartment_number: apartmentNumber.trim() || null,
         p_floor: Number(floor) || null,
@@ -874,7 +1270,8 @@ export function AdminPropertyBook({
       });
       if (objErr) throw objErr;
 
-      // Card save must not revoke access: in-place update RPC (no deregister/replace).
+      // Draft (unapproved): roster edits allowed without granting access.
+      // Approved: in-place FIO/phones only — composition/email/share blocked server-side.
       const { data, error: ownErr } = await supabase.rpc('admin_save_property_book_card_owners', {
         p_property_id: selectedId,
         p_owners: owners.map((o) => ({
@@ -891,6 +1288,7 @@ export function AdminPropertyBook({
           ownership_share_percent: o.ownership_share_percent,
           ideal_parts_percent: o.ideal_parts_percent,
         })),
+        p_expected_version: cardVersion,
       });
       if (ownErr) throw ownErr;
       const payload = data as {
@@ -972,6 +1370,12 @@ export function AdminPropertyBook({
         setCardTab('owners');
       } else if (/owner_removal_blocked/i.test(raw)) {
         setError(t('admin.bookErrOwnerRemovalBlocked'));
+        setCardTab('owners');
+      } else if (/composition_add_blocked|composition_change_blocked/i.test(raw)) {
+        setError(t('admin.bookErrCompositionBlocked'));
+        setCardTab('owners');
+      } else if (/share_change_blocked|ideal_change_blocked/i.test(raw)) {
+        setError(t('admin.bookErrShareChangeBlocked'));
         setCardTab('owners');
       } else {
         const msg = ownerVisibleError(e, t('admin.errGeneric'), t);
@@ -1205,8 +1609,11 @@ export function AdminPropertyBook({
     );
   }
 
+  const bookIconBtnClass =
+    'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-45';
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {dialog}
       {error && !importOpen && !inviteOpen && !selectedId ? (
         <AdminInlineAlert tone="danger">{error}</AdminInlineAlert>
@@ -1215,298 +1622,294 @@ export function AdminPropertyBook({
         <AdminInlineAlert tone="success">{success}</AdminInlineAlert>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="mr-auto text-xs tabular-nums text-muted">
-          {t('admin.shownOf', { n: filtered.length, total: rows.length })}
-        </p>
-        <AdminPrimaryButton
-          ref={importBtnRef}
-          type="button"
-          onClick={() => {
-            setError(null);
-            setSuccess(null);
-            setImportOpen(true);
+      <section className={`${adminCardClass} ${adminCardPad} space-y-3`}>
+        <AdminUtilityRegisterFiltersBar
+          embedded
+          search={{
+            value: listFilters.apartmentQuery,
+            onChange: (apartmentQuery) =>
+              setListFilters((prev) => ({ ...prev, apartmentQuery })),
+            placeholder: t('admin.bookFilterAptPh'),
+            label: t('admin.utilRegFilterSearch'),
           }}
-        >
-          {t('admin.bookImport')}
-        </AdminPrimaryButton>
-        <AdminSecondaryButton
-          ref={inviteBtnRef}
-          type="button"
-          onClick={() => {
-            setError(null);
-            setSuccess(null);
-            setMassResult(null);
-            setMassConfirmAll(false);
-            setInviteOpen(true);
+          section={{
+            value: listFilters.section,
+            onChange: (section) =>
+              setListFilters((prev) => ({
+                ...prev,
+                section,
+                block:
+                  section &&
+                  prev.block.trim() &&
+                  !rows.some(
+                    (r) =>
+                      String(r.section_code ?? '').trim() === section &&
+                      String(r.block_code ?? '').trim() === prev.block.trim(),
+                  )
+                    ? ''
+                    : prev.block,
+              })),
+            options: filterOptions.sections.map((s) => ({ value: s, label: s })),
+            label: t('admin.utilRegFilterSection'),
           }}
-        >
-          {t('admin.bookCabinetInvites')}
-        </AdminSecondaryButton>
-        <button
-          type="button"
-          disabled={busy || loading}
-          title={t('admin.secRefresh')}
-          aria-label={t('admin.secRefresh')}
-          onClick={() => void load()}
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-        >
-          <RefreshCw className="h-5 w-5" strokeWidth={1.75} aria-hidden />
-        </button>
-      </div>
+          block={{
+            value: listFilters.block,
+            onChange: (block) => setListFilters((prev) => ({ ...prev, block })),
+            options: bookBlockFilterOptions.map((b) => ({ value: b, label: b })),
+            label: t('admin.bookBlock'),
+          }}
+          extras={
+            <>
+              <label className={utilityRegisterFilterLabelClass}>
+                {t('admin.phFloor')}
+                <select
+                  value={listFilters.floor}
+                  onChange={(e) =>
+                    setListFilters((prev) => ({ ...prev, floor: e.target.value }))
+                  }
+                  className={utilityRegisterFilterSelectClass}
+                >
+                  <option value="">{t('admin.bookFilterAll')}</option>
+                  {filterOptions.floors.map((floorOption) => (
+                    <option key={floorOption} value={floorOption}>
+                      {floorOption}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={utilityRegisterFilterLabelClass}>
+                {t('admin.status')}
+                <select
+                  value={listFilters.completeness}
+                  onChange={(e) =>
+                    setListFilters((prev) => ({
+                      ...prev,
+                      completeness: e.target.value as PropertyBookListFilters['completeness'],
+                    }))
+                  }
+                  className={utilityRegisterFilterSelectClass}
+                >
+                  <option value="all">{t('admin.bookFilterAll')}</option>
+                  <option value="complete">{t('admin.bookFilterComplete')}</option>
+                  <option value="incomplete">{t('admin.bookFilterIncomplete')}</option>
+                  <option value="needs_clarification">{t('admin.bookFilterNeedsClarification')}</option>
+                </select>
+              </label>
+            </>
+          }
+          reset={{
+            disabled: !filtersActive,
+            onClick: () => setListFilters(EMPTY_PROPERTY_BOOK_LIST_FILTERS),
+          }}
+          afterReset={
+            <p className="self-center pb-2 text-xs tabular-nums text-muted sm:pb-0 sm:self-end sm:mb-2.5">
+              {t('admin.shownOf', { n: filtered.length, total: rows.length })}
+            </p>
+          }
+          trailingActions={
+            <>
+              <button
+                ref={importBtnRef}
+                type="button"
+                title={t('admin.bookImport')}
+                aria-label={t('admin.bookImport')}
+                onClick={() => {
+                  setError(null);
+                  setSuccess(null);
+                  setImportOpen(true);
+                }}
+                className={bookIconBtnClass}
+              >
+                <FileSpreadsheet className="h-5 w-5 text-emerald-600" strokeWidth={1.75} aria-hidden />
+              </button>
+              <button
+                type="button"
+                disabled={busy || loading}
+                title={t('admin.secRefresh')}
+                aria-label={t('admin.secRefresh')}
+                onClick={() => void load()}
+                className={bookIconBtnClass}
+              >
+                <RefreshCw className="h-5 w-5" strokeWidth={1.75} aria-hidden />
+              </button>
+            </>
+          }
+        />
 
-      <AdminUtilityRegisterFiltersBar
-        search={{
-          value: listFilters.apartmentQuery,
-          onChange: (apartmentQuery) =>
-            setListFilters((prev) => ({ ...prev, apartmentQuery })),
-          placeholder: t('admin.bookFilterAptPh'),
-          label: t('admin.utilRegFilterSearch'),
-        }}
-        section={{
-          value: listFilters.section,
-          onChange: (section) =>
-            setListFilters((prev) => ({
-              ...prev,
-              section,
-              block:
-                section &&
-                prev.block.trim() &&
-                !rows.some(
-                  (r) =>
-                    String(r.section_code ?? '').trim() === section &&
-                    String(r.block_code ?? '').trim() === prev.block.trim(),
-                )
-                  ? ''
-                  : prev.block,
-            })),
-          options: filterOptions.sections.map((s) => ({ value: s, label: s })),
-          label: t('admin.utilRegFilterSection'),
-        }}
-        block={{
-          value: listFilters.block,
-          onChange: (block) => setListFilters((prev) => ({ ...prev, block })),
-          options: bookBlockFilterOptions.map((b) => ({ value: b, label: b })),
-          label: t('admin.bookBlock'),
-        }}
-        extras={
+        {loading ? (
+          <p className="text-sm text-muted">{t('common.loading')}</p>
+        ) : filtered.length === 0 ? (
+          <AdminEmptyState title={t('admin.bookEmpty')} />
+        ) : (
           <>
-            <label className={utilityRegisterFilterLabelClass}>
-              {t('admin.phFloor')}
-              <select
-                value={listFilters.floor}
-                onChange={(e) =>
-                  setListFilters((prev) => ({ ...prev, floor: e.target.value }))
-                }
-                className={utilityRegisterFilterSelectClass}
-              >
-                <option value="">{t('admin.bookFilterAll')}</option>
-                {filterOptions.floors.map((floorOption) => (
-                  <option key={floorOption} value={floorOption}>
-                    {floorOption}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={utilityRegisterFilterLabelClass}>
-              {t('admin.status')}
-              <select
-                value={listFilters.completeness}
-                onChange={(e) =>
-                  setListFilters((prev) => ({
-                    ...prev,
-                    completeness: e.target.value as PropertyBookListFilters['completeness'],
-                  }))
-                }
-                className={utilityRegisterFilterSelectClass}
-              >
-                <option value="all">{t('admin.bookFilterAll')}</option>
-                <option value="complete">{t('admin.bookFilterComplete')}</option>
-                <option value="incomplete">{t('admin.bookFilterIncomplete')}</option>
-                <option value="needs_clarification">{t('admin.bookFilterNeedsClarification')}</option>
-              </select>
-            </label>
-          </>
-        }
-        reset={{
-          disabled: !filtersActive,
-          onClick: () => setListFilters(EMPTY_PROPERTY_BOOK_LIST_FILTERS),
-        }}
-      />
-
-      {loading ? (
-        <p className="text-sm text-muted">{t('common.loading')}</p>
-      ) : filtered.length === 0 ? (
-        <AdminEmptyState title={t('admin.bookEmpty')} />
-      ) : (
-        <>
-          <div className="space-y-1.5 md:hidden">
-            {filtered.map((row) => {
-              const active = selectedId === row.property_id;
-              const aptNo = String(row.apartment_number ?? '').trim();
-              const aptShort = aptNo
-                ? t('property.identityApt', { n: aptNo })
-                : formatPropertyIdentity(
-                    {
+            <div className="space-y-1.5 md:hidden">
+              {filtered.map((row) => {
+                const active = selectedId === row.property_id;
+                const aptNo = String(row.apartment_number ?? '').trim();
+                const aptShort = aptNo
+                  ? t('property.identityApt', { n: aptNo })
+                  : formatPropertyIdentity(
+                      {
+                        apartment_number: row.apartment_number,
+                        section_code: row.section_code,
+                        block_code: row.block_code,
+                      },
+                      t,
+                    );
+                const issueTip = bookRowClarificationTooltip(row, t);
+                const status = bookStatusBadge(row, t);
+                return (
+                  <button
+                    key={row.property_id}
+                    type="button"
+                    disabled={busy}
+                    data-book-row={row.property_id}
+                    onClick={(e) => {
+                      rowFocusRef.current = e.currentTarget;
+                      void openProperty(row.property_id);
+                    }}
+                    className={`w-full rounded-xl border border-border bg-surface-secondary/30 px-3 py-2.5 text-left ${
+                      active ? 'border-accent/40 ring-1 ring-accent/25' : ''
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground">{aptShort}</p>
+                        <p className="truncate text-xs text-muted">
+                          {formatSupportFeeSectionBlock(
+                            String(row.section_code ?? ''),
+                            String(row.block_code ?? ''),
+                          ) || '—'}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-muted">
+                          {row.ownership_type
+                            ? t(`admin.bookType_${row.ownership_type}`)
+                            : '—'}
+                          {' · '}
+                          {formatBookOwnersCount(row.owner_count, t)}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {issueTip ? (
+                          <span
+                            title={issueTip}
+                            aria-label={issueTip}
+                            className="inline-flex text-warning"
+                          >
+                            <Info className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+                          </span>
+                        ) : null}
+                        <StatusBadge label={status.label} tone={status.tone} />
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className={adminTableHeadRowClass}>
+                    <th className={adminTableCellClass}>{t('admin.bookColApt')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>
+                      {t('admin.bookColSectionBlock')}
+                    </th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('admin.phFloor')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>
+                      {t('admin.bookOwnershipType')}
+                    </th>
+                    <th className={`${adminTableCellClass} text-left`}>{t('admin.bookOwners')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('admin.status')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((row) => {
+                    const active = selectedId === row.property_id;
+                    const aptNo = String(row.apartment_number ?? '').trim();
+                    const identity = {
                       apartment_number: row.apartment_number,
                       section_code: row.section_code,
                       block_code: row.block_code,
-                    },
-                    t,
-                  );
-              const issueTip = bookRowClarificationTooltip(row, t);
-              const status = bookStatusBadge(row, t);
-              return (
-                <button
-                  key={row.property_id}
-                  type="button"
-                  disabled={busy}
-                  data-book-row={row.property_id}
-                  onClick={(e) => {
-                    rowFocusRef.current = e.currentTarget;
-                    void openProperty(row.property_id);
-                  }}
-                  className={`${adminCardClass} w-full px-3 py-2.5 text-left ${
-                    active ? 'border-accent/40 ring-1 ring-accent/25' : ''
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-foreground">{aptShort}</p>
-                      <p className="truncate text-xs text-muted">
-                        {formatSupportFeeSectionBlock(
-                          String(row.section_code ?? ''),
-                          String(row.block_code ?? ''),
-                        ) || '—'}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-muted">
-                        {row.ownership_type
-                          ? t(`admin.bookType_${row.ownership_type}`)
-                          : '—'}
-                        {' · '}
-                        {formatBookOwnersCount(row.owner_count, t)}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      {issueTip ? (
-                        <span
-                          title={issueTip}
-                          aria-label={issueTip}
-                          className="inline-flex text-warning"
-                        >
-                          <Info className="h-4 w-4" strokeWidth={1.75} aria-hidden />
-                        </span>
-                      ) : null}
-                      <StatusBadge label={status.label} tone={status.tone} />
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-          <AdminTableShell className="hidden md:block">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className={adminTableHeadRowClass}>
-                  <th className={adminTableCellClass}>{t('admin.bookColApt')}</th>
-                  <th className={`${adminTableCellClass} text-center`}>
-                    {t('admin.bookColSectionBlock')}
-                  </th>
-                  <th className={`${adminTableCellClass} text-center`}>{t('admin.phFloor')}</th>
-                  <th className={`${adminTableCellClass} text-center`}>
-                    {t('admin.bookOwnershipType')}
-                  </th>
-                  <th className={`${adminTableCellClass} text-left`}>{t('admin.bookOwners')}</th>
-                  <th className={`${adminTableCellClass} text-center`}>{t('admin.status')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((row) => {
-                  const active = selectedId === row.property_id;
-                  const aptNo = String(row.apartment_number ?? '').trim();
-                  const identity = {
-                    apartment_number: row.apartment_number,
-                    section_code: row.section_code,
-                    block_code: row.block_code,
-                  };
-                  const aptShort = aptNo
-                    ? t('property.identityApt', { n: aptNo })
-                    : formatPropertyIdentity(identity, t);
-                  const aptFull = formatPropertyIdentity(identity, t);
-                  const issueTip = bookRowClarificationTooltip(row, t);
-                  const status = bookStatusBadge(row, t);
-                  return (
-                    <tr
-                      key={row.property_id}
-                      tabIndex={0}
-                      data-book-row={row.property_id}
-                      className={`${adminTableRowClass} cursor-pointer ${
-                        active ? 'bg-accent-bg/60' : ''
-                      }`}
-                      onClick={(e) => {
-                        if (busy) return;
-                        rowFocusRef.current = e.currentTarget;
-                        void openProperty(row.property_id);
-                      }}
-                      onKeyDown={(e) => {
-                        if (busy) return;
-                        if (e.key !== 'Enter' && e.key !== ' ') return;
-                        e.preventDefault();
-                        rowFocusRef.current = e.currentTarget;
-                        void openProperty(row.property_id);
-                      }}
-                    >
-                      <td
-                        className={`${adminTableCellClass} font-semibold text-foreground`}
-                        title={aptFull}
+                    };
+                    const aptShort = aptNo
+                      ? t('property.identityApt', { n: aptNo })
+                      : formatPropertyIdentity(identity, t);
+                    const aptFull = formatPropertyIdentity(identity, t);
+                    const issueTip = bookRowClarificationTooltip(row, t);
+                    const status = bookStatusBadge(row, t);
+                    return (
+                      <tr
+                        key={row.property_id}
+                        tabIndex={0}
+                        data-book-row={row.property_id}
+                        className={`${adminTableRowClass} cursor-pointer ${
+                          active ? 'bg-accent-bg/60' : ''
+                        }`}
+                        onClick={(e) => {
+                          if (busy) return;
+                          rowFocusRef.current = e.currentTarget;
+                          void openProperty(row.property_id);
+                        }}
+                        onKeyDown={(e) => {
+                          if (busy) return;
+                          if (e.key !== 'Enter' && e.key !== ' ') return;
+                          e.preventDefault();
+                          rowFocusRef.current = e.currentTarget;
+                          void openProperty(row.property_id);
+                        }}
                       >
-                        <span title={aptFull} aria-label={aptFull}>
-                          {aptShort}
-                        </span>
-                      </td>
-                      <td className={`${adminTableCellClass} text-center`}>
-                        {formatSupportFeeSectionBlock(
-                          String(row.section_code ?? ''),
-                          String(row.block_code ?? ''),
-                        ) || '—'}
-                      </td>
-                      <td className={`${adminTableCellClass} text-center tabular-nums`}>
-                        {row.floor != null ? String(row.floor) : '—'}
-                      </td>
-                      <td className={`${adminTableCellClass} text-center`}>
-                        {row.ownership_type ? t(`admin.bookType_${row.ownership_type}`) : '—'}
-                      </td>
-                      <td className={adminTableCellClass}>
-                        {row.owner_count <= 0 ? (
-                          '—'
-                        ) : (
-                          <span title={t('admin.bookOwnersCountHint')}>
-                            {formatBookOwnersCount(row.owner_count, t)}
+                        <td
+                          className={`${adminTableCellClass} font-semibold text-foreground`}
+                          title={aptFull}
+                        >
+                          <span title={aptFull} aria-label={aptFull}>
+                            {aptShort}
                           </span>
-                        )}
-                      </td>
-                      <td className={`${adminTableCellClass} text-center`}>
-                        <div className="inline-flex flex-wrap items-center justify-center gap-1.5">
-                          <StatusBadge label={status.label} tone={status.tone} />
-                          {issueTip ? (
-                            <span
-                              title={issueTip}
-                              aria-label={issueTip}
-                              className="inline-flex min-h-11 min-w-11 items-center justify-center text-warning"
-                            >
-                              <Info className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden />
+                        </td>
+                        <td className={`${adminTableCellClass} text-center`}>
+                          {formatSupportFeeSectionBlock(
+                            String(row.section_code ?? ''),
+                            String(row.block_code ?? ''),
+                          ) || '—'}
+                        </td>
+                        <td className={`${adminTableCellClass} text-center tabular-nums`}>
+                          {row.floor != null ? String(row.floor) : '—'}
+                        </td>
+                        <td className={`${adminTableCellClass} text-center`}>
+                          {row.ownership_type ? t(`admin.bookType_${row.ownership_type}`) : '—'}
+                        </td>
+                        <td className={adminTableCellClass}>
+                          {row.owner_count <= 0 ? (
+                            '—'
+                          ) : (
+                            <span title={t('admin.bookOwnersCountHint')}>
+                              {formatBookOwnersCount(row.owner_count, t)}
                             </span>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </AdminTableShell>
-        </>
-      )}
+                          )}
+                        </td>
+                        <td className={`${adminTableCellClass} text-center`}>
+                          <div className="inline-flex flex-wrap items-center justify-center gap-1.5">
+                            <StatusBadge label={status.label} tone={status.tone} />
+                            {issueTip ? (
+                              <span
+                                title={issueTip}
+                                aria-label={issueTip}
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center text-warning"
+                              >
+                                <Info className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden />
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
 
       <AdminModal
         open={importOpen}
@@ -1796,7 +2199,9 @@ export function AdminPropertyBook({
           const selectedRow = rows.find((r) => r.property_id === selectedId);
           const badge = selectedRow ? bookStatusBadge(selectedRow, t) : null;
           const metaParts: string[] = [];
-          if (areaSqm.trim()) metaParts.push(`${areaSqm.trim()} ${t('common.sqm')}`);
+          if (areaSqm.trim()) {
+            metaParts.push(formatBookAreaDisplay(areaSqm, locale, t('common.sqm'), areaSqm.trim()));
+          }
           if (floor.trim()) metaParts.push(`${floor.trim()} ${t('common.floor')}`);
           return (
             <>
@@ -1806,46 +2211,59 @@ export function AdminPropertyBook({
           );
         })()}
         headerActions={
-          !cardEditing ? (
-            <button
-              type="button"
-              disabled={busy}
-              title={t('common.edit')}
-              aria-label={t('common.edit')}
-              onClick={() => setCardEditing(true)}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              <Pencil className="h-5 w-5" strokeWidth={1.75} aria-hidden />
-            </button>
-          ) : null
+          <div className="flex flex-wrap items-center gap-2">
+            {!cardApproved ? (
+              <AdminPrimaryButton
+                type="button"
+                disabled={
+                  busy ||
+                  cardDirty ||
+                  cardEditing ||
+                  approveIssueTotal > 0
+                }
+                title={
+                  approveIssueTotal === 0
+                    ? t('admin.bookApproveCard')
+                    : t('admin.bookApproveCardDisabledHint')
+                }
+                onClick={() => void approveCard()}
+              >
+                {t('admin.bookApproveCard')}
+              </AdminPrimaryButton>
+            ) : null}
+            {!cardEditing ? (
+              <button
+                type="button"
+                disabled={busy}
+                title={t('common.edit')}
+                aria-label={t('common.edit')}
+                onClick={() => setCardEditing(true)}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Pencil className="h-5 w-5" strokeWidth={1.75} aria-hidden />
+              </button>
+            ) : null}
+          </div>
         }
-        subheader={(() => {
-          const selectedRow = rows.find((r) => r.property_id === selectedId);
-          const issues = (selectedRow?.clarification?.issues ??
-            []) as PropertyBookClarificationIssue[];
-          const showIssues =
-            selectedRow && bookRowNeedsClarification(selectedRow) && issues.length > 0;
-          const badgeFor = (tab: CardTab) =>
-            Boolean(
-              showIssues &&
-                issues.some((i) => cardTabForIssueCode(String(i.code ?? i.field ?? '')) === tab),
-            );
-          return (
-            <SectionPanelTabs
-              aria-label={t('admin.book')}
-              value={cardTab}
-              onChange={(id) => setCardTab(id as CardTab)}
-              items={CARD_TABS.map((id) => ({
+        subheader={
+          <SectionPanelTabs
+            aria-label={t('admin.book')}
+            value={cardTab}
+            onChange={(id) => setCardTab(id as CardTab)}
+            items={CARD_TABS.map((id) => {
+              const n = id === 'history' ? 0 : approveIssueCounts[id];
+              return {
                 id,
                 label: t(`admin.bookCardTab_${id}`),
-                badge: badgeFor(id),
-                badgeLabel: badgeFor(id)
-                  ? `${t(`admin.bookCardTab_${id}`)} — ${t('admin.bookNeedsClarification')}`
-                  : undefined,
-              }))}
-            />
-          );
-        })()}
+                issueCount: !cardApproved && n > 0 ? n : undefined,
+                badgeLabel:
+                  !cardApproved && n > 0
+                    ? `${t(`admin.bookCardTab_${id}`)} · ${n}`
+                    : undefined,
+              };
+            })}
+          />
+        }
         footer={
           cardEditing ? (
             <>
@@ -1873,11 +2291,38 @@ export function AdminPropertyBook({
         <div className="mx-auto w-full max-w-5xl space-y-4">
           {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
           {success ? <AdminInlineAlert tone="success">{success}</AdminInlineAlert> : null}
+          {!cardApproved && cardLegacyAccess ? (
+            <AdminInlineAlert tone="info">{t('admin.bookCardLegacyAccessHint')}</AdminInlineAlert>
+          ) : null}
+          {!cardApproved && approveIssueTotal > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-accent-bg/40 px-3 py-2.5">
+              <p className="text-sm text-foreground">
+                {approveIssueTotal === 1
+                  ? t('admin.bookApproveBeforeCountOne')
+                  : locale === 'ru' &&
+                      approveIssueTotal % 10 >= 2 &&
+                      approveIssueTotal % 10 <= 4 &&
+                      (approveIssueTotal % 100 < 10 || approveIssueTotal % 100 >= 20)
+                    ? t('admin.bookApproveBeforeCount', { n: approveIssueTotal })
+                    : locale === 'ru'
+                      ? t('admin.bookApproveBeforeCountMany', { n: approveIssueTotal })
+                      : t('admin.bookApproveBeforeCount', { n: approveIssueTotal })}
+              </p>
+              <button
+                type="button"
+                className="text-sm font-medium text-accent underline-offset-2 hover:underline"
+                onClick={() => jumpToFirstApproveIssue()}
+              >
+                {t('admin.bookApproveJumpFirstField')}
+              </button>
+            </div>
+          ) : null}
           {(() => {
             const selectedRow = rows.find((r) => r.property_id === selectedId);
             const issues = (selectedRow?.clarification?.issues ??
               []) as PropertyBookClarificationIssue[];
-            if (!selectedRow || !bookRowNeedsClarification(selectedRow) || issues.length === 0) {
+            // Field incompleteness is separate from first-approval status.
+            if (!cardApproved || !selectedRow || issues.length === 0) {
               return null;
             }
             const tabIssues = issues.filter(
@@ -1968,85 +2413,173 @@ export function AdminPropertyBook({
           {cardTab === 'apartment' ? (
             cardEditing ? (
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('admin.phAptNo')}
-                  <input
-                    ref={aptNoRef}
-                    className={shortFieldClass}
-                    type="number"
-                    value={apartmentNumber}
-                    onChange={(e) => setApartmentNumber(e.target.value)}
-                  />
-                  {fieldErrors.apartment_number ? (
-                    <span className="text-xs text-danger">{fieldErrors.apartment_number}</span>
-                  ) : null}
-                </label>
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('admin.phFloor')}
-                  <input
-                    className={shortFieldClass}
-                    type="number"
-                    value={floor}
-                    onChange={(e) => setFloor(e.target.value)}
-                  />
-                </label>
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('admin.bookSection')}
-                  <input
-                    className={shortFieldClass}
-                    value={sectionCode}
-                    onChange={(e) => setSectionCode(e.target.value)}
-                    placeholder="Б"
-                  />
-                  <span className="text-[11px] text-muted">{t('propertyIdentity_format_hint')}</span>
-                </label>
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('admin.bookBlock')}
-                  <input
-                    className={shortFieldClass}
-                    value={blockCode}
-                    onChange={(e) => setBlockCode(e.target.value)}
-                    placeholder="3"
-                  />
-                </label>
-                <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
-                  {t('admin.bookPurpose')}
-                  <input
-                    ref={purposeRef}
-                    className={midFieldClass}
-                    value={purpose}
-                    onChange={(e) => setPurpose(e.target.value)}
-                  />
-                  {fieldErrors.purpose ? (
-                    <span className="text-xs text-danger">{fieldErrors.purpose}</span>
-                  ) : null}
-                </label>
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('admin.bookArea')}
-                  <span className="text-xs text-muted">{t('admin.bookAreaHint')}</span>
-                  <input
-                    ref={areaRef}
-                    className={shortFieldClass}
-                    value={areaSqm}
-                    onChange={(e) => setAreaSqm(e.target.value)}
-                  />
-                  {fieldErrors.area_sqm ? (
-                    <span className="text-xs text-danger">{fieldErrors.area_sqm}</span>
-                  ) : null}
-                </label>
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('admin.bookLivingArea')}
-                  <span className="text-xs text-muted">{t('admin.bookLivingAreaHint')}</span>
-                  <input
-                    ref={livingAreaRef}
-                    className={shortFieldClass}
-                    value={livingAreaSqm}
-                    onChange={(e) => setLivingAreaSqm(e.target.value)}
-                  />
-                  {fieldErrors.living_area_sqm ? (
-                    <span className="text-xs text-danger">{fieldErrors.living_area_sqm}</span>
-                  ) : null}
-                </label>
+                <div className={`${adminCardClass} space-y-3 p-4 sm:col-span-2`}>
+                  <p className="text-sm font-semibold text-foreground">
+                    {t('admin.bookObjectParams')}
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="grid gap-1 text-sm text-secondary">
+                      {t('admin.phAptNo')}
+                      <input
+                        ref={aptNoRef}
+                        className={shortFieldClass}
+                        type="number"
+                        value={apartmentNumber}
+                        onChange={(e) => setApartmentNumber(e.target.value)}
+                      />
+                      {fieldErrors.apartment_number ? (
+                        <span className="text-xs text-danger">{fieldErrors.apartment_number}</span>
+                      ) : null}
+                    </label>
+                    <label className="grid gap-1 text-sm text-secondary">
+                      {t('admin.phFloor')}
+                      <input
+                        className={shortFieldClass}
+                        type="number"
+                        value={floor}
+                        onChange={(e) => setFloor(e.target.value)}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-sm text-secondary">
+                      {t('admin.bookSection')}
+                      <input
+                        className={shortFieldClass}
+                        value={sectionCode}
+                        onChange={(e) => setSectionCode(e.target.value)}
+                        placeholder="Б"
+                      />
+                      <span className="text-[11px] text-muted">
+                        {t('admin.propertyIdentity_format_hint')}
+                      </span>
+                    </label>
+                    <label className="grid gap-1 text-sm text-secondary">
+                      {t('admin.bookBlock')}
+                      <input
+                        className={shortFieldClass}
+                        value={blockCode}
+                        onChange={(e) => setBlockCode(e.target.value)}
+                        placeholder="3"
+                      />
+                    </label>
+                  </div>
+                </div>
+                <div className={`${adminCardClass} space-y-3 p-4 sm:col-span-2`}>
+                  <p className="text-sm font-semibold text-foreground">
+                    {t('admin.bookAreasPurpose')}
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(() => {
+                      const purposeIssue = approveIssueFor('purpose');
+                      const areaIssue = approveIssueFor('area_sqm');
+                      const idealEmpty = !idealParts.trim();
+                      return (
+                        <>
+                    <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
+                      {t('admin.bookPurpose')}
+                      <select
+                        ref={purposeRef}
+                        data-book-field="purpose"
+                        aria-invalid={purposeIssue ? true : undefined}
+                        aria-describedby={purposeIssue ? 'book-hint-purpose' : undefined}
+                        className={`${midFieldClass} ${purposeIssue ? approveWarnFieldClass : ''}`}
+                        value={purpose}
+                        onChange={(e) => setPurpose(e.target.value)}
+                      >
+                        <option value="">{t('book.notSpecified')}</option>
+                        {BOOK_PURPOSE_VALUES.map((p) => (
+                          <option key={p} value={p}>
+                            {t(
+                              p === 'Жилое'
+                                ? 'admin.bookPurpose_residential'
+                                : 'admin.bookPurpose_commercial',
+                            )}
+                          </option>
+                        ))}
+                        {purpose.trim() && !isBookPurposeValue(purpose.trim()) ? (
+                          <option value={purpose}>{purpose}</option>
+                        ) : null}
+                      </select>
+                      {purposeIssue ? (
+                        <span id="book-hint-purpose" className={approveWarnHintClass}>
+                          {approveHint(purposeIssue.code)}
+                        </span>
+                      ) : fieldErrors.purpose ? (
+                        <span className="text-xs text-danger">{fieldErrors.purpose}</span>
+                      ) : null}
+                    </label>
+                    <label className="grid gap-1 text-sm text-secondary">
+                      {t('admin.bookArea')}
+                      <span className="text-xs text-muted">{t('admin.bookAreaHint')}</span>
+                      <input
+                        ref={areaRef}
+                        data-book-field="area_sqm"
+                        aria-invalid={areaIssue ? true : undefined}
+                        aria-describedby={areaIssue ? 'book-hint-area' : undefined}
+                        className={`${shortFieldClass} ${areaIssue ? approveWarnFieldClass : ''}`}
+                        value={areaSqm}
+                        onChange={(e) => setAreaSqm(e.target.value)}
+                      />
+                      {areaIssue ? (
+                        <span id="book-hint-area" className={approveWarnHintClass}>
+                          {approveHint(areaIssue.code)}
+                        </span>
+                      ) : fieldErrors.area_sqm ? (
+                        <span className="text-xs text-danger">{fieldErrors.area_sqm}</span>
+                      ) : null}
+                    </label>
+                    <label className="grid gap-1 text-sm text-secondary">
+                      {t('admin.bookLivingArea')}
+                      <span className="text-xs text-muted">{t('admin.bookLivingAreaHint')}</span>
+                      <input
+                        ref={livingAreaRef}
+                        className={shortFieldClass}
+                        value={livingAreaSqm}
+                        onChange={(e) => setLivingAreaSqm(e.target.value)}
+                      />
+                      {fieldErrors.living_area_sqm ? (
+                        <span className="text-xs text-danger">{fieldErrors.living_area_sqm}</span>
+                      ) : null}
+                    </label>
+                    <label className="grid gap-1 text-sm text-secondary">
+                      {t('admin.bookIdealParts')}
+                      <span className="text-xs text-muted">{t('admin.bookIdealPartsHint')}</span>
+                      <input
+                        ref={idealPartsRef}
+                        data-book-field="ideal_parts_percent"
+                        aria-describedby={idealEmpty ? 'book-hint-ideal-vote' : undefined}
+                        className={shortFieldClass}
+                        value={idealParts}
+                        onChange={(e) => setIdealParts(e.target.value)}
+                      />
+                      {fieldErrors.ideal_parts_percent ? (
+                        <span className="text-xs text-danger">{fieldErrors.ideal_parts_percent}</span>
+                      ) : idealEmpty ? (
+                        <span id="book-hint-ideal-vote" className="text-xs text-muted">
+                          {t('admin.bookIdealMissingVoteBlock')}
+                        </span>
+                      ) : null}
+                    </label>
+                        </>
+                      );
+                    })()}
+                    <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
+                      {t('admin.bookIdealSource')}
+                      <input
+                        className={midFieldClass}
+                        value={idealPartsSource}
+                        onChange={(e) => setIdealPartsSource(e.target.value)}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
+                      {t('admin.bookIdealNote')}
+                      <input
+                        className={adminFieldClass}
+                        value={idealPartsNote}
+                        onChange={(e) => setIdealPartsNote(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                </div>
               </div>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
@@ -2080,64 +2613,131 @@ export function AdminPropertyBook({
                   <div className={adminInfoGridClass}>
                     <AdminInfoRow
                       label={t('admin.bookPurpose')}
-                      value={displayValue(purpose, t('book.notSpecified'))}
+                      value={
+                        purpose.trim() === 'Жилое'
+                          ? t('admin.bookPurpose_residential')
+                          : purpose.trim() === 'Коммерческое'
+                            ? t('admin.bookPurpose_commercial')
+                            : displayValue(purpose, t('book.notSpecified'))
+                      }
                     />
                     <AdminInfoRow
                       label={t('admin.bookArea')}
+                      value={formatBookAreaDisplay(
+                        areaSqm,
+                        locale,
+                        t('common.sqm'),
+                        t('book.notSpecified'),
+                      )}
+                    />
+                    <AdminInfoRow
+                      label={t('admin.bookLivingArea')}
+                      value={formatBookAreaDisplay(
+                        livingAreaSqm,
+                        locale,
+                        t('common.sqm'),
+                        t('book.notSpecified'),
+                      )}
+                    />
+                    <AdminInfoRow
+                      label={t('admin.bookIdealParts')}
                       value={
-                        areaSqm.trim()
-                          ? `${areaSqm.trim()} ${t('common.sqm')}`
+                        idealParts.trim()
+                          ? `${formatIdealPartsPercent(idealParts, locale) ?? idealParts} %`
                           : t('book.notSpecified')
                       }
                     />
                     <AdminInfoRow
-                      label={t('admin.bookLivingArea')}
-                      value={
-                        livingAreaSqm.trim()
-                          ? `${livingAreaSqm.trim()} ${t('common.sqm')}`
-                          : t('book.notSpecified')
-                      }
+                      label={t('admin.bookIdealSource')}
+                      value={displayValue(idealPartsSource, t('book.notSpecified'))}
+                    />
+                    <AdminInfoRow
+                      label={t('admin.bookIdealNote')}
+                      value={displayValue(idealPartsNote, t('book.notSpecified'))}
+                      className="md:col-span-2"
                     />
                   </div>
+                  {!idealParts.trim() ? (
+                    <p className="text-xs text-muted">{t('admin.bookIdealMissingVoteBlock')}</p>
+                  ) : null}
                 </div>
               </div>
             )
           ) : null}
 
           {cardTab === 'owners' ? (
-            <div className="space-y-4">
-              {cardEditing ? (
-                <label className="grid max-w-sm gap-1 text-sm text-secondary">
-                  {t('admin.bookOwnershipType')}
-                  <select
-                    ref={ownershipTypeRef}
-                    className={adminFieldClass}
-                    value={ownershipType}
-                    onChange={(e) => setOwnershipType(e.target.value as OwnershipType)}
+            <div className="space-y-4" data-book-field="owners">
+              {(() => {
+                const ownTypeIssue = !cardApproved ? approveIssueFor('ownership_type') : undefined;
+                if (cardEditing) {
+                  return (
+                    <label className="grid max-w-sm gap-1 text-sm text-secondary">
+                      {t('admin.bookOwnershipType')}
+                      <select
+                        ref={ownershipTypeRef}
+                        data-book-field="ownership_type"
+                        aria-invalid={ownTypeIssue ? true : undefined}
+                        aria-describedby={ownTypeIssue ? 'book-hint-ownership_type' : undefined}
+                        className={`${adminFieldClass} ${ownTypeIssue ? approveWarnFieldClass : ''}`}
+                        value={ownershipType}
+                        onChange={(e) =>
+                          setOwnershipType(
+                            e.target.value === 'sole' || e.target.value === 'shared'
+                              ? e.target.value
+                              : '',
+                          )
+                        }
+                      >
+                        <option value="">{t('book.notSpecified')}</option>
+                        {OWNERSHIP_TYPES.map((ot) => (
+                          <option key={ot} value={ot}>
+                            {t(`admin.bookType_${ot}`)}
+                          </option>
+                        ))}
+                      </select>
+                      {ownTypeIssue ? (
+                        <span id="book-hint-ownership_type" className={approveWarnHintClass}>
+                          {approveHint(ownTypeIssue.code)}
+                        </span>
+                      ) : fieldErrors.ownership_type ? (
+                        <span className="text-xs text-danger">{fieldErrors.ownership_type}</span>
+                      ) : null}
+                    </label>
+                  );
+                }
+                return (
+                  <div
+                    className={`${adminInfoGridClass} text-sm ${ownTypeIssue ? approveWarnRowClass + ' p-2' : ''}`}
+                    data-book-field="ownership_type"
                   >
-                    {OWNERSHIP_TYPES.map((ot) => (
-                      <option key={ot} value={ot}>
-                        {t(`admin.bookType_${ot}`)}
-                      </option>
-                    ))}
-                  </select>
-                  {fieldErrors.ownership_type ? (
-                    <span className="text-xs text-danger">{fieldErrors.ownership_type}</span>
-                  ) : null}
-                </label>
-              ) : (
-                <div className={`${adminInfoGridClass} text-sm`}>
-                  <AdminInfoRow
-                    label={t('admin.bookOwnershipType')}
-                    value={t(`admin.bookType_${ownershipType}`)}
-                  />
-                </div>
-              )}
+                    <AdminInfoRow
+                      label={t('admin.bookOwnershipType')}
+                      value={
+                        ownershipType
+                          ? t(`admin.bookType_${ownershipType}`)
+                          : t('book.notSpecified')
+                      }
+                    />
+                    {ownTypeIssue ? (
+                      <button
+                        type="button"
+                        className={`${approveWarnHintClass} text-left underline-offset-2 hover:underline md:col-span-2`}
+                        onClick={() => jumpToApproveIssue(ownTypeIssue, { forceEdit: true })}
+                      >
+                        {approveHint(ownTypeIssue.code)} · {t('admin.bookApproveEnterEditToFix')}
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })()}
 
               <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-semibold">{t('admin.bookOwners')}</h4>
-                  {cardEditing ? (
+                  {cardEditing && cardApproved ? (
+                    <p className="max-w-md text-xs text-secondary">{t('admin.bookCompositionViaTransfer')}</p>
+                  ) : null}
+                  {cardEditing && !cardApproved ? (
                     <AdminSecondaryButton
                       type="button"
                       onClick={() => setOwners((prev) => [...prev, emptyOwner()])}
@@ -2146,6 +2746,42 @@ export function AdminPropertyBook({
                     </AdminSecondaryButton>
                   ) : null}
                 </div>
+                {cardEditing ? (
+                  <div data-book-field="share_sum" className="space-y-0.5">
+                    {(() => {
+                      const sum = ownersShareSum(owners);
+                      const any = owners.some(
+                        (o) => parseOptionalPercent(o.ownership_share_percent) != null,
+                      );
+                      const allFilled =
+                        owners.length > 0 &&
+                        owners.every((o) => parseOptionalPercent(o.ownership_share_percent) != null);
+                      const shareSumIssue = !cardApproved ? approveIssueFor('share_sum') : undefined;
+                      const needsFill = any && !allFilled;
+                      return (
+                        <>
+                          <p
+                            className={`text-sm ${
+                              shareSumIssue || needsFill ? 'text-amber-800' : 'text-secondary'
+                            }`}
+                          >
+                            {t('admin.bookShareSumShort')}:{' '}
+                            {any && allFilled
+                              ? `${formatIdealPartsPercent(String(sum), locale) ?? String(sum)}% / 100%`
+                              : '— / 100%'}
+                          </p>
+                          {shareSumIssue ? (
+                            <p className={approveWarnHintClass}>{approveHint(shareSumIssue.code)}</p>
+                          ) : needsFill || (!any && owners.length > 0) ? (
+                            <p className={approveWarnHintClass}>
+                              {t('admin.bookFieldHint_share_sum_fill')}
+                            </p>
+                          ) : null}
+                        </>
+                      );
+                    })()}
+                  </div>
+                ) : null}
                 {owners.map((owner, idx) => {
                   const empty = t('book.notSpecified');
                   const title = ownerDisplayName(owner, `${t('admin.bookOwners')} ${idx + 1}`);
@@ -2170,17 +2806,76 @@ export function AdminPropertyBook({
                         String(computedWeight))
                       : null;
                   if (!cardEditing) {
+                    const kindIssue = !cardApproved
+                      ? approveIssueFor('entity_kind', idx)
+                      : undefined;
+                    const emailIssue = !cardApproved ? approveIssueFor('email', idx) : undefined;
+                    const shareIssue = !cardApproved
+                      ? approveIssueFor('ownership_share_percent', idx)
+                      : undefined;
                     return (
                       <div key={owner.id ?? idx} className={`${adminCardClass} space-y-2 p-5`}>
                         <p className="min-w-0 break-words text-sm font-semibold text-foreground [overflow-wrap:anywhere]">
                           {title}
                         </p>
                         <div className={adminInfoGridClass}>
-                          <AdminInfoRow
-                            label={t('admin.bookEntityKind')}
-                            value={t(`admin.bookEntity_${owner.entity_kind}`)}
-                          />
-                          <AdminInfoRow label={t('login.emailLabel')} value={displayValue(owner.email, empty)} />
+                          <div
+                            className={kindIssue ? `${approveWarnRowClass} p-2` : undefined}
+                            data-book-field="entity_kind"
+                            data-owner-index={idx}
+                          >
+                            <AdminInfoRow
+                              label={t('admin.bookEntityKind')}
+                              value={
+                                owner.entity_kind
+                                  ? t(`admin.bookEntity_${owner.entity_kind}`)
+                                  : empty
+                              }
+                            />
+                            {kindIssue ? (
+                              <button
+                                type="button"
+                                className={`${approveWarnHintClass} mt-1 text-left underline-offset-2 hover:underline`}
+                                onClick={() =>
+                                  jumpToApproveIssue(kindIssue, { forceEdit: true })
+                                }
+                              >
+                                {approveHint(kindIssue.code)}
+                              </button>
+                            ) : null}
+                          </div>
+                          <div
+                            className={`md:col-span-2 ${emailIssue ? `${approveWarnRowClass} p-2` : ''}`}
+                            data-book-field="email"
+                            data-owner-index={idx}
+                          >
+                            <AdminInfoRow
+                              label={t('admin.bookAccessEmailLabel')}
+                              value={displayValue(owner.email, empty)}
+                            />
+                            {emailIssue ? (
+                              <button
+                                type="button"
+                                className={`${approveWarnHintClass} mt-1 text-left underline-offset-2 hover:underline`}
+                                onClick={() =>
+                                  jumpToApproveIssue(emailIssue, { forceEdit: true })
+                                }
+                              >
+                                {approveHint(emailIssue.code)}
+                              </button>
+                            ) : null}
+                            {owner.id != null ? (
+                              <div className="mt-1">
+                                <AdminSecondaryButton
+                                  type="button"
+                                  disabled={busy || emailChangeBusy}
+                                  onClick={() => openEmailChange(owner.id!)}
+                                >
+                                  {t('admin.bookAccessEmailChangeAction')}
+                                </AdminSecondaryButton>
+                              </div>
+                            ) : null}
+                          </div>
                           <AdminInfoRow
                             label={t('admin.phPhonePrimary')}
                             value={displayValue(owner.phone, empty)}
@@ -2189,14 +2884,31 @@ export function AdminPropertyBook({
                             label={t('admin.phPhoneSecondary')}
                             value={displayValue(owner.phone_secondary, empty)}
                           />
-                          <AdminInfoRow
-                            label={t('admin.bookShare')}
-                            value={
-                              owner.ownership_share_percent.trim()
-                                ? `${shareFmt} %`
-                                : empty
-                            }
-                          />
+                          <div
+                            className={shareIssue ? `${approveWarnRowClass} p-2` : undefined}
+                            data-book-field="ownership_share_percent"
+                            data-owner-index={idx}
+                          >
+                            <AdminInfoRow
+                              label={t('admin.bookShare')}
+                              value={
+                                owner.ownership_share_percent.trim()
+                                  ? `${shareFmt} %`
+                                  : empty
+                              }
+                            />
+                            {shareIssue ? (
+                              <button
+                                type="button"
+                                className={`${approveWarnHintClass} mt-1 text-left underline-offset-2 hover:underline`}
+                                onClick={() =>
+                                  jumpToApproveIssue(shareIssue, { forceEdit: true })
+                                }
+                              >
+                                {approveHint(shareIssue.code)}
+                              </button>
+                            ) : null}
+                          </div>
                           <AdminInfoRow
                             label={t('admin.bookVoteWeight')}
                             value={
@@ -2254,40 +2966,106 @@ export function AdminPropertyBook({
                       </div>
                     );
                   }
+                  const kindIssueEdit = !cardApproved
+                    ? approveIssueFor('entity_kind', idx)
+                    : undefined;
+                  const emailIssueEdit = !cardApproved
+                    ? approveIssueFor('email', idx)
+                    : undefined;
+                  const shareIssueEdit = !cardApproved
+                    ? approveIssueFor('ownership_share_percent', idx)
+                    : undefined;
                   return (
                     <div key={owner.id ?? idx} className="space-y-2 rounded-xl border border-border p-3">
                       <div className="grid gap-2 sm:grid-cols-2">
                         <label className="grid gap-1 text-xs text-secondary">
                           {t('admin.bookEntityKind')}
                           <select
-                            className={adminFieldClass}
+                            data-book-field="entity_kind"
+                            data-owner-index={idx}
+                            aria-invalid={kindIssueEdit ? true : undefined}
+                            aria-describedby={
+                              kindIssueEdit ? `book-hint-entity_kind-${idx}` : undefined
+                            }
+                            className={`${adminFieldClass} ${kindIssueEdit ? approveWarnFieldClass : ''}`}
                             value={owner.entity_kind}
                             onChange={(e) => {
-                              const v = e.target.value as BookEntityKind;
+                              const v = e.target.value as BookEntityKind | '';
                               setOwners((prev) =>
                                 prev.map((o, i) => (i === idx ? { ...o, entity_kind: v } : o)),
                               );
                             }}
                           >
+                            <option value="">{t('book.notSpecified')}</option>
                             {BOOK_ENTITY_KINDS.map((k) => (
                               <option key={k} value={k}>
                                 {t(`admin.bookEntity_${k}`)}
                               </option>
                             ))}
                           </select>
+                          {kindIssueEdit ? (
+                            <span
+                              id={`book-hint-entity_kind-${idx}`}
+                              className={approveWarnHintClass}
+                            >
+                              {approveHint(kindIssueEdit.code)}
+                            </span>
+                          ) : null}
                         </label>
-                        <label className="grid gap-1 text-xs text-secondary">
-                          {t('login.emailLabel')}
-                          <input
-                            className={adminFieldClass}
-                            value={owner.email}
-                            onChange={(e) =>
-                              setOwners((prev) =>
-                                prev.map((o, i) => (i === idx ? { ...o, email: e.target.value } : o)),
-                              )
-                            }
-                          />
-                        </label>
+                        {cardApproved ? (
+                          <div className="grid gap-1 text-xs text-secondary sm:col-span-2">
+                            <span>{t('admin.bookAccessEmailLabel')}</span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                className={`${adminFieldClass} min-w-0 flex-1`}
+                                value={owner.email}
+                                readOnly
+                                disabled
+                                aria-readonly="true"
+                              />
+                              {owner.id != null ? (
+                                <AdminSecondaryButton
+                                  type="button"
+                                  disabled={busy || emailChangeBusy}
+                                  onClick={() => openEmailChange(owner.id!)}
+                                >
+                                  {t('admin.bookAccessEmailChangeAction')}
+                                </AdminSecondaryButton>
+                              ) : null}
+                            </div>
+                            <p className="text-[11px] text-muted">{t('admin.bookAccessEmailHint')}</p>
+                          </div>
+                        ) : (
+                          <label className="grid gap-1 text-xs text-secondary sm:col-span-2">
+                            {t('admin.bookAccessEmailLabel')}
+                            <input
+                              data-book-field="email"
+                              data-owner-index={idx}
+                              aria-invalid={emailIssueEdit ? true : undefined}
+                              aria-describedby={
+                                emailIssueEdit ? `book-hint-email-${idx}` : undefined
+                              }
+                              className={`${adminFieldClass} ${emailIssueEdit ? approveWarnFieldClass : ''}`}
+                              value={owner.email}
+                              onChange={(e) =>
+                                setOwners((prev) =>
+                                  prev.map((o, i) =>
+                                    i === idx ? { ...o, email: e.target.value } : o,
+                                  ),
+                                )
+                              }
+                            />
+                            {emailIssueEdit ? (
+                              <span id={`book-hint-email-${idx}`} className={approveWarnHintClass}>
+                                {approveHint(emailIssueEdit.code)}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-muted">
+                                {t('admin.bookDraftEmailNoAccess')}
+                              </span>
+                            )}
+                          </label>
+                        )}
                         <label className="grid gap-1 text-xs text-secondary">
                           {t('admin.phPhonePrimary')}
                           <input
@@ -2317,30 +3095,70 @@ export function AdminPropertyBook({
                         <label className="grid gap-1 text-xs text-secondary">
                           {t('admin.bookShare')}
                           <input
-                            className={shortFieldClass}
+                            className={`${shortFieldClass} ${shareIssueEdit ? approveWarnFieldClass : ''}`}
+                            data-book-field="ownership_share_percent"
+                            data-owner-index={idx}
+                            aria-invalid={shareIssueEdit ? true : undefined}
+                            aria-describedby={
+                              shareIssueEdit ? `book-hint-share-${idx}` : undefined
+                            }
                             value={owner.ownership_share_percent}
-                            onChange={(e) =>
-                              setOwners((prev) =>
-                                prev.map((o, i) =>
-                                  i === idx ? { ...o, ownership_share_percent: e.target.value } : o,
-                                ),
-                              )
+                            readOnly={cardApproved}
+                            disabled={cardApproved}
+                            aria-readonly={cardApproved ? 'true' : undefined}
+                            onChange={
+                              cardApproved
+                                ? undefined
+                                : (e) =>
+                                    setOwners((prev) =>
+                                      prev.map((o, i) =>
+                                        i === idx
+                                          ? { ...o, ownership_share_percent: e.target.value }
+                                          : o,
+                                      ),
+                                    )
                             }
                           />
+                          {shareIssueEdit ? (
+                            <span id={`book-hint-share-${idx}`} className={approveWarnHintClass}>
+                              {approveHint(shareIssueEdit.code)}
+                            </span>
+                          ) : cardApproved ? (
+                            <span className="text-[11px] text-muted">
+                              {t('admin.bookShareViaTransfer')}
+                            </span>
+                          ) : null}
                         </label>
                         <label className="grid gap-1 text-xs text-secondary">
                           {t('admin.bookOwnerIdeal')}
                           <input
                             className={shortFieldClass}
                             value={owner.ideal_parts_percent}
-                            onChange={(e) =>
-                              setOwners((prev) =>
-                                prev.map((o, i) =>
-                                  i === idx ? { ...o, ideal_parts_percent: e.target.value } : o,
-                                ),
-                              )
+                            readOnly={cardApproved}
+                            disabled={cardApproved}
+                            aria-readonly={cardApproved ? 'true' : undefined}
+                            onChange={
+                              cardApproved
+                                ? undefined
+                                : (e) =>
+                                    setOwners((prev) =>
+                                      prev.map((o, i) =>
+                                        i === idx
+                                          ? { ...o, ideal_parts_percent: e.target.value }
+                                          : o,
+                                      ),
+                                    )
                             }
                           />
+                          {cardApproved ? (
+                            <span className="text-[11px] text-muted">
+                              {t('admin.bookShareViaTransfer')}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-muted">
+                              {t('admin.bookVoteWeightFormulaHint')}
+                            </span>
+                          )}
                         </label>
                         {owner.entity_kind === 'legal_entity' || owner.entity_kind === 'sole_trader' ? (
                           <>
@@ -2421,7 +3239,7 @@ export function AdminPropertyBook({
                           </>
                         ) : null}
                       </div>
-                      {owners.length > 1 ? (
+                      {!cardApproved && owners.length > 1 ? (
                         <button
                           type="button"
                           className="text-xs text-danger hover:underline"
@@ -2435,10 +3253,148 @@ export function AdminPropertyBook({
                 })}
               </div>
 
+              <div className="rounded-xl border border-border bg-background px-3 py-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted">
+                  {t('admin.bookIdealOwnersSummary')}
+                </p>
+                <p className="mt-1 text-xs text-secondary">{t('admin.bookIdealOwnersSummaryHint')}</p>
+                {!idealParts.trim() ? (
+                  <p className="mt-2 text-xs text-warning">{t('admin.bookIdealMissingVoteBlock')}</p>
+                ) : null}
+                <ul className="mt-2 space-y-1.5 text-sm">
+                  {owners.map((o, idx) => {
+                    const name = ownerDisplayName(o, `${t('admin.bookOwners')} ${idx + 1}`);
+                    const shareFmt = formatIdealPartsPercent(o.ownership_share_percent, locale);
+                    const weight = computeOwnerVoteWeightPercent(
+                      parseOptionalPercent(idealParts),
+                      parseOptionalPercent(o.ownership_share_percent),
+                    );
+                    const weightFmt =
+                      weight != null
+                        ? (formatIdealPartsPercent(String(weight), locale) ?? String(weight))
+                        : null;
+                    return (
+                      <li
+                        key={o.id ?? idx}
+                        className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 py-1 last:border-0"
+                      >
+                        <span className="min-w-0 truncate text-foreground" title={name}>
+                          {name}
+                        </span>
+                        <span className="tabular-nums text-secondary">
+                          {o.ownership_share_percent.trim()
+                            ? `${t('admin.bookShare')} ${shareFmt ?? o.ownership_share_percent}%`
+                            : `${t('admin.bookShare')}: —`}
+                          {' · '}
+                          {weightFmt != null
+                            ? `${t('admin.bookVoteWeight')}: ${weightFmt}%`
+                            : t('admin.bookVoteWeightClarify')}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+
+              {emailChangeOwnerId != null && cardApproved ? (
+                <div className={`${adminCardClass} space-y-3 p-4`} role="dialog" aria-labelledby="book-access-email-title">
+                  <h4 id="book-access-email-title" className="text-sm font-semibold">
+                    {t('admin.bookAccessEmailChangeTitle')}
+                  </h4>
+                  <p className="text-xs text-secondary">{t('admin.bookAccessEmailChangeBody')}</p>
+                  <p className="text-xs text-secondary">
+                    {t('admin.bookAccessEmailCurrent')}:{' '}
+                    <span className="font-medium text-foreground">
+                      {owners.find((o) => o.id === emailChangeOwnerId)?.email || t('book.notSpecified')}
+                    </span>
+                  </p>
+                  {emailChangePending ? (
+                    <div className="space-y-2 rounded-lg border border-border bg-background px-3 py-2 text-xs">
+                      <p>
+                        {t('admin.bookAccessEmailPending')}:{' '}
+                        <span className="font-medium">{emailChangePending.new_email}</span>
+                      </p>
+                      {emailChangePending.auth_user_exists_for_new ? (
+                        <p className="text-warning">{t('admin.bookAccessEmailAuthConflictWarn')}</p>
+                      ) : null}
+                      <label className="grid gap-1 text-secondary">
+                        {t('admin.bookAccessEmailAttest')}
+                        <textarea
+                          className={adminFieldClass}
+                          rows={2}
+                          value={emailChangeAttest}
+                          onChange={(e) => setEmailChangeAttest(e.target.value)}
+                          disabled={emailChangeBusy || Boolean(emailChangePending.confirmation_token)}
+                        />
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        <AdminPrimaryButton
+                          type="button"
+                          disabled={emailChangeBusy}
+                          onClick={() => void confirmAccessEmailChange()}
+                        >
+                          {t('admin.bookAccessEmailConfirm')}
+                        </AdminPrimaryButton>
+                        <AdminSecondaryButton
+                          type="button"
+                          disabled={emailChangeBusy}
+                          onClick={() => void cancelAccessEmailChange()}
+                        >
+                          {t('admin.bookAccessEmailCancel')}
+                        </AdminSecondaryButton>
+                      </div>
+                      <p className="text-[11px] text-muted">{t('admin.bookAccessEmailMailBgOnly')}</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <label className="grid gap-1 text-xs text-secondary">
+                        {t('admin.bookAccessEmailNew')}
+                        <input
+                          className={adminFieldClass}
+                          type="email"
+                          value={emailChangeNew}
+                          onChange={(e) => setEmailChangeNew(e.target.value)}
+                          disabled={emailChangeBusy}
+                        />
+                      </label>
+                      <label className="grid gap-1 text-xs text-secondary">
+                        {t('admin.bookAccessEmailNote')}
+                        <input
+                          className={adminFieldClass}
+                          value={emailChangeNote}
+                          onChange={(e) => setEmailChangeNote(e.target.value)}
+                          disabled={emailChangeBusy}
+                        />
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        <AdminPrimaryButton
+                          type="button"
+                          disabled={emailChangeBusy}
+                          onClick={() => void requestAccessEmailChange()}
+                        >
+                          {t('admin.bookAccessEmailRequest')}
+                        </AdminPrimaryButton>
+                        <AdminSecondaryButton
+                          type="button"
+                          disabled={emailChangeBusy}
+                          onClick={() => setEmailChangeOwnerId(null)}
+                        >
+                          {t('common.cancel')}
+                        </AdminSecondaryButton>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
               <div className="space-y-3 border-t border-border pt-4">
                 <h4 className="text-sm font-semibold">{t('admin.bookInvite')}</h4>
-                <p className="text-xs text-secondary">{t('admin.bookInviteHint')}</p>
-                {(() => {
+                {!cardApproved ? (
+                  <p className="text-sm text-secondary">{t('admin.bookInviteAfterApprove')}</p>
+                ) : (
+                  <p className="text-xs text-secondary">{t('admin.bookInviteHint')}</p>
+                )}
+                {cardApproved ? (() => {
                   const inviteable = owners.filter((o) => o.id != null && o.email.trim());
                   const withoutEmail = owners.filter((o) => o.id != null && !o.email.trim());
                   if (inviteable.length === 0) {
@@ -2513,13 +3469,13 @@ export function AdminPropertyBook({
                       })}
                     </ul>
                   );
-                })()}
-                {inviteLink ? (
+                })() : null}
+                {cardApproved && inviteLink ? (
                   <p className="break-all text-xs text-muted">
                     {t('admin.bookInviteLink')}: {inviteLink}
                   </p>
                 ) : null}
-                {invites.length > 0 ? (
+                {cardApproved && invites.length > 0 ? (
                   <ul className="space-y-2 text-sm">
                     <li className="text-xs font-medium uppercase tracking-wide text-muted">
                       {t('admin.bookInvites')}
@@ -2652,94 +3608,6 @@ export function AdminPropertyBook({
                     ))}
                   </ul>
                 ) : null}
-              </div>
-            </div>
-          ) : null}
-
-          {cardTab === 'ideal' ? (
-            <div className="space-y-4">
-              {cardEditing ? (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="grid gap-1 text-sm text-secondary">
-                    {t('admin.bookIdealParts')}
-                    <input
-                      ref={idealPartsRef}
-                      className={shortFieldClass}
-                      value={idealParts}
-                      onChange={(e) => setIdealParts(e.target.value)}
-                    />
-                    {fieldErrors.ideal_parts_percent ? (
-                      <span className="text-xs text-danger">{fieldErrors.ideal_parts_percent}</span>
-                    ) : null}
-                  </label>
-                  <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
-                    {t('admin.bookIdealSource')}
-                    <input
-                      className={midFieldClass}
-                      value={idealPartsSource}
-                      onChange={(e) => setIdealPartsSource(e.target.value)}
-                    />
-                  </label>
-                  <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
-                    {t('admin.bookIdealNote')}
-                    <input
-                      className={adminFieldClass}
-                      value={idealPartsNote}
-                      onChange={(e) => setIdealPartsNote(e.target.value)}
-                    />
-                  </label>
-                </div>
-              ) : (
-                <div className={`${adminInfoGridClass} text-sm`}>
-                  <AdminInfoRow
-                    label={t('admin.bookIdealParts')}
-                    value={
-                      idealParts.trim()
-                        ? `${formatIdealPartsPercent(idealParts, locale) ?? idealParts} %`
-                        : t('book.notSpecified')
-                    }
-                  />
-                  <AdminInfoRow
-                    label={t('admin.bookIdealSource')}
-                    value={displayValue(idealPartsSource, t('book.notSpecified'))}
-                  />
-                  <AdminInfoRow
-                    label={t('admin.bookIdealNote')}
-                    value={displayValue(idealPartsNote, t('book.notSpecified'))}
-                    className="md:col-span-2"
-                  />
-                </div>
-              )}
-              <div className="rounded-xl border border-border bg-background px-3 py-3">
-                <p className="text-xs font-medium uppercase tracking-wide text-muted">
-                  {t('admin.bookIdealOwnersSummary')}
-                </p>
-                <p className="mt-1 text-xs text-secondary">{t('admin.bookIdealOwnersSummaryHint')}</p>
-                <ul className="mt-2 space-y-1.5 text-sm">
-                  {owners.map((o, idx) => {
-                    const name = ownerDisplayName(o, `${t('admin.bookOwners')} ${idx + 1}`);
-                    const idealFmt = formatIdealPartsPercent(o.ideal_parts_percent, locale);
-                    const shareFmt = formatIdealPartsPercent(o.ownership_share_percent, locale);
-                    return (
-                      <li
-                        key={o.id ?? idx}
-                        className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 py-1 last:border-0"
-                      >
-                        <span className="min-w-0 truncate text-foreground" title={name}>
-                          {name}
-                        </span>
-                        <span className="tabular-nums text-secondary">
-                          {o.ideal_parts_percent.trim()
-                            ? `${t('admin.bookOwnerIdeal')}: ${idealFmt ?? o.ideal_parts_percent} %`
-                            : `${t('admin.bookOwnerIdeal')}: —`}
-                          {o.ownership_share_percent.trim()
-                            ? ` · ${t('admin.bookShare')} ${shareFmt ?? o.ownership_share_percent}%`
-                            : ''}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
               </div>
             </div>
           ) : null}

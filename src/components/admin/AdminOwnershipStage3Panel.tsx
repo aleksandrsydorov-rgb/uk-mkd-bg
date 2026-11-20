@@ -20,10 +20,14 @@ import {
 } from '@/lib/buildingDocuments';
 import { isMissingRpcError } from '@/lib/ownershipChange';
 import { toUserFacingMessage } from '@/lib/userFacingError';
+import { ApartmentCombobox } from '@/components/admin/ApartmentCombobox';
 
 type PropertyOpt = {
   id: number;
   apartment_number: string | number | null;
+  section_code?: string | null;
+  block_code?: string | null;
+  owner_name?: string | null;
 };
 
 type BookOwner = {
@@ -75,6 +79,8 @@ type Props = {
   sessionEmail: string | null;
   onError: (message: string) => void;
   onChanged: () => Promise<void>;
+  /** When true, render tools without nested card / show-hide chrome (parent already collapses). */
+  embedded?: boolean;
 };
 
 function ownerLabel(o: BookOwner) {
@@ -91,9 +97,10 @@ export function AdminOwnershipStage3Panel({
   sessionEmail,
   onError,
   onChanged,
+  embedded = false,
 }: Props) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(embedded);
   const [propertyId, setPropertyId] = useState('');
   const [owners, setOwners] = useState<BookOwner[]>([]);
   const [liabilities, setLiabilities] = useState<Liability[]>([]);
@@ -398,30 +405,16 @@ export function AdminOwnershipStage3Panel({
 
   if (!canManage) return null;
 
-  return (
-    <AdminCard>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-sm text-secondary">{t('xfer.stage3Title')}</div>
-        <AdminSecondaryButton type="button" onClick={() => setOpen((v) => !v)}>
-          {open ? t('xfer.hide') : t('xfer.show')}
-        </AdminSecondaryButton>
-      </div>
-      <p className="mt-2 text-xs text-muted">{t('xfer.stage3Lead')}</p>
-
-      {open && (
-        <div className="mt-3 space-y-4">
-          <select
-            className={adminFieldClass}
-            value={propertyId}
-            onChange={(e) => setPropertyId(e.target.value)}
-          >
-            <option value="">{t('xfer.pickProperty')}</option>
-            {properties.map((p) => (
-              <option key={p.id} value={p.id}>
-                {t('picker.apt', { n: p.apartment_number ?? p.id })}
-              </option>
-            ))}
-          </select>
+  const body = open ? (
+        <div className={embedded ? 'space-y-4' : 'mt-3 space-y-4'}>
+          <label className="grid gap-1 text-sm text-secondary">
+            {t('xfer.pickProperty')}
+            <ApartmentCombobox
+              properties={properties}
+              value={propertyId ? Number(propertyId) : ''}
+              onChange={(id) => setPropertyId(id === '' ? '' : String(id))}
+            />
+          </label>
 
           {pid > 0 && (
             <>
@@ -753,7 +746,27 @@ export function AdminOwnershipStage3Panel({
             </>
           )}
         </div>
-      )}
+  ) : null;
+
+  if (embedded) {
+    return (
+      <div className="space-y-2">
+        <p className="text-xs text-muted">{t('xfer.stage3Lead')}</p>
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <AdminCard>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm text-secondary">{t('xfer.stage3Title')}</div>
+        <AdminSecondaryButton type="button" onClick={() => setOpen((v) => !v)}>
+          {open ? t('xfer.hide') : t('xfer.show')}
+        </AdminSecondaryButton>
+      </div>
+      <p className="mt-2 text-xs text-muted">{t('xfer.stage3Lead')}</p>
+      {body}
     </AdminCard>
   );
 }

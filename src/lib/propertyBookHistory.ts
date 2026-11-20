@@ -148,6 +148,17 @@ export function propertyBookHistoryTitle(
   }
 
   if (entity === 'book') {
+    const kind = String((entry.changes as { kind?: unknown } | undefined)?.kind ?? '');
+    if (kind === 'card_approved') {
+      return withApt
+        ? t('admin.bookHistoryTitleCardApprovedApt', { n: apt })
+        : t('admin.bookHistoryTitleCardApproved');
+    }
+    if (kind === 'transfer_approved_card_stays_approved') {
+      return withApt
+        ? t('admin.bookHistoryTitleTransferKeepsApprovedApt', { n: apt })
+        : t('admin.bookHistoryTitleTransferKeepsApproved');
+    }
     return withApt ? t('admin.bookHistoryTitleBookApt', { n: apt }) : t('admin.bookHistoryTitleBook');
   }
 
@@ -170,6 +181,29 @@ export function propertyBookHistoryDetails(
 ): string[] {
   const lines: string[] = [];
   const changes = entry.changes && typeof entry.changes === 'object' ? entry.changes : {};
+  const kind = String((changes as { kind?: unknown }).kind ?? '');
+
+  if (kind === 'card_approved') {
+    const by = displayScalar((changes as { approved_by?: unknown }).approved_by, t);
+    const ver = displayScalar((changes as { book_card_version?: unknown }).book_card_version, t);
+    lines.push(t('admin.bookHistoryDetailCardApprovedBy', { by }));
+    lines.push(t('admin.bookHistoryDetailCardApprovedVersion', { version: ver }));
+    const snap = (changes as { property_snapshot?: unknown }).property_snapshot;
+    if (snap && typeof snap === 'object') {
+      const s = snap as Record<string, unknown>;
+      if (s.ideal_parts_percent != null) {
+        lines.push(
+          `${fieldLabel('ideal_parts_percent', t)}: ${displayScalar(s.ideal_parts_percent, t)}`,
+        );
+      }
+      if (s.ownership_type != null) {
+        lines.push(`${fieldLabel('ownership_type', t)}: ${displayScalar(s.ownership_type, t)}`);
+      }
+    }
+    const note = String(entry.note ?? '').trim();
+    if (note) lines.push(t('admin.bookHistoryDetailNote', { note }));
+    return lines.length ? lines : [t('admin.bookHistoryDetailGeneric')];
+  }
 
   if ('snapshot' in changes && changes.snapshot && typeof changes.snapshot === 'object') {
     const snap = changes.snapshot as Record<string, unknown>;

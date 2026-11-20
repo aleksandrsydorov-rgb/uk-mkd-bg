@@ -21,6 +21,10 @@ import {
   normalizePropertyBookNumericFields,
 } from '@/lib/propertyBookIdentity';
 import { coerceOwnershipTypeField } from '@/lib/propertyBookImportPreview';
+import {
+  compareApartmentNumbers,
+  compareSupportFeeSectionCodes,
+} from '@/lib/supportFeeRegister';
 
 export const OWNERSHIP_TYPES = ['sole', 'shared'] as const;
 export type OwnershipType = (typeof OWNERSHIP_TYPES)[number];
@@ -722,5 +726,20 @@ export function filterPropertyBookListRows(
     return true;
   });
 
-  return list.sort((a, b) => Number(a.apartment_number) - Number(b.apartment_number));
+  // Display order: section A→Б→В → block → natural apartment number (overrides RPC order).
+  return list.sort((a, b) => {
+    const bySection = compareSupportFeeSectionCodes(
+      String(a.section_code ?? ''),
+      String(b.section_code ?? ''),
+    );
+    if (bySection !== 0) return bySection;
+    const byBlock = compareSupportFeeSectionCodes(
+      String(a.block_code ?? ''),
+      String(b.block_code ?? ''),
+    );
+    if (byBlock !== 0) return byBlock;
+    const byApt = compareApartmentNumbers(a.apartment_number, b.apartment_number);
+    if (byApt !== 0) return byApt;
+    return Number(a.property_id) - Number(b.property_id);
+  });
 }

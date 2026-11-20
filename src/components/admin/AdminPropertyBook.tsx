@@ -42,6 +42,15 @@ function bookStatusBadge(row: PropertyBookListRow, t: (k: string) => string): {
   return { label: t('admin.bookIncomplete'), tone: 'danger' };
 }
 
+function formatBookOwnersCount(
+  count: number,
+  t: (key: string, params?: Record<string, string | number>) => string,
+): string {
+  if (count <= 0) return '—';
+  if (count === 1) return t('admin.bookOwnersCountOne');
+  return t('admin.bookOwnersCountMany', { n: count });
+}
+
 function bookRowClarificationTooltip(
   row: PropertyBookListRow,
   t: (k: string) => string,
@@ -1317,8 +1326,7 @@ export function AdminPropertyBook({
                           ? t(`admin.bookType_${row.ownership_type}`)
                           : '—'}
                         {' · '}
-                        {t('admin.bookOwners')}:{' '}
-                        {row.owner_count <= 0 ? '—' : String(row.owner_count)}
+                        {formatBookOwnersCount(row.owner_count, t)}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
@@ -1414,8 +1422,8 @@ export function AdminPropertyBook({
                         {row.owner_count <= 0 ? (
                           '—'
                         ) : (
-                          <span title={t('admin.bookOwnersCountHint')} className="tabular-nums">
-                            {String(row.owner_count)}
+                          <span title={t('admin.bookOwnersCountHint')}>
+                            {formatBookOwnersCount(row.owner_count, t)}
                           </span>
                         )}
                       </td>

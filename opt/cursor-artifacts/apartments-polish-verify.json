@@ -1,0 +1,120 @@
+{
+  "shaBeforeCommit": "e86822bdff7bdea839f7d749b9bf3e6d7e303367",
+  "results": [
+    {
+      "check": "legacy meters: tab highlight matches content (not Chat)",
+      "ok": true,
+      "detail": "{\"cardTab\":\"счётчики\",\"selectedTab\":\"Счётчики6\",\"chatSelected\":false,\"metersSelected\":true,\"hasWaterBlock\":true,\"hasElBlock\":true,\"tabs\":[{\"text\":\"Объект\",\"selected\":false,\"id\":\"_r_5_-tab-инфо\"},{\"text\":\"Проживание\",\"selected\":false,\"id\":\"_r_5_-tab-жильцы\"},{\"text\":\"Финансы\",\"selected\":false,\"id\":\"_r_5_-tab-финансы\"},{\"text\":\"Счётчики6\",\"selected\":true,\"id\":\"_r_5_-tab-счётчики\"},{\"text\":\"Вода\",\"selected\":false,\"id\":\"_r_5_-tab-вода\"},{\"text\":\"Электроэнергия6\",\"selected\":false,\"id\":\"_r_5_-tab-электроэнергия\"},{\"text\":\"Интернет\",\"selected\":false,\"id\":\"_r_5_-tab-интернет\"},{\"text\":\"Заявки\",\"selected\":false,\"id\":\"_r_5_-tab-заявки\"},{\"text\":\"Чат\",\"selected\":false,\"id\":\"_r_5_-tab-чат\"}],\"snippet\":\"Апартамент №1 · Секция A · Блок 160,62 м² · 1 этажСобственник✕ОбъектПроживаниеФинансыСчётчики6ВодаЭлектроэнергия6ИнтернетЗаявкиЧатВодаПоказаний счётчиков нет.ЭлектроэнергияТипПоказаниеДатаКто внёсЭ/э день20,0 кВт·ч15.02.2026admin@e2e.localЭ/э ночь8,0 кВт·ч15.02.2026admin@e2e.localЭ/э день10,0 кВт·ч15.01.2026admin@e2e.localЭ/э ночь4,0 кВт·ч15.01.2026admin@e2e.localЭ/э ночь5,0 кВт·ч04.04.2024admin@e\"}"
+    },
+    {
+      "check": "finance: no raw admin.supportFee key",
+      "ok": true,
+      "detail": "{\"hasRawKey\":false,\"hasLabel\":true,\"areaSample\":\"160,62 м²\",\"snippet\":\"Апартамент №1 · Секция A · Блок 160,62 м² · 1 этажСобственник✕ОбъектПроживаниеФинансыВодаЭлектроэнергия6ИнтернетЗаявкиЧатТакса: к оплате0,00 €Переплата0,00 €Такса / год606,20 €10 €/м² × 60,62 м²Такса / месяц50,52 €ТарифыЭ/э день: 0,15 €/кВт·чЭ/э ночь: 0,08 €/кВт·чВода: 3,00 €/м³Такса поддержки: 10 €/м²·годОплата таксы\"}"
+    },
+    {
+      "check": "finance/card area locale RU (comma)",
+      "ok": true,
+      "detail": "160,62 м²"
+    },
+    {
+      "check": "registry area RU uses locale comma when fractional",
+      "ok": true,
+      "detail": "[\"60,62 м²\",\"35,35 м²\",\"36,18 м²\",\"53,65 м²\",\"34,95 м²\"]"
+    },
+    {
+      "check": "close card keeps registry filters (search)",
+      "ok": true,
+      "detail": "{\"before\":{\"url\":\"?section=%D0%BA%D0%B2%D0%B0%D1%80%D1%82%D0%B8%D1%80%D1%8B\",\"scroll\":0,\"q\":\"10\"},\"after\":{\"url\":\"?section=%D0%BA%D0%B2%D0%B0%D1%80%D1%82%D0%B8%D1%80%D1%8B\",\"hasProperty\":false,\"hasCardProperty\":false,\"scroll\":0,\"q\":\"10\"}}"
+    },
+    {
+      "check": "overlay from water keeps section=вода",
+      "ok": true,
+      "detail": "{\"section\":\"вода\",\"cardProperty\":\"5\"}"
+    },
+    {
+      "check": "close overlay returns to water (no sidebar jump)",
+      "ok": true,
+      "detail": "{\"back\":\"вода\"}"
+    },
+    {
+      "check": "dirty-guard prompts on close",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "desktop 1440 no horizontal page scroll",
+      "ok": true,
+      "detail": "{\"scrollWidth\":1440,\"clientWidth\":1440}"
+    },
+    {
+      "check": "locale BG registry is real (not RU leftover)",
+      "ok": true,
+      "detail": "{\"htmlLang\":\"bg\",\"titleOk\":true,\"rawKey\":false,\"areas\":[\"60,62 м²\",\"35,35 м²\",\"36,18 м²\",\"53,65 м²\",\"34,95 м²\"],\"bodyHead\":\"AMADEUS 11 ◀ Обзор Обекти и пребиваване Апартаменти Книга на етажната собственост Смяна на собственик Финанси Икономика и управление Комунални и отчитане Услуги Експлоатация Комуникация Документи Система RU EN BG admin@e\"}"
+    },
+    {
+      "check": "locale BG registry no raw admin.* keys",
+      "ok": true,
+      "detail": "AMADEUS 11 ◀ Обзор Обекти и пребиваване Апартаменти Книга на етажната собственост Смяна на собственик Финанси Икономика и управление Комунални и отчитане Услуги Експлоатация Комуникация Документи Система RU EN BG admin@e"
+    },
+    {
+      "check": "registry area BG uses comma when fractional",
+      "ok": true,
+      "detail": "[\"60,62 м²\",\"35,35 м²\",\"36,18 м²\",\"53,65 м²\",\"34,95 м²\"]"
+    },
+    {
+      "check": "locale BG card tabs localized",
+      "ok": true,
+      "detail": "{\"tabs\":[\"Обект\",\"Обитаване\",\"Финанси\",\"Вода\",\"Електроенергия6\",\"Интернет\",\"Заявки\",\"Чат\"],\"area\":\"160,62 м²\",\"hasRaw\":false,\"objectTab\":\"Обект\",\"langHint\":true}"
+    },
+    {
+      "check": "card area BG uses comma м²",
+      "ok": true,
+      "detail": "160,62 м²"
+    },
+    {
+      "check": "locale EN registry is real (not RU leftover)",
+      "ok": true,
+      "detail": "{\"htmlLang\":\"en\",\"titleOk\":true,\"rawKey\":false,\"areas\":[\"60.62 m²\",\"35.35 m²\",\"36.18 m²\",\"53.65 m²\",\"34.95 m²\"],\"bodyHead\":\"AMADEUS 11 ◀ Overview Properties & residence Apartments Book of condominium ownership Owner transfer Finance Economics and Management Utilities & metering Services Operations Communication Documents System RU EN BG admin\"}"
+    },
+    {
+      "check": "locale EN registry no raw admin.* keys",
+      "ok": true,
+      "detail": "AMADEUS 11 ◀ Overview Properties & residence Apartments Book of condominium ownership Owner transfer Finance Economics and Management Utilities & metering Services Operations Communication Documents System RU EN BG admin"
+    },
+    {
+      "check": "registry area EN uses dot + m²",
+      "ok": true,
+      "detail": "[\"60.62 m²\",\"35.35 m²\",\"36.18 m²\",\"53.65 m²\",\"34.95 m²\"]"
+    },
+    {
+      "check": "locale EN card tabs localized",
+      "ok": true,
+      "detail": "{\"tabs\":[\"Property\",\"Occupancy\",\"Finance\",\"Water\",\"Electricity6\",\"Internet\",\"Tickets\",\"Chat\"],\"area\":\"160.62 m²\",\"hasRaw\":false,\"objectTab\":\"Property\",\"langHint\":true}"
+    },
+    {
+      "check": "card area EN uses dot m²",
+      "ok": true,
+      "detail": "160.62 m²"
+    },
+    {
+      "check": "mobile 390 no excessive horizontal scroll",
+      "ok": true,
+      "detail": "{\"scrollWidth\":390,\"clientWidth\":390}"
+    },
+    {
+      "check": "edit/delete controls still present (rights unchanged)",
+      "ok": true,
+      "detail": "{\"edit\":true,\"del\":true}"
+    }
+  ],
+  "failed": 0,
+  "screenshots": [
+    "apartments-polish-card-bg.png",
+    "apartments-polish-card-en.png",
+    "apartments-polish-finance-1440.png",
+    "apartments-polish-legacy-meters-1440.png",
+    "apartments-polish-registry-1440-bg.png",
+    "apartments-polish-registry-1440-en.png",
+    "apartments-polish-registry-390.png"
+  ]
+}

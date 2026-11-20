@@ -64,6 +64,17 @@ export function formatEur(n: number, locale?: string) {
   return `${formatMoneyNumber(n, locale)} €`;
 }
 
+/** Display-only area (sqm). Null/NaN → null so callers can show "—". */
+export function formatAreaSqm(n: number | null | undefined, locale: string = 'ru'): string | null {
+  if (n == null) return null;
+  const value = Number(n);
+  if (!Number.isFinite(value)) return null;
+  return new Intl.NumberFormat(numberFormatLocale(locale), {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
 export const WATER_VOLUME_DECIMALS = 1;
 export const UTILITY_READING_DECIMALS = 1;
 

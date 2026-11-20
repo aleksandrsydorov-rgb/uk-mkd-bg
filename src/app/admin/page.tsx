@@ -223,6 +223,7 @@ import {
   formatKwh,
   formatM3,
   formatEur,
+  formatAreaSqm,
   type WaterMode,
 } from '@/lib/utilities';
 import {
@@ -4352,6 +4353,7 @@ function AdminPortal() {
                       String(p.section_code ?? ''),
                       String(p.block_code ?? ''),
                     );
+                    const areaLabel = formatAreaSqm(p.area_sqm, locale);
                     return (
                       <tr
                         key={p.id}
@@ -4374,7 +4376,7 @@ function AdminPortal() {
                           {ownerName && ownerMail ? <div className="text-xs text-muted break-words">{ownerMail}</div> : null}
                         </td>
                         <td className={`${adminTableCellClass} text-center tabular-nums text-secondary whitespace-nowrap`}>
-                          {p.area_sqm ?? '—'} {t('common.sqm')}
+                          {areaLabel != null ? `${areaLabel} ${t('common.sqm')}` : '—'}
                         </td>
                         <td className={`${adminTableCellClass} text-center tabular-nums text-secondary`}>
                           {p.floor ?? '—'}
@@ -7697,6 +7699,8 @@ function ApartmentDetailModal({
   const monthlyFee = monthlySupportFee(property.area_sqm, supportRate);
   const unreadChats = chatMessages.filter((m) => isNewOwnerMessage(m, chatMessages, chatSeenAt)).length;
   const identityTitle = formatPropertyIdentity(property, t);
+  const areaLabel = formatAreaSqm(property.area_sqm, locale);
+  const areaWithUnit = areaLabel != null ? `${areaLabel} ${t('common.sqm')}` : '—';
 
   useEffect(() => {
     let cancelled = false;
@@ -7881,7 +7885,7 @@ function ApartmentDetailModal({
         titleMeta={
           <>
             <span>
-              {property.area_sqm ?? '—'} {t('common.sqm')} · {property.floor ?? '—'} {t('common.floor')}
+              {areaWithUnit} · {property.floor ?? '—'} {t('common.floor')}
             </span>
             <StatusBadge
               label={labelOccupancy(property.occupancy_status, t)}
@@ -7931,6 +7935,17 @@ function ApartmentDetailModal({
                 count: guests.length + pets.length || undefined,
               },
               { id: 'финансы', label: t('admin.tabFinance') },
+              // Legacy cardTab=счётчики: keep combined Water+Electricity panel and a matching tab highlight.
+              ...(activeTab === 'счётчики'
+                ? [
+                    {
+                      id: 'счётчики' as const,
+                      label: t('admin.meters'),
+                      count:
+                        waterMeterReadings.length + electricityMeterReadings.length || undefined,
+                    },
+                  ]
+                : []),
               {
                 id: 'вода',
                 label: t('admin.tabWater'),
@@ -7985,7 +8000,7 @@ function ApartmentDetailModal({
                 />
                 <InfoRow label={t('admin.bookBlock')} value={property.block_code?.trim() || '—'} />
                 <InfoRow label={t('admin.phFloor')} value={String(property.floor ?? '—')} />
-                <InfoRow label={t('admin.phArea')} value={`${property.area_sqm ?? '—'} ${t('common.sqm')}`} />
+                <InfoRow label={t('admin.phArea')} value={areaWithUnit} />
                 <InfoRow
                   label={t('admin.idealParts')}
                   value={formatIdealPartsPercent(property.ideal_parts_percent, locale) ?? '—'}
@@ -8043,7 +8058,7 @@ function ApartmentDetailModal({
                   <div className="text-xs text-muted mt-1">
                     {supportRate == null
                       ? t('admin.feeTariffNotConfigured')
-                      : `${supportRate} €/м² × ${property.area_sqm} м²`}
+                      : `${supportRate} €/${t('common.sqm')} × ${areaWithUnit}`}
                   </div>
                 </div>
                 <div className={`${adminCardClass} p-3`}>

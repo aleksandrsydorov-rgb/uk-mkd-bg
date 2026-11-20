@@ -610,6 +610,83 @@ export function sumCapitalYearChargedFromLedger(
   );
 }
 
+export type CapitalOverviewRegisterRow = {
+  propertyId: number;
+  apartmentNumber: string | number;
+  sectionCode: string;
+  blockCode: string;
+  ownerName: string | null;
+  areaSqm: number | null;
+  /** Saved charges for selected year (null when none). */
+  chargedEur: number | null;
+  /** Saved payments attributable to selected year (null when none). */
+  paidEur: number | null;
+  /** All-time standing balance (never recomputed by current tariff). */
+  balanceEur: number;
+  status: 'debt' | 'credit' | 'settled';
+};
+
+/**
+ * Overview register: charged/paid for selected year from saved ledger rows;
+ * balance = all-time standing balance. Does not recompute old amounts by current tariff.
+ */
+export function buildCapitalOverviewRegisterRows(input: {
+  properties: Array<{
+    id: number;
+    apartment_number?: string | number | null;
+    section_code?: string | null;
+    block_code?: string | null;
+    owner_name?: string | null;
+    area_sqm?: number | null;
+  }>;
+  year: number;
+  ledger: Array<{
+    property_id: number | string;
+    kind: string | null | undefined;
+    amount_eur?: number | string | null;
+    assessment_title?: string | null;
+  }>;
+  balances: Map<number, UtilityBalance>;
+}): CapitalOverviewRegisterRow[] {
+  const yearCharged = new Map<number, number>();
+  const yearPaid = new Map<number, number>();
+  for (const row of input.ledger) {
+    const year = capitalBillingYearFromAssessmentTitle(row.assessment_title);
+    if (year !== input.year) continue;
+    const propertyId = Number(row.property_id);
+    const amount = Number(row.amount_eur ?? 0);
+    if (!Number.isFinite(propertyId) || !(amount > 0)) continue;
+    const kind = String(row.kind ?? '');
+    if (kind === 'charge' || kind === 'opening_obligation') {
+      yearCharged.set(propertyId, roundMoney((yearCharged.get(propertyId) ?? 0) + amount));
+    } else if (kind === 'payment' || kind === 'opening_historical_settlement') {
+      yearPaid.set(propertyId, roundMoney((yearPaid.get(propertyId) ?? 0) + amount));
+    }
+  }
+
+  return input.properties.map((p) => {
+    const propertyId = Number(p.id);
+    const bal = input.balances.get(propertyId) ?? emptyBalance();
+    const balanceEur = roundMoney(Number(bal.balance_eur) || 0);
+    const charged = yearCharged.get(propertyId);
+    const paid = yearPaid.get(propertyId);
+    const area =
+      p.area_sqm != null && Number.isFinite(Number(p.area_sqm)) ? Number(p.area_sqm) : null;
+    return {
+      propertyId,
+      apartmentNumber: p.apartment_number ?? '',
+      sectionCode: String(p.section_code ?? '').trim(),
+      blockCode: String(p.block_code ?? '').trim(),
+      ownerName: p.owner_name ?? null,
+      areaSqm: area,
+      chargedEur: charged != null && charged > 0 ? charged : null,
+      paidEur: paid != null && paid > 0 ? paid : null,
+      balanceEur,
+      status: balanceEur > 0.005 ? 'debt' : balanceEur < -0.005 ? 'credit' : 'settled',
+    };
+  });
+}
+
 /** Preview total for apartments still without a year charge (rate × area). */
 export function sumCapitalChargePreview(rows: CapitalChargeRegisterRow[]): number {
   return roundMoney(

@@ -28,9 +28,11 @@ import {
   sumCapitalOpeningObligation,
   sumCapitalYearCharge,
   buildCapitalChargeRegisterRows,
+  buildCapitalOverviewRegisterRows,
   sumCapitalYearChargedFromLedger,
   sumCapitalChargePreview,
 } from '@/lib/capitalRepairUi';
+import { emptyBalance } from '@/lib/utilities';
 import {
   buildUtilityFinanceRegisterRows,
   filterUtilityFinanceRegisterRows,
@@ -381,5 +383,55 @@ describe('capital repair workplace · year charge vs total balance', () => {
       2027,
     )).toBe(70);
     expect(sumCapitalChargePreview(rows)).toBe(60);
+  });
+
+  it('builds overview register with year charged/paid and all-time balance', () => {
+    const balances = new Map([
+      [1, { ...emptyBalance(), balance_eur: 100, charged_eur: 120, paid_eur: 20 }],
+      [2, { ...emptyBalance(), balance_eur: 0 }],
+    ]);
+    const rows = buildCapitalOverviewRegisterRows({
+      properties: [
+        { id: 1, apartment_number: '1', section_code: 'A', block_code: '1', owner_name: 'Ann', area_sqm: 50 },
+        { id: 2, apartment_number: '2', section_code: 'B', block_code: '1', owner_name: null, area_sqm: 40 },
+      ],
+      year: 2027,
+      balances,
+      ledger: [
+        {
+          property_id: 1,
+          kind: 'charge',
+          amount_eur: 70,
+          assessment_title: 'Капитальный ремонт 2027',
+        },
+        {
+          property_id: 1,
+          kind: 'payment',
+          amount_eur: 20,
+          assessment_title: 'Капитальный ремонт 2027',
+        },
+        {
+          property_id: 1,
+          kind: 'charge',
+          amount_eur: 50,
+          assessment_title: 'Капитальный ремонт 2026',
+        },
+      ],
+    });
+    expect(rows[0]).toMatchObject({
+      propertyId: 1,
+      chargedEur: 70,
+      paidEur: 20,
+      balanceEur: 100,
+      areaSqm: 50,
+      status: 'debt',
+    });
+    expect(rows[1]).toMatchObject({
+      propertyId: 2,
+      chargedEur: null,
+      paidEur: null,
+      balanceEur: 0,
+      status: 'settled',
+    });
   });
 });

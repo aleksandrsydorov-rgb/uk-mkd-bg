@@ -3859,6 +3859,8 @@ export const ru = {
     capitalTabPayments: 'Оплаты',
     capitalTabHistory: 'История',
     capitalComplexDebt: 'Долг комплекса',
+    capitalBalanceAllTimeHint:
+      'Столбец «Баланс» и карточка задолженности — остаток капремонта за всё время (без взаимного зачёта переплат между апартаментами). Начислено/оплачено фильтруются по выбранному году.',
     capitalLaunchNotice: 'Комплекс запущен в {launch} году. Начисления и оплаты за этот год внесены при настройке. Первое новое начисление капремонта можно провести за {next} год.',
     capitalLaunchBlocked: 'Год запуска комплекса ({launch}). Новое начисление за этот год запрещено. Первый доступный год — {next}.',
     capitalChargeAllCharged: 'Начислено всем: за выбранный год начисления уже есть у всех апартаментов.',
@@ -10030,6 +10032,8 @@ export const en: Messages = {
     capitalTabPayments: 'Payments',
     capitalTabHistory: 'History',
     capitalComplexDebt: 'Complex debt',
+    capitalBalanceAllTimeHint:
+      'The Balance column and debt card are the capital-repair balance for all time (no cross-apartment overpayment netting). Charged/paid are filtered by the selected year.',
     capitalLaunchNotice: 'The complex launched in {launch}. Charges and payments for that year were entered during setup. The first new capital-repair charge can be posted for {next}.',
     capitalLaunchBlocked: 'Complex launch year ({launch}). A new charge for this year is not allowed. First available year is {next}.',
     capitalChargeAllCharged: 'Charged to all: every apartment already has a charge for the selected year.',
@@ -16210,6 +16214,8 @@ export const bg: Messages = {
     capitalTabPayments: 'Плащания',
     capitalTabHistory: 'История',
     capitalComplexDebt: 'Дълг на комплекса',
+    capitalBalanceAllTimeHint:
+      'Колоната «Салдо» и картата за задължение са салдото за основен ремонт за цялото време (без взаимно прихващане на надплащания между апартаменти). Начислено/платено се филтрират по избраната година.',
     capitalLaunchNotice: 'Комплексът е стартиран през {launch} г. Начисленията и плащанията за тази година са въведени при настройката. Първото ново начисление за основен ремонт може да се извърши за {next} г.',
     capitalLaunchBlocked: 'Година на старт на комплекса ({launch}). Ново начисление за тази година е забранено. Първата налична година е {next}.',
     capitalChargeAllCharged: 'Начислено на всички: за избраната година всички апартаменти вече имат начисление.',

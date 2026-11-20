@@ -4689,13 +4689,19 @@ function AdminPortal() {
               const url = qs ? `${pathname}?${qs}` : pathname;
               window.history.replaceState(window.history.state, '', url);
             }}
-            onOpenTariffs={() => {
-              // Capital rate is edited under Финансы → Тарифы (current rates tab); never here.
+            onOpenTariffs={(opts) => {
+              // Capital rate is edited under Тарифы → current; never invent SF policy terms.
               const params = new URLSearchParams(searchParams.toString());
               params.set('section', 'тарифы');
               params.set('tab', 'current');
               params.delete('property');
-              params.delete('year');
+              if (opts?.year != null && Number.isFinite(opts.year)) {
+                params.set('year', String(Math.floor(opts.year)));
+              } else {
+                params.delete('year');
+              }
+              if (opts?.focus) params.set('focus', opts.focus);
+              else params.delete('focus');
               router.push(`${pathname}?${params.toString()}`, { scroll: false });
             }}
           />

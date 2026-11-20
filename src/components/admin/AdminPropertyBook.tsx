@@ -1350,8 +1350,8 @@ export function AdminPropertyBook({
                   <th className={`${adminTableCellClass} text-center`}>
                     {t('admin.bookOwnershipType')}
                   </th>
-                  <th className={adminTableCellClass}>{t('admin.bookOwners')}</th>
-                  <th className={adminTableCellClass}>{t('admin.status')}</th>
+                  <th className={`${adminTableCellClass} text-left`}>{t('admin.bookOwners')}</th>
+                  <th className={`${adminTableCellClass} text-center`}>{t('admin.status')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1419,14 +1419,14 @@ export function AdminPropertyBook({
                           </span>
                         )}
                       </td>
-                      <td className={adminTableCellClass}>
-                        <div className="flex flex-wrap items-center gap-1.5">
+                      <td className={`${adminTableCellClass} text-center`}>
+                        <div className="inline-flex flex-wrap items-center justify-center gap-1.5">
                           <StatusBadge label={status.label} tone={status.tone} />
                           {issueTip ? (
                             <span
                               title={issueTip}
                               aria-label={issueTip}
-                              className="inline-flex text-warning"
+                              className="inline-flex min-h-11 min-w-11 items-center justify-center text-warning"
                             >
                               <Info className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden />
                             </span>

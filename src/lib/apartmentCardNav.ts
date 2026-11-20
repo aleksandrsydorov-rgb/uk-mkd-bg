@@ -18,7 +18,10 @@ export type ApartmentCardTab =
   | 'счётчики'
   | 'заявки'
   | 'жильцы'
-  | 'чат';
+  | 'чат'
+  | 'вода'
+  | 'электроэнергия'
+  | 'интернет';
 
 const CARD_TABS: readonly ApartmentCardTab[] = [
   'инфо',
@@ -27,6 +30,9 @@ const CARD_TABS: readonly ApartmentCardTab[] = [
   'заявки',
   'жильцы',
   'чат',
+  'вода',
+  'электроэнергия',
+  'интернет',
 ] as const;
 
 export function isApartmentCardTab(value: string | null | undefined): value is ApartmentCardTab {
@@ -50,16 +56,19 @@ export function cardTabForModule(
     | 'meters'
     | 'occupancy'
     | 'chat'
-    | 'info'
+    | 'info',
 ): ApartmentCardTab {
   switch (module) {
     case 'finance':
     case 'support':
     case 'capital':
-    case 'internet':
       return 'финансы';
     case 'water':
+      return 'вода';
     case 'electricity':
+      return 'электроэнергия';
+    case 'internet':
+      return 'интернет';
     case 'meters':
       return 'счётчики';
     case 'requests':

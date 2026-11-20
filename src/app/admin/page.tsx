@@ -17,6 +17,7 @@ import { listingStatus, type OwnerTransfer } from '@/lib/ownership';
 import { AdminOwnershipTransfers } from '@/components/admin/AdminOwnershipTransfers';
 import { AdminLegalDocuments } from '@/components/admin/AdminLegalDocuments';
 import { normalizePriority, priorityClass } from '@/lib/requests';
+import { FileSpreadsheet, FileText, Pencil, Trash2 } from 'lucide-react';
 import { BrandMark } from '@/components/BrandMark';
 import { AppFilePicker, formatAcceptHint } from '@/components/ui/AppFilePicker';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
@@ -90,6 +91,21 @@ import {
   parseApartmentCardTab,
   type ApartmentCardTab,
 } from '@/lib/apartmentCardNav';
+import {
+  AdminUtilityRegisterFiltersBar,
+  utilityRegisterFilterLabelClass,
+  utilityRegisterFilterSearchClass,
+  utilityRegisterFilterSelectClass,
+  utilityRegisterFilterSelectWideClass,
+} from '@/components/admin/AdminUtilityRegisterFiltersBar';
+import { AdminInternetApartmentFinanceHistory } from '@/components/admin/AdminInternetApartmentFinanceHistory';
+import {
+  compareApartmentNumbers,
+  compareSupportFeeSectionCodes,
+  formatSupportFeeSectionBlock,
+  listSupportFeeSectionsFromProperties,
+} from '@/lib/supportFeeRegister';
+import { listBlocksFromProperties } from '@/lib/waterMetersRegister';
 import {
   STAFF_ROLE_OPTIONS,
   annualSupportFee,
@@ -790,6 +806,8 @@ function AdminPortal() {
 
   // ---------- ФИЛЬТРЫ КВАРТИР ----------
   const [aptSearch, setAptSearch] = useState('');
+  const [aptSectionFilter, setAptSectionFilter] = useState('');
+  const [aptBlockFilter, setAptBlockFilter] = useState('');
   const [aptFloorFilter, setAptFloorFilter] = useState<string>('');
   const [aptStatusFilter, setAptStatusFilter] = useState<string>('');
   const [aptOccupancyFilter, setAptOccupancyFilter] = useState<string>('');
@@ -797,7 +815,7 @@ function AdminPortal() {
   const [aptDebtFilter, setAptDebtFilter] = useState<string>(''); // '' | 'has_debt' | 'no_debt' | 'debt_50' | 'debt_100'
   const [aptGuestsFilter, setAptGuestsFilter] = useState<string>(''); // '' | 'has_guests' | 'no_guests'
   const [aptPetsFilter, setAptPetsFilter] = useState<string>(''); // '' | 'has_pets' | 'no_pets'
-  const [aptSort, setAptSort] = useState<string>('apartment_number_asc');
+  const [aptSort, setAptSort] = useState<string>('section_apartment');
   const [aptFiltersOpen, setAptFiltersOpen] = useState(false);
 
   // ---------- ФИЛЬТРЫ ЗАЯВОК ----------
@@ -2324,12 +2342,30 @@ function AdminPortal() {
     return Array.from(floors).sort((a, b) => a - b);
   }, [properties]);
 
+  const aptSectionOptions = useMemo(
+    () => listSupportFeeSectionsFromProperties(properties),
+    [properties],
+  );
+  const aptBlockOptions = useMemo(
+    () => listBlocksFromProperties(properties, aptSectionFilter),
+    [properties, aptSectionFilter],
+  );
+
   const filteredProperties = useMemo(() => {
     let result = [...properties];
 
     // Поиск — exact apartment number before partial; section/block/owner supported
     if (aptSearch.trim()) {
       result = rankPropertySearch(result, aptSearch).map((hit) => hit.property as Property);
+    }
+
+    if (aptSectionFilter.trim()) {
+      const s = aptSectionFilter.trim();
+      result = result.filter((p) => String(p.section_code ?? '').trim() === s);
+    }
+    if (aptBlockFilter.trim()) {
+      const b = aptBlockFilter.trim();
+      result = result.filter((p) => String(p.block_code ?? '').trim() === b);
     }
 
     // Этаж
@@ -2396,6 +2432,15 @@ function AdminPortal() {
 
     // Сортировка
     switch (aptSort) {
+      case 'section_apartment':
+        result.sort((a, b) => {
+          const s = compareSupportFeeSectionCodes(String(a.section_code ?? ''), String(b.section_code ?? ''));
+          if (s !== 0) return s;
+          const blk = compareSupportFeeSectionCodes(String(a.block_code ?? ''), String(b.block_code ?? ''));
+          if (blk !== 0) return blk;
+          return compareApartmentNumbers(a.apartment_number, b.apartment_number);
+        });
+        break;
       case 'apartment_number_asc':
         result.sort((a, b) => Number(a.apartment_number) - Number(b.apartment_number));
         break;
@@ -2428,7 +2473,7 @@ function AdminPortal() {
     }
 
     return result;
-  }, [properties, aptSearch, aptFloorFilter, aptStatusFilter, aptOccupancyFilter,
+  }, [properties, aptSearch, aptSectionFilter, aptBlockFilter, aptFloorFilter, aptStatusFilter, aptOccupancyFilter,
       aptOwnerTypeFilter, aptDebtFilter, aptGuestsFilter, aptPetsFilter, aptSort, allGuests, allPets,
       sfDebtByProperty]);
 
@@ -3489,6 +3534,8 @@ function AdminPortal() {
   // ---------- ОЧИСТКА ФИЛЬТРОВ ----------
   function clearAptFilters() {
     setAptSearch('');
+    setAptSectionFilter('');
+    setAptBlockFilter('');
     setAptFloorFilter('');
     setAptStatusFilter('');
     setAptOccupancyFilter('');
@@ -3496,14 +3543,21 @@ function AdminPortal() {
     setAptDebtFilter('');
     setAptGuestsFilter('');
     setAptPetsFilter('');
-    setAptSort('apartment_number_asc');
+    setAptSort('section_apartment');
   }
 
-  const aptActiveFiltersCount = [
-    aptSearch, aptFloorFilter, aptStatusFilter, aptOccupancyFilter,
-    aptOwnerTypeFilter, aptDebtFilter, aptGuestsFilter, aptPetsFilter,
-  ].filter((v) => v !== '' && v !== 'apartment_number_asc').length
-    + (aptSort !== 'apartment_number_asc' ? 1 : 0);
+  const aptMoreFiltersCount = [
+    aptStatusFilter, aptOccupancyFilter, aptOwnerTypeFilter, aptGuestsFilter, aptPetsFilter,
+  ].filter((v) => v !== '').length;
+
+  const aptFiltersActive =
+    Boolean(aptSearch.trim())
+    || Boolean(aptSectionFilter.trim())
+    || Boolean(aptBlockFilter.trim())
+    || aptFloorFilter !== ''
+    || aptDebtFilter !== ''
+    || aptMoreFiltersCount > 0
+    || aptSort !== 'section_apartment';
 
   function clearReqFilters() {
     setReqStatusFilter('');
@@ -3893,56 +3947,57 @@ function AdminPortal() {
       // =============================================================
       case 'квартиры':
         return (
-          <div className="md:rounded-2xl md:border md:border-border md:bg-surface md:p-6">
-            <div className="mb-3 hidden md:mb-4 md:block">
-              <AdminPageHeader
-                title={t('admin.apartments')}
-                secondary={`${t('admin.apartmentsLead')} ${t('admin.shownOf', { n: filteredProperties.length, total: properties.length })}`}
-                action={
-                  <div className="flex flex-wrap justify-end gap-2">
-                    {aptActiveFiltersCount > 0 && (
-                      <button type="button" onClick={clearAptFilters} className={adminBtnSecondaryClass}>
-                        {t('admin.resetN', { n: aptActiveFiltersCount })}
-                      </button>
-                    )}
-                    {canManageCriticalAccess ? (
-                      <button type="button" onClick={startNewProp} className={adminBtnPrimaryClass}>
-                        {t('admin.addPlus')}
-                      </button>
-                    ) : null}
-                    <button type="button" onClick={() => exportRegistry('csv')} className={adminBtnSecondaryClass}>
-                      {t('registry.exportCsv')}
-                    </button>
-                    <button type="button" onClick={() => exportRegistry('pdf')} className={adminBtnSecondaryClass}>
-                      {t('registry.exportPdf')}
-                    </button>
-                  </div>
-                }
-              />
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="mr-auto text-xs tabular-nums text-muted">
+                {t('admin.shownOf', { n: filteredProperties.length, total: properties.length })}
+              </p>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {canManageCriticalAccess ? (
+                  <AdminPrimaryButton type="button" onClick={startNewProp}>
+                    {t('admin.addPlus')}
+                  </AdminPrimaryButton>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => exportRegistry('csv')}
+                  title={t('registry.exportCsv')}
+                  aria-label={t('registry.exportCsv')}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover"
+                >
+                  <FileSpreadsheet className="h-5 w-5" strokeWidth={1.75} aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportRegistry('pdf')}
+                  title={t('registry.exportPdf')}
+                  aria-label={t('registry.exportPdf')}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover"
+                >
+                  <FileText className="h-5 w-5" strokeWidth={1.75} aria-hidden />
+                </button>
+              </div>
             </div>
 
-            <div className="mb-3 flex gap-2 md:hidden">
-              <input className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 py-2.5 text-base text-foreground placeholder:text-placeholder"
+            <div className="flex gap-2 md:hidden">
+              <input
+                className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 py-2.5 text-base text-foreground placeholder:text-placeholder"
                 placeholder={t('common.search')}
-                value={aptSearch} onChange={(e) => setAptSearch(e.target.value)} />
+                value={aptSearch}
+                onChange={(e) => setAptSearch(e.target.value)}
+              />
               <button
                 type="button"
                 onClick={() => setAptFiltersOpen((v) => !v)}
                 className={`shrink-0 rounded-lg border px-3 py-2 text-sm ${
-                  aptFiltersOpen || aptActiveFiltersCount > 0
+                  aptFiltersOpen || aptFiltersActive
                     ? 'border-accent/30 bg-accent-bg text-accent'
                     : 'border-border bg-surface text-secondary'
                 }`}
               >
                 {t('common.filters')}
-                {aptActiveFiltersCount > 0 ? ` ${aptActiveFiltersCount}` : ''}
+                {aptFiltersActive ? ' •' : ''}
               </button>
-              {canManageCriticalAccess ? (
-                <button type="button" onClick={startNewProp}
-                  className="shrink-0 rounded-xl bg-accent hover:bg-accent-hover px-3 py-2 text-sm font-semibold text-white">
-                  +
-                </button>
-              ) : null}
             </div>
 
             {/* ФОРМА ДОБАВЛЕНИЯ/РЕДАКТИРОВАНИЯ */}
@@ -4030,174 +4085,259 @@ function AdminPortal() {
               </form>
             )}
 
-            {/* ПАНЕЛЬ ФИЛЬТРОВ */}
-            <AdminFilterBar className={`mb-4 ${aptFiltersOpen ? 'block' : 'hidden'} md:block`}>
-              <div className="hidden items-center gap-2 text-sm text-secondary md:flex">
-                <span className="font-medium text-secondary">{t('common.filters')}</span>
-                {aptActiveFiltersCount > 0 && (
-                  <span className="text-xs bg-accent-bg text-accent rounded-full px-2 py-0.5">
-                    {t('admin.activeN', { n: aptActiveFiltersCount })}
-                  </span>
-                )}
-              </div>
-              <input className={`hidden md:block ${adminFieldClass}`}
-                placeholder={t('admin.searchApts')}
-                value={aptSearch} onChange={(e) => setAptSearch(e.target.value)} />
-              {aptActiveFiltersCount > 0 && (
-                <button type="button" onClick={clearAptFilters}
-                  className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-secondary md:hidden">
-                  {t('admin.resetN', { n: aptActiveFiltersCount })}
-                </button>
-              )}
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
-                <select value={aptFloorFilter} onChange={(e) => setAptFloorFilter(e.target.value)}
-                  className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground">
-                  <option value="">{t('form.allFloors')}</option>
-                  {uniqueFloors.map((f) => <option key={f} value={String(f)}>{t('form.floorN', { n: f })}</option>)}
-                </select>
+            <div className={`space-y-2 ${aptFiltersOpen ? 'block' : 'hidden'} md:block`}>
+              <AdminUtilityRegisterFiltersBar
+                search={{
+                  value: aptSearch,
+                  onChange: setAptSearch,
+                  placeholder: t('admin.searchApts'),
+                  label: t('admin.utilRegFilterSearch'),
+                }}
+                section={{
+                  value: aptSectionFilter,
+                  onChange: (section) => {
+                    setAptSectionFilter(section);
+                    if (section && aptBlockFilter && !listBlocksFromProperties(properties, section).includes(aptBlockFilter)) {
+                      setAptBlockFilter('');
+                    }
+                  },
+                  options: aptSectionOptions.map((s) => ({ value: s, label: s })),
+                }}
+                block={{
+                  value: aptBlockFilter,
+                  onChange: setAptBlockFilter,
+                  options: aptBlockOptions.map((b) => ({ value: b, label: b })),
+                }}
+                extras={
+                  <>
+                    <label className={utilityRegisterFilterLabelClass}>
+                      {t('form.colFloor')}
+                      <select
+                        value={aptFloorFilter}
+                        onChange={(e) => setAptFloorFilter(e.target.value)}
+                        className={utilityRegisterFilterSelectClass}
+                      >
+                        <option value="">{t('form.allFloors')}</option>
+                        {uniqueFloors.map((f) => (
+                          <option key={f} value={String(f)}>
+                            {t('form.floorN', { n: f })}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className={utilityRegisterFilterLabelClass}>
+                      {t('account.debt')}
+                      <select
+                        value={aptDebtFilter}
+                        onChange={(e) => setAptDebtFilter(e.target.value)}
+                        className={utilityRegisterFilterSelectClass}
+                      >
+                        <option value="">{t('form.anyDebt')}</option>
+                        <option value="has_debt">{t('form.hasDebt')}</option>
+                        <option value="no_debt">{t('form.noDebt')}</option>
+                        <option value="debt_50">{t('form.debt50')}</option>
+                        <option value="debt_100">{t('form.debt100')}</option>
+                      </select>
+                    </label>
+                    <label className={utilityRegisterFilterLabelClass}>
+                      {t('admin.utilRegFilterSort')}
+                      <select
+                        value={aptSort}
+                        onChange={(e) => setAptSort(e.target.value)}
+                        className={utilityRegisterFilterSelectWideClass}
+                      >
+                        <option value="section_apartment">{t('admin.utilRegSortSectionApt')}</option>
+                        <option value="apartment_number_asc">{t('form.sortAptAsc')}</option>
+                        <option value="apartment_number_desc">{t('form.sortAptDesc')}</option>
+                        <option value="debt_desc">{t('form.sortDebtDesc')}</option>
+                        <option value="debt_asc">{t('form.sortDebtAsc')}</option>
+                        <option value="area_desc">{t('form.sortAreaDesc')}</option>
+                        <option value="area_asc">{t('form.sortAreaAsc')}</option>
+                        <option value="owner_asc">{t('form.sortOwner')}</option>
+                      </select>
+                    </label>
+                  </>
+                }
+                reset={{
+                  disabled: !aptFiltersActive,
+                  onClick: clearAptFilters,
+                }}
+              />
+              <details
+                className="rounded-[14px] border border-border bg-surface-secondary/40 px-3 py-2"
+                open={aptMoreFiltersCount > 0}
+              >
+                <summary className="cursor-pointer list-none text-sm font-medium text-secondary marker:content-none [&::-webkit-details-marker]:hidden">
+                  {t('admin.aptMoreFilters')}
+                  {aptMoreFiltersCount > 0 ? (
+                    <span className="ml-2 rounded-full bg-accent-bg px-2 py-0.5 text-xs text-accent">
+                      {aptMoreFiltersCount}
+                    </span>
+                  ) : null}
+                </summary>
+                <div className="mt-2 flex flex-wrap items-end gap-x-3 gap-y-2">
+                  <label className={utilityRegisterFilterLabelClass}>
+                    {t('admin.status')}
+                    <select
+                      value={aptStatusFilter}
+                      onChange={(e) => setAptStatusFilter(e.target.value)}
+                      className={utilityRegisterFilterSelectClass}
+                    >
+                      <option value="">{t('form.anyStatus')}</option>
+                      <option value="в собственности">{t('account.owned')}</option>
+                      <option value="на продаже">{t('account.forSale')}</option>
+                    </select>
+                  </label>
+                  <label className={utilityRegisterFilterLabelClass}>
+                    {t('form.colMode')}
+                    <select
+                      value={aptOccupancyFilter}
+                      onChange={(e) => setAptOccupancyFilter(e.target.value)}
+                      className={utilityRegisterFilterSelectClass}
+                    >
+                      <option value="">{t('form.anyMode')}</option>
+                      <option value="owner">{t('status.occOwner')}</option>
+                      <option value="standby">{t('status.occStandby')}</option>
+                      <option value="rented">{t('status.occRented')}</option>
+                    </select>
+                  </label>
+                  <label className={utilityRegisterFilterLabelClass}>
+                    {t('account.colType')}
+                    <select
+                      value={aptOwnerTypeFilter}
+                      onChange={(e) => setAptOwnerTypeFilter(e.target.value)}
+                      className={utilityRegisterFilterSelectClass}
+                    >
+                      <option value="">{t('form.anyOwnerType')}</option>
+                      <option value="физическое лицо">{t('ownerType.personShort')}</option>
+                      <option value="юридическое лицо">{t('ownerType.companyShort')}</option>
+                    </select>
+                  </label>
+                  <label className={utilityRegisterFilterLabelClass}>
+                    {t('form.allGuests')}
+                    <select
+                      value={aptGuestsFilter}
+                      onChange={(e) => setAptGuestsFilter(e.target.value)}
+                      className={utilityRegisterFilterSelectClass}
+                    >
+                      <option value="">{t('form.allGuests')}</option>
+                      <option value="has_guests">{t('form.withGuests')}</option>
+                      <option value="no_guests">{t('form.noGuests')}</option>
+                    </select>
+                  </label>
+                  <label className={utilityRegisterFilterLabelClass}>
+                    {t('form.allPets')}
+                    <select
+                      value={aptPetsFilter}
+                      onChange={(e) => setAptPetsFilter(e.target.value)}
+                      className={utilityRegisterFilterSelectClass}
+                    >
+                      <option value="">{t('form.allPets')}</option>
+                      <option value="has_pets">{t('form.withPets')}</option>
+                      <option value="no_pets">{t('form.noPets')}</option>
+                    </select>
+                  </label>
+                </div>
+              </details>
+            </div>
 
-                <select value={aptStatusFilter} onChange={(e) => setAptStatusFilter(e.target.value)}
-                  className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground">
-                  <option value="">{t('form.anyStatus')}</option>
-                  <option value="в собственности">{t('account.owned')}</option>
-                  <option value="на продаже">{t('account.forSale')}</option>
-                </select>
-
-                <select value={aptOccupancyFilter} onChange={(e) => setAptOccupancyFilter(e.target.value)}
-                  className={adminFieldClass}>
-                  <option value="">{t('form.anyMode')}</option>
-                  <option value="owner">{t('status.occOwner')}</option>
-                  <option value="standby">{t('status.occStandby')}</option>
-                  <option value="rented">{t('status.occRented')}</option>
-                </select>
-
-                <select value={aptOwnerTypeFilter} onChange={(e) => setAptOwnerTypeFilter(e.target.value)}
-                  className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground">
-                  <option value="">{t('form.anyOwnerType')}</option>
-                  <option value="физическое лицо">{t('ownerType.personShort')}</option>
-                  <option value="юридическое лицо">{t('ownerType.companyShort')}</option>
-                </select>
-
-                <select value={aptDebtFilter} onChange={(e) => setAptDebtFilter(e.target.value)}
-                  className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground">
-                  <option value="">{t('form.anyDebt')}</option>
-                  <option value="has_debt">{t('form.hasDebt')}</option>
-                  <option value="no_debt">{t('form.noDebt')}</option>
-                  <option value="debt_50">{t('form.debt50')}</option>
-                  <option value="debt_100">{t('form.debt100')}</option>
-                </select>
-
-                <select value={aptGuestsFilter} onChange={(e) => setAptGuestsFilter(e.target.value)}
-                  className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground">
-                  <option value="">{t('form.allGuests')}</option>
-                  <option value="has_guests">{t('form.withGuests')}</option>
-                  <option value="no_guests">{t('form.noGuests')}</option>
-                </select>
-
-                <select value={aptPetsFilter} onChange={(e) => setAptPetsFilter(e.target.value)}
-                  className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground">
-                  <option value="">{t('form.allPets')}</option>
-                  <option value="has_pets">{t('form.withPets')}</option>
-                  <option value="no_pets">{t('form.noPets')}</option>
-                </select>
-
-                <select value={aptSort} onChange={(e) => setAptSort(e.target.value)}
-                  className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground">
-                  <option value="apartment_number_asc">{t('form.sortAptAsc')}</option>
-                  <option value="apartment_number_desc">{t('form.sortAptDesc')}</option>
-                  <option value="debt_desc">{t('form.sortDebtDesc')}</option>
-                  <option value="debt_asc">{t('form.sortDebtAsc')}</option>
-                  <option value="area_desc">{t('form.sortAreaDesc')}</option>
-                  <option value="area_asc">{t('form.sortAreaAsc')}</option>
-                  <option value="owner_asc">{t('form.sortOwner')}</option>
-                </select>
-              </div>
-            </AdminFilterBar>
-
-            {/* СПИСОК КВАРТИР — МОБИЛЬНЫЕ КАРТОЧКИ */}
             <div className="space-y-1.5 md:hidden">
               {filteredProperties.map((p) => {
                 const ownerPrimary = (p.owner_name ?? '').trim() || (p.owner_email ?? '').trim() || '—';
                 const debtN = sfDebtOf(p);
-                const overN = supportOverpayment(p.overpayment);
+                const aptNo = String(p.apartment_number ?? '').trim();
+                const aptShort = aptNo ? t('property.identityApt', { n: aptNo }) : formatPropertyIdentity(p, t);
+                const sectionBlock = formatSupportFeeSectionBlock(
+                  String(p.section_code ?? ''),
+                  String(p.block_code ?? ''),
+                );
                 return (
-                <div
-                  key={p.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => openApartmentCard(p)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      openApartmentCard(p);
-                    }
-                  }}
-                  className={`${adminCardClass} w-full cursor-pointer px-3 py-2.5 text-left`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-foreground break-words">
-                        {formatPropertyIdentity(p, t)}
+                  <div
+                    key={p.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openApartmentCard(p)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openApartmentCard(p);
+                      }
+                    }}
+                    className={`${adminCardClass} w-full cursor-pointer px-3 py-2.5 text-left`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div
+                          className="text-sm font-semibold text-foreground"
+                          title={formatPropertyIdentity(p, t)}
+                        >
+                          {aptShort}
+                        </div>
+                        <div className="text-xs text-muted tabular-nums">{sectionBlock}</div>
+                        <div className="truncate text-xs text-secondary">{ownerPrimary}</div>
+                        <div className={`mt-0.5 text-[11px] tabular-nums whitespace-nowrap ${debtN > 0 ? 'font-medium text-danger' : 'text-muted'}`}>
+                          {money(debtN)}
+                        </div>
                       </div>
-                      <div className="truncate text-xs text-secondary">{ownerPrimary}</div>
-                      <div className="mt-0.5 text-[11px] text-muted">
-                        {p.area_sqm ?? '—'} {t('common.sqm')} · {p.floor ?? '—'} {t('common.floor')}
-                        {' · '}
-                        <span className={debtN > 0 ? 'font-medium text-danger' : ''}>
-                          {debtN > 0 ? money(debtN) : overN > 0 ? money(overN) : t('admin.aptNoDebt')}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1">
-                      {p.archived_at ? (
-                        <StatusBadge label={t('admin.aptArchivedBadge')} tone="warning" />
-                      ) : null}
-                      <StatusBadge label={occupancyLabel(p.occupancy_status)} tone={p.occupancy_status === 'standby' ? 'warning' : 'info'} />
-                      {canManageCriticalAccess ? (
-                        <div className="flex gap-2 pt-0.5">
-                          <button
-                            type="button"
-                            className="text-[11px] font-medium text-accent hover:underline"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              startEditProp(p);
-                            }}
-                          >
-                            {t('common.edit')}
-                          </button>
-                          {!p.archived_at ? (
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        {p.archived_at ? (
+                          <StatusBadge label={t('admin.aptArchivedBadge')} tone="warning" />
+                        ) : null}
+                        <StatusBadge
+                          label={occupancyLabel(p.occupancy_status)}
+                          tone={p.occupancy_status === 'standby' ? 'warning' : 'info'}
+                        />
+                        {canManageCriticalAccess ? (
+                          <div className="flex gap-1 pt-0.5">
                             <button
                               type="button"
-                              className="text-[11px] font-medium text-danger hover:underline"
+                              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-accent hover:bg-hover"
+                              aria-label={t('common.edit')}
+                              title={t('common.edit')}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void handleDeleteProp(p.id);
+                                startEditProp(p);
                               }}
                             >
-                              {t('common.delete')}
+                              <Pencil className="h-4 w-4" strokeWidth={1.75} aria-hidden />
                             </button>
-                          ) : null}
-                        </div>
-                      ) : null}
+                            {!p.archived_at ? (
+                              <button
+                                type="button"
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-danger hover:bg-hover"
+                                aria-label={t('admin.aptDelete')}
+                                title={t('admin.aptDelete')}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleDeleteProp(p.id);
+                                }}
+                              >
+                                <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
-                </div>
                 );
               })}
             </div>
 
-            {/* ТАБЛИЦА КВАРТИР */}
             <AdminTableShell className="hidden md:block">
               <table className="w-full text-sm">
                 <thead>
                   <tr className={adminTableHeadRowClass}>
-                    <th className={adminTableCellClass}>{t('form.colApt')}</th>
-                    <th className={adminTableCellClass}>{t('form.colOwner')}</th>
-                    <th className={adminTableCellClass}>{t('form.colArea')}</th>
-                    <th className={adminTableCellClass}>{t('form.colFloor')}</th>
-                    <th className={adminTableCellClass}>{t('form.colMode')}</th>
-                    <th className={adminTableCellClass}>{t('account.debt')}</th>
-                    {canManageCriticalAccess ? <th className={adminTableCellClass} /> : null}
+                    <th className={`${adminTableCellClass} text-left`}>{t('form.colApt')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('admin.aptColSectionBlock')}</th>
+                    <th className={`${adminTableCellClass} text-left`}>{t('form.colOwner')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('form.colArea')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('form.colFloor')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('form.colMode')}</th>
+                    <th className={`${adminTableCellClass} text-center`}>{t('account.debt')}</th>
+                    {canManageCriticalAccess ? (
+                      <th className={`${adminTableCellClass} text-center`}>{t('admin.uaColActions')}</th>
+                    ) : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -4205,57 +4345,76 @@ function AdminPortal() {
                     const ownerName = (p.owner_name ?? '').trim();
                     const ownerMail = (p.owner_email ?? '').trim();
                     const debtN = sfDebtOf(p);
-                    const overN = supportOverpayment(p.overpayment);
+                    const aptNo = String(p.apartment_number ?? '').trim();
+                    const aptShort = aptNo ? t('property.identityApt', { n: aptNo }) : formatPropertyIdentity(p, t);
+                    const identityFull = formatPropertyIdentity(p, t);
+                    const sectionBlock = formatSupportFeeSectionBlock(
+                      String(p.section_code ?? ''),
+                      String(p.block_code ?? ''),
+                    );
                     return (
                       <tr
                         key={p.id}
                         className={`${adminTableRowClass} cursor-pointer`}
                         onClick={() => openApartmentCard(p)}
                       >
-                        <td className={`${adminTableCellClass} font-semibold text-foreground`}>
-                          <span className="break-words">{formatPropertyIdentity(p, t)}</span>
+                        <td className={`${adminTableCellClass} text-left font-semibold text-foreground`}>
+                          <span className="break-words" title={identityFull} aria-label={identityFull}>
+                            {aptShort}
+                          </span>
                           {p.archived_at ? (
                             <span className="ml-2 text-xs font-medium text-warning">{t('admin.aptArchivedBadge')}</span>
                           ) : null}
                         </td>
-                        <td className={adminTableCellClass}>
-                          <div className="text-foreground">{ownerName || ownerMail || '—'}</div>
-                          {ownerName && ownerMail ? <div className="text-xs text-muted">{ownerMail}</div> : null}
+                        <td className={`${adminTableCellClass} text-center tabular-nums text-secondary`}>
+                          {sectionBlock}
                         </td>
-                        <td className={`${adminTableCellClass} text-secondary`}>{p.area_sqm ?? '—'} {t('common.sqm')}</td>
-                        <td className={`${adminTableCellClass} text-secondary`}>{p.floor ?? '—'} {t('common.floor')}</td>
-                        <td className={adminTableCellClass}>
+                        <td className={`${adminTableCellClass} text-left`}>
+                          <div className="break-words text-foreground">{ownerName || ownerMail || '—'}</div>
+                          {ownerName && ownerMail ? <div className="text-xs text-muted break-words">{ownerMail}</div> : null}
+                        </td>
+                        <td className={`${adminTableCellClass} text-center tabular-nums text-secondary whitespace-nowrap`}>
+                          {p.area_sqm ?? '—'} {t('common.sqm')}
+                        </td>
+                        <td className={`${adminTableCellClass} text-center tabular-nums text-secondary`}>
+                          {p.floor ?? '—'}
+                        </td>
+                        <td className={`${adminTableCellClass} text-center`}>
                           <StatusBadge
                             label={occupancyLabel(p.occupancy_status)}
                             tone={p.occupancy_status === 'standby' ? 'warning' : 'info'}
                           />
                         </td>
-                        <td className={`${adminTableCellClass} ${debtN > 0 ? 'font-medium text-danger' : 'text-secondary'}`}>
-                          {debtN > 0 ? money(debtN) : overN > 0 ? money(overN) : t('admin.aptNoDebt')}
+                        <td className={`${adminTableCellClass} text-center tabular-nums whitespace-nowrap ${debtN > 0 ? 'font-medium text-danger' : 'text-secondary'}`}>
+                          {money(debtN)}
                         </td>
                         {canManageCriticalAccess ? (
                           <td className={adminTableCellClass}>
-                            <div className="flex flex-wrap gap-2">
+                            <div className="flex items-center justify-center gap-1">
                               <button
                                 type="button"
-                                className="text-xs font-medium text-accent hover:underline"
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-accent hover:bg-hover"
+                                aria-label={t('common.edit')}
+                                title={t('common.edit')}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   startEditProp(p);
                                 }}
                               >
-                                {t('common.edit')}
+                                <Pencil className="h-4 w-4" strokeWidth={1.75} aria-hidden />
                               </button>
                               {!p.archived_at ? (
                                 <button
                                   type="button"
-                                  className="text-xs font-medium text-danger hover:underline"
+                                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-danger hover:bg-hover"
+                                  aria-label={t('admin.aptDelete')}
+                                  title={t('admin.aptDelete')}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     void handleDeleteProp(p.id);
                                   }}
                                 >
-                                  {t('common.delete')}
+                                  <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden />
                                 </button>
                               ) : null}
                             </div>
@@ -4267,6 +4426,10 @@ function AdminPortal() {
                 </tbody>
               </table>
             </AdminTableShell>
+
+            {filteredProperties.length > 0 ? (
+              <p className="text-xs text-muted">{t('admin.aptShownFooter', { n: filteredProperties.length })}</p>
+            ) : null}
 
             {properties.length === 0 ? (
               <AdminEmptyState
@@ -7403,7 +7566,7 @@ function isPetFormDirty(form: typeof EMPTY_PET_FORM) {
 function ApartmentDetailModal({
   property, requests, meterReadings, guests, pets, chatMessages, chatSeenAt, supportRate,
   supportOutstanding, supportOver, initialTab = 'инфо',
-  onClose, onEdit, onOpenChat, onTakePayment, onChanged, onDelete, onOpenTransfer, onTabChange,
+  onClose, onEdit, onOpenChat: _onOpenChat, onTakePayment, onChanged, onDelete, onOpenTransfer, onTabChange,
   onDirtyChange,
 }: {
   property: Property;
@@ -7644,8 +7807,40 @@ function ApartmentDetailModal({
     await onChanged();
   }
 
-  const ownerLine =
-    (property.owner_name ?? '').trim() || (property.owner_email ?? '').trim() || '—';
+  const waterMeterReadings = meterReadings.filter((m) => !isElectricityMeterReadingType(m.meter_type));
+  const electricityMeterReadings = meterReadings.filter((m) => isElectricityMeterReadingType(m.meter_type));
+
+  function renderMeterReadingsTable(readings: MeterReading[]) {
+    if (readings.length === 0) {
+      return <AdminEmptyState title={t('admin.noMeterRows')} />;
+    }
+    return (
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-secondary border-b border-border">
+            <th className="py-2 px-3">Тип</th>
+            <th className="py-2 px-3">Показание</th>
+            <th className="py-2 px-3">Дата</th>
+            <th className="py-2 px-3">Кто внёс</th>
+          </tr>
+        </thead>
+        <tbody>
+          {readings.map((m) => (
+            <tr key={m.id} className="border-b border-border">
+              <td className="py-2 px-3 text-foreground">{meterTypeLabel(m.meter_type)}</td>
+              <td className="py-2 px-3 text-foreground">
+                {isElectricityMeterReadingType(m.meter_type)
+                  ? `${formatKwh(Number(m.value), locale)} ${t('account.kwh')}`
+                  : `${formatM3(Number(m.value), locale)} ${t('account.m3')}`}
+              </td>
+              <td className="py-2 px-3 text-secondary">{formatOwnerDate(m.reading_date)}</td>
+              <td className="py-2 px-3 text-secondary">{m.submitted_by ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }
 
   return (
     <>
@@ -7660,31 +7855,38 @@ function ApartmentDetailModal({
         onRequestClose={onClose}
         titleMeta={
           <>
-            <span className="truncate text-sm text-secondary">{ownerLine}</span>
             <span>
               {property.area_sqm ?? '—'} {t('common.sqm')} · {property.floor ?? '—'} {t('common.floor')}
             </span>
-            {property.archived_at ? (
-              <StatusBadge label={t('admin.aptArchivedBadge')} tone="warning" />
-            ) : null}
             <StatusBadge
               label={labelOccupancy(property.occupancy_status, t)}
               tone={property.occupancy_status === 'standby' ? 'warning' : 'info'}
             />
+            {property.archived_at ? (
+              <StatusBadge label={t('admin.aptArchivedBadge')} tone="warning" />
+            ) : null}
           </>
         }
         headerActions={
           <>
-            <button type="button" onClick={onOpenChat} className={adminBtnSecondaryClass}>
-              {t('admin.tabChat')}
-              {unreadChats > 0 ? ` (${unreadChats})` : ''}
-            </button>
-            <button type="button" onClick={onEdit} className={adminBtnSecondaryClass}>
-              {t('admin.aptEdit')}
+            <button
+              type="button"
+              onClick={onEdit}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover"
+              aria-label={t('admin.aptEdit')}
+              title={t('admin.aptEdit')}
+            >
+              <Pencil className="h-4 w-4" strokeWidth={1.75} aria-hidden />
             </button>
             {onDelete ? (
-              <button type="button" onClick={onDelete} className={adminBtnDangerClass}>
-                {t('admin.aptDelete')}
+              <button
+                type="button"
+                onClick={onDelete}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-danger/30 bg-surface text-danger hover:bg-danger-bg"
+                aria-label={t('admin.aptDelete')}
+                title={t('admin.aptDelete')}
+              >
+                <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden />
               </button>
             ) : null}
           </>
@@ -7705,9 +7907,18 @@ function ApartmentDetailModal({
               },
               { id: 'финансы', label: t('admin.tabFinance') },
               {
-                id: 'счётчики',
-                label: t('admin.tabMeters'),
-                count: meterReadings.length || undefined,
+                id: 'вода',
+                label: t('admin.tabWater'),
+                count: waterMeterReadings.length || undefined,
+              },
+              {
+                id: 'электроэнергия',
+                label: t('admin.tabElectricity'),
+                count: electricityMeterReadings.length || undefined,
+              },
+              {
+                id: 'интернет',
+                label: t('admin.tabInternet'),
               },
               {
                 id: 'заявки',
@@ -7717,7 +7928,7 @@ function ApartmentDetailModal({
               {
                 id: 'чат',
                 label: t('admin.tabChat'),
-                count: chatMessages.length || undefined,
+                count: unreadChats || chatMessages.length || undefined,
               },
             ]}
           />
@@ -7733,26 +7944,45 @@ function ApartmentDetailModal({
         <div>
           {/* ИНФО */}
           {activeTab === 'инфо' && (
-            <div className={`${adminInfoGridClass} text-sm`}>
-              <InfoRow label={t('admin.phAptNo')} value={String(property.apartment_number ?? '—')} />
-              {property.section_code?.trim() ? (
-                <InfoRow label={t('admin.bookSection')} value={property.section_code.trim()} />
-              ) : null}
-              {property.block_code?.trim() ? (
-                <InfoRow label={t('admin.bookBlock')} value={property.block_code.trim()} />
-              ) : null}
-              <InfoRow label={t('admin.phFloor')} value={String(property.floor ?? '—')} />
-              <InfoRow label={t('admin.phArea')} value={`${property.area_sqm ?? '—'} ${t('common.sqm')}`} />
-              <InfoRow label={t('form.colStatus')} value={labelListing(listingStatus(property.status), t)} />
-              <InfoRow label={t('admin.phOwner')} value={property.owner_name ?? '—'} />
-              <InfoRow label={t('account.colType')} value={labelOwnerType(property.owner_type, t) || '—'} />
-              <InfoRow label={t('login.emailLabel')} value={property.owner_email ?? '—'} />
-              <InfoRow label={t('admin.phPhone')} value={property.owner_phone ?? '—'} />
-              {property.company_name ? <InfoRow label={t('admin.phCompany')} value={property.company_name} /> : null}
-              <InfoRow
-                label={t('admin.idealParts')}
-                value={formatIdealPartsPercent(property.ideal_parts_percent, locale) ?? '—'}
-              />
+            <div className="grid gap-3 text-sm sm:grid-cols-2">
+              <div className={`${adminCardClass} space-y-0 p-3`}>
+                <h4 className="mb-2 text-xs font-semibold text-secondary">{t('admin.aptObjectParams')}</h4>
+                <InfoRow label={t('admin.phAptNo')} value={String(property.apartment_number ?? '—')} />
+                <InfoRow
+                  label={t('admin.bookSection')}
+                  value={property.section_code?.trim() || '—'}
+                />
+                <InfoRow label={t('admin.bookBlock')} value={property.block_code?.trim() || '—'} />
+                <InfoRow label={t('admin.phFloor')} value={String(property.floor ?? '—')} />
+                <InfoRow label={t('admin.phArea')} value={`${property.area_sqm ?? '—'} ${t('common.sqm')}`} />
+                <InfoRow
+                  label={t('admin.idealParts')}
+                  value={formatIdealPartsPercent(property.ideal_parts_percent, locale) ?? '—'}
+                />
+              </div>
+              <div className={`${adminCardClass} space-y-0 p-3`}>
+                <h4 className="mb-2 text-xs font-semibold text-secondary">{t('admin.aptOwnersCard')}</h4>
+                <InfoRow label={t('admin.phOwner')} value={(property.owner_name ?? '').trim() || '—'} />
+                <InfoRow label={t('account.colType')} value={labelOwnerType(property.owner_type, t) || '—'} />
+                <InfoRow label={t('login.emailLabel')} value={(property.owner_email ?? '').trim() || '—'} />
+                <InfoRow label={t('admin.phPhone')} value={(property.owner_phone ?? '').trim() || '—'} />
+                {property.company_name?.trim() ? (
+                  <InfoRow label={t('admin.phCompany')} value={property.company_name.trim()} />
+                ) : null}
+              </div>
+              <div className={`${adminCardClass} space-y-2 p-3 sm:col-span-2`}>
+                <h4 className="text-xs font-semibold text-secondary">{t('admin.aptStatusMode')}</h4>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge
+                    label={labelListing(listingStatus(property.status), t)}
+                    tone="info"
+                  />
+                  <StatusBadge
+                    label={labelOccupancy(property.occupancy_status, t)}
+                    tone={property.occupancy_status === 'standby' ? 'warning' : 'info'}
+                  />
+                </div>
+              </div>
             </div>
           )}
 
@@ -7817,39 +8047,26 @@ function ApartmentDetailModal({
             </div>
           )}
 
-          {/* СЧЁТЧИКИ */}
+          {activeTab === 'вода' && <div>{renderMeterReadingsTable(waterMeterReadings)}</div>}
+
+          {activeTab === 'электроэнергия' && (
+            <div>{renderMeterReadingsTable(electricityMeterReadings)}</div>
+          )}
+
+          {activeTab === 'интернет' && (
+            <AdminInternetApartmentFinanceHistory supabase={supabase} propertyId={property.id} />
+          )}
+
           {activeTab === 'счётчики' && (
-            <div>
-              {meterReadings.length === 0 ? (
-                <AdminEmptyState title={t('admin.noMeterRows')} />
-              ) : (
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-secondary border-b border-border">
-                      <th className="py-2 px-3">Тип</th>
-                      <th className="py-2 px-3">Показание</th>
-                      <th className="py-2 px-3">Дата</th>
-                      <th className="py-2 px-3">Кто внёс</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {meterReadings.map((m) => (
-                      <tr key={m.id} className="border-b border-border">
-                        <td className="py-2 px-3 text-foreground">{meterTypeLabel(m.meter_type)}</td>
-                        <td className="py-2 px-3 text-foreground">
-                          {m.meter_type === 'cold_water'
-                            ? `${formatM3(Number(m.value), locale)} ${t('account.m3')}`
-                            : `${formatKwh(Number(m.value), locale)} ${t('account.kwh')}`}
-                        </td>
-                        <td className="py-2 px-3 text-secondary">
-                          {formatOwnerDate(m.reading_date)}
-                        </td>
-                        <td className="py-2 px-3 text-secondary">{m.submitted_by ?? '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+            <div className="space-y-6">
+              <section>
+                <h4 className="mb-2 text-sm font-semibold text-foreground">{t('admin.tabWater')}</h4>
+                {renderMeterReadingsTable(waterMeterReadings)}
+              </section>
+              <section>
+                <h4 className="mb-2 text-sm font-semibold text-foreground">{t('admin.tabElectricity')}</h4>
+                {renderMeterReadingsTable(electricityMeterReadings)}
+              </section>
             </div>
           )}
 
@@ -8142,6 +8359,10 @@ function ApartmentDetailModal({
       </WorkplaceCardShell>
     </>
   );
+}
+
+function isElectricityMeterReadingType(kind: string): boolean {
+  return kind === 'electricity_day' || kind === 'electricity_night';
 }
 
 function InfoRow({ label, value }: { label: string; value: string }) {

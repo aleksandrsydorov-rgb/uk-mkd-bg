@@ -17,8 +17,6 @@ import {
   type CleaningTimeSlot,
 } from '@/lib/cleaning';
 import {
-  AdminPageHeader,
-  AdminEmptyState,
   AdminInlineAlert,
   AdminPrimaryButton,
   AdminSecondaryButton,
@@ -30,11 +28,15 @@ import {
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
 import { StatusBadge } from '@/components/account/ownerUi';
+import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import { BrushCleaning } from 'lucide-react';
 
 type PropertyOption = {
   id: number;
   apartment_number: string | number | null;
 };
+
+type PanelTab = 'orders' | 'new';
 
 export function AdminCleaning({
   supabase,
@@ -56,6 +58,7 @@ export function AdminCleaning({
     [properties],
   );
 
+  const [panelTab, setPanelTab] = useState<PanelTab>('orders');
   const [rows, setRows] = useState<CleaningOrderAdminRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -154,6 +157,7 @@ export function AdminCleaning({
       setNote('');
       setPreferredDate('');
       await load();
+      setPanelTab('orders');
     } catch (err: unknown) {
       setError(ownerVisibleError(err, t('admin.errGeneric')));
     } finally {
@@ -212,7 +216,7 @@ export function AdminCleaning({
               timeSlot: result.time_slot ?? null,
               workOrderId: result.work_order_id ?? null,
               scheduleFingerprint: fingerprint,
-            })
+            }),
           )
           .catch(() => undefined);
         setSuccess(t('admin.cleanScheduleUpdated'));
@@ -260,242 +264,272 @@ export function AdminCleaning({
   if (!canSee) {
     return (
       <div className="space-y-4">
-        <AdminPageHeader title={t('admin.cleaning')} secondary={t('admin.cleaningLead')} />
+        <p className="text-sm text-secondary">{t('admin.cleaningLead')}</p>
         <AdminInlineAlert tone="warning">{t('admin.errNoAccess')}</AdminInlineAlert>
       </div>
     );
   }
 
+  const tabItems = [
+    { id: 'orders', label: t('admin.cleanTabOrders') },
+    { id: 'new', label: t('admin.cleanTabNew') },
+  ];
+
   return (
-    <div className="space-y-5">
-      <AdminPageHeader title={t('admin.cleaning')} secondary={t('admin.cleaningLead')} />
+    <div className="space-y-4">
+      <p className="text-sm text-secondary">{t('admin.cleaningLead')}</p>
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
       {success ? <AdminInlineAlert tone="success">{success}</AdminInlineAlert> : null}
 
-      <form onSubmit={(e) => void handleCreate(e)} className={`${adminCardClass} space-y-3 p-4`}>
-        <h3 className="text-sm font-semibold text-foreground">{t('admin.cleanNewOrder')}</h3>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="grid gap-1 text-xs text-secondary">
-            {t('admin.pickProperty')}
-            <select
-              className={adminFieldClass}
-              value={propertyId === '' ? '' : String(propertyId)}
-              onChange={(e) =>
-                setPropertyId(e.target.value ? Number(e.target.value) : '')
-              }
-              required
-            >
-              <option value="">{t('admin.pickProperty')}</option>
-              {sorted.map((p) => (
-                <option key={p.id} value={p.id}>
-                  № {p.apartment_number}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="grid gap-1 text-xs text-secondary">
-            {t('admin.cleanServiceKind')}
-            <select
-              className={adminFieldClass}
-              value={serviceKind}
-              onChange={(e) => setServiceKind(e.target.value as CleaningServiceKind)}
-            >
-              {CLEANING_SERVICE_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {kindLabel(k)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="grid gap-1 text-xs text-secondary">
-            {t('admin.cleanPreferredDate')}
-            <input
-              className={adminFieldClass}
-              type="date"
-              value={preferredDate}
-              onChange={(e) => setPreferredDate(e.target.value)}
-            />
-          </label>
-          <label className="grid gap-1 text-xs text-secondary">
-            {t('admin.cleanTimeSlot')}
-            <select
-              className={adminFieldClass}
-              value={timeSlot}
-              onChange={(e) => setTimeSlot(e.target.value as CleaningTimeSlot)}
-            >
-              {CLEANING_TIME_SLOTS.map((s) => (
-                <option key={s} value={s}>
-                  {slotLabel(s)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="grid gap-1 text-xs text-secondary sm:col-span-2">
-            {t('admin.cleanNote')}
-            <input
-              className={adminFieldClass}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </label>
-        </div>
-        <AdminPrimaryButton type="submit" disabled={busy}>
-          {t('admin.cleanCreate')}
-        </AdminPrimaryButton>
-      </form>
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-4`}>
+        <SectionPanelTabs
+          aria-label={t('admin.cleaning')}
+          value={panelTab}
+          onChange={(id) => setPanelTab(id as PanelTab)}
+          items={tabItems}
+        />
 
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-base font-semibold text-foreground">{t('admin.cleanOrders')}</h3>
-          <AdminSecondaryButton type="button" disabled={busy || loading} onClick={() => void load()}>
-            {t('admin.secRefresh')}
-          </AdminSecondaryButton>
-        </div>
-        {loading ? (
-          <p className="text-sm text-muted">{t('common.loading')}</p>
-        ) : rows.length === 0 ? (
-          <AdminEmptyState title={t('admin.cleanEmpty')} />
-        ) : (
-          <AdminTableShell>
-            <table className="w-full min-w-[48rem] text-sm">
-              <thead>
-                <tr className={adminTableHeadRowClass}>
-                  <th className={adminTableCellClass}>{t('admin.apartments')}</th>
-                  <th className={adminTableCellClass}>{t('admin.cleanServiceKind')}</th>
-                  <th className={adminTableCellClass}>{t('admin.cleanPreferredDate')}</th>
-                  <th className={adminTableCellClass}>{t('admin.status')}</th>
-                  <th className={adminTableCellClass} />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} className={adminTableRowClass}>
-                    <td className={adminTableCellClass}>
-                      № {row.apartment_number}
-                      <div className="text-xs text-muted">
-                        {formatOwnerDateTime(row.created_at, locale)}
-                      </div>
-                    </td>
-                    <td className={adminTableCellClass}>
-                      {kindLabel(row.service_kind)}
-                      <div className="text-xs text-muted">{slotLabel(row.time_slot)}</div>
-                    </td>
-                    <td className={adminTableCellClass}>
-                      {row.status === 'pending' || row.status === 'confirmed' ? (
-                        <div className="flex flex-col gap-1">
-                          <input
-                            type="date"
-                            className={adminFieldClass}
-                            value={draftFor(row).date}
-                            disabled={busy}
-                            onChange={(e) =>
-                              setScheduleDrafts((prev) => ({
-                                ...prev,
-                                [row.id]: { ...draftFor(row), date: e.target.value },
-                              }))
-                            }
+        {panelTab === 'orders' ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-semibold text-foreground">{t('admin.cleanOrders')}</h3>
+              <AdminSecondaryButton
+                type="button"
+                disabled={busy || loading}
+                onClick={() => void load()}
+              >
+                {t('admin.secRefresh')}
+              </AdminSecondaryButton>
+            </div>
+            {loading ? (
+              <p className="text-sm text-muted">{t('common.loading')}</p>
+            ) : rows.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
+                <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-accent/10 text-accent">
+                  <BrushCleaning className="h-6 w-6" aria-hidden strokeWidth={1.75} />
+                </span>
+                <p className="text-sm font-semibold text-foreground">{t('admin.cleanEmpty')}</p>
+                <p className="max-w-md text-xs text-muted">{t('admin.cleanEmptyHint')}</p>
+              </div>
+            ) : (
+              <AdminTableShell>
+                <table className="w-full min-w-[48rem] text-sm">
+                  <thead>
+                    <tr className={adminTableHeadRowClass}>
+                      <th className={adminTableCellClass}>{t('admin.apartments')}</th>
+                      <th className={adminTableCellClass}>{t('admin.cleanServiceKind')}</th>
+                      <th className={adminTableCellClass}>{t('admin.cleanPreferredDate')}</th>
+                      <th className={adminTableCellClass}>{t('admin.status')}</th>
+                      <th className={adminTableCellClass} />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <tr key={row.id} className={adminTableRowClass}>
+                        <td className={adminTableCellClass}>
+                          № {row.apartment_number}
+                          <div className="text-xs text-muted">
+                            {formatOwnerDateTime(row.created_at, locale)}
+                          </div>
+                        </td>
+                        <td className={adminTableCellClass}>
+                          {kindLabel(row.service_kind)}
+                          <div className="text-xs text-muted">{slotLabel(row.time_slot)}</div>
+                        </td>
+                        <td className={adminTableCellClass}>
+                          {row.status === 'pending' || row.status === 'confirmed' ? (
+                            <div className="flex flex-col gap-1">
+                              <input
+                                type="date"
+                                className={adminFieldClass}
+                                value={draftFor(row).date}
+                                disabled={busy}
+                                onChange={(e) =>
+                                  setScheduleDrafts((prev) => ({
+                                    ...prev,
+                                    [row.id]: { ...draftFor(row), date: e.target.value },
+                                  }))
+                                }
+                              />
+                              <select
+                                className={adminFieldClass}
+                                value={draftFor(row).slot}
+                                disabled={busy}
+                                onChange={(e) =>
+                                  setScheduleDrafts((prev) => ({
+                                    ...prev,
+                                    [row.id]: {
+                                      ...draftFor(row),
+                                      slot: e.target.value as CleaningTimeSlot,
+                                    },
+                                  }))
+                                }
+                              >
+                                {CLEANING_TIME_SLOTS.map((s) => (
+                                  <option key={s} value={s}>
+                                    {slotLabel(s)}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                className="text-left text-xs text-accent hover:underline"
+                                disabled={busy}
+                                onClick={() => void saveSchedule(row)}
+                              >
+                                {t('admin.cleanSaveSchedule')}
+                              </button>
+                            </div>
+                          ) : row.preferred_date ? (
+                            formatOwnerDate(row.preferred_date, locale)
+                          ) : (
+                            '—'
+                          )}
+                          {row.note ? (
+                            <div className="text-xs text-muted">{row.note}</div>
+                          ) : null}
+                        </td>
+                        <td className={adminTableCellClass}>
+                          <StatusBadge
+                            label={statusLabel(row.status)}
+                            tone={cleaningStatusTone(row.status)}
                           />
-                          <select
-                            className={adminFieldClass}
-                            value={draftFor(row).slot}
-                            disabled={busy}
-                            onChange={(e) =>
-                              setScheduleDrafts((prev) => ({
-                                ...prev,
-                                [row.id]: {
-                                  ...draftFor(row),
-                                  slot: e.target.value as CleaningTimeSlot,
-                                },
-                              }))
-                            }
-                          >
-                            {CLEANING_TIME_SLOTS.map((s) => (
-                              <option key={s} value={s}>
-                                {slotLabel(s)}
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            className="text-xs text-accent hover:underline text-left"
-                            disabled={busy}
-                            onClick={() => void saveSchedule(row)}
-                          >
-                            {t('admin.cleanSaveSchedule')}
-                          </button>
-                        </div>
-                      ) : row.preferred_date ? (
-                        formatOwnerDate(row.preferred_date, locale)
-                      ) : (
-                        '—'
-                      )}
-                      {row.note ? (
-                        <div className="text-xs text-muted">{row.note}</div>
-                      ) : null}
-                    </td>
-                    <td className={adminTableCellClass}>
-                      <StatusBadge
-                        label={statusLabel(row.status)}
-                        tone={cleaningStatusTone(row.status)}
-                      />
-                    </td>
-                    <td className={adminTableCellClass}>
-                      <div className="flex flex-wrap gap-2">
-                        {row.status === 'pending' ? (
-                          <>
-                            <button
-                              type="button"
-                              className="text-xs text-accent hover:underline"
-                              disabled={busy}
-                              onClick={() => void setStatus(row.id, 'confirmed', true)}
-                            >
-                              {t('admin.cleanConfirmWo')}
-                            </button>
-                            <button
-                              type="button"
-                              className="text-xs text-accent hover:underline"
-                              disabled={busy}
-                              onClick={() => void setStatus(row.id, 'confirmed', false)}
-                            >
-                              {t('admin.cleanConfirm')}
-                            </button>
-                            <button
-                              type="button"
-                              className="text-xs text-danger hover:underline"
-                              disabled={busy}
-                              onClick={() => void setStatus(row.id, 'cancelled')}
-                            >
-                              {t('admin.cleanCancel')}
-                            </button>
-                          </>
-                        ) : null}
-                        {row.status === 'confirmed' ? (
-                          <>
-                            <button
-                              type="button"
-                              className="text-xs text-accent hover:underline"
-                              disabled={busy}
-                              onClick={() => void setStatus(row.id, 'done')}
-                            >
-                              {t('admin.cleanDone')}
-                            </button>
-                            <button
-                              type="button"
-                              className="text-xs text-danger hover:underline"
-                              disabled={busy}
-                              onClick={() => void setStatus(row.id, 'cancelled')}
-                            >
-                              {t('admin.cleanCancel')}
-                            </button>
-                          </>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </AdminTableShell>
+                        </td>
+                        <td className={adminTableCellClass}>
+                          <div className="flex flex-wrap gap-2">
+                            {row.status === 'pending' ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="text-xs text-accent hover:underline"
+                                  disabled={busy}
+                                  onClick={() => void setStatus(row.id, 'confirmed', true)}
+                                >
+                                  {t('admin.cleanConfirmWo')}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="text-xs text-accent hover:underline"
+                                  disabled={busy}
+                                  onClick={() => void setStatus(row.id, 'confirmed', false)}
+                                >
+                                  {t('admin.cleanConfirm')}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="text-xs text-danger hover:underline"
+                                  disabled={busy}
+                                  onClick={() => void setStatus(row.id, 'cancelled')}
+                                >
+                                  {t('admin.cleanCancel')}
+                                </button>
+                              </>
+                            ) : null}
+                            {row.status === 'confirmed' ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="text-xs text-accent hover:underline"
+                                  disabled={busy}
+                                  onClick={() => void setStatus(row.id, 'done')}
+                                >
+                                  {t('admin.cleanDone')}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="text-xs text-danger hover:underline"
+                                  disabled={busy}
+                                  onClick={() => void setStatus(row.id, 'cancelled')}
+                                >
+                                  {t('admin.cleanCancel')}
+                                </button>
+                              </>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </AdminTableShell>
+            )}
+          </div>
+        ) : (
+          <form onSubmit={(e) => void handleCreate(e)} className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="grid gap-1 text-sm text-secondary">
+                {t('admin.pickProperty')}
+                <select
+                  className={adminFieldClass}
+                  value={propertyId === '' ? '' : String(propertyId)}
+                  onChange={(e) =>
+                    setPropertyId(e.target.value ? Number(e.target.value) : '')
+                  }
+                  required
+                  disabled={busy}
+                >
+                  <option value="">{t('admin.pickProperty')}</option>
+                  {sorted.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      № {p.apartment_number}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-sm text-secondary">
+                {t('admin.cleanServiceKind')}
+                <select
+                  className={adminFieldClass}
+                  value={serviceKind}
+                  onChange={(e) => setServiceKind(e.target.value as CleaningServiceKind)}
+                  disabled={busy}
+                >
+                  {CLEANING_SERVICE_KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {kindLabel(k)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-sm text-secondary">
+                {t('admin.cleanPreferredDate')}
+                <input
+                  className={adminFieldClass}
+                  type="date"
+                  value={preferredDate}
+                  onChange={(e) => setPreferredDate(e.target.value)}
+                  disabled={busy}
+                />
+              </label>
+              <label className="grid gap-1 text-sm text-secondary">
+                {t('admin.cleanTimeSlot')}
+                <select
+                  className={adminFieldClass}
+                  value={timeSlot}
+                  onChange={(e) => setTimeSlot(e.target.value as CleaningTimeSlot)}
+                  disabled={busy}
+                >
+                  {CLEANING_TIME_SLOTS.map((s) => (
+                    <option key={s} value={s}>
+                      {slotLabel(s)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
+                {t('admin.cleanNote')}
+                <input
+                  className={adminFieldClass}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  disabled={busy}
+                />
+              </label>
+            </div>
+            <AdminPrimaryButton type="submit" disabled={busy}>
+              {busy ? t('common.saving') : t('admin.cleanCreate')}
+            </AdminPrimaryButton>
+          </form>
         )}
       </section>
     </div>

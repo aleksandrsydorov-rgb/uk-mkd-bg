@@ -4,7 +4,9 @@
  * Server validation remains source of truth on approve.
  */
 
-export type BookApproveCardTab = 'apartment' | 'owners' | 'history';
+import { isValidEmailAddress } from '@/lib/email/setupValidation';
+
+export type BookApproveCardTab = 'apartment' | 'owners' | 'invites' | 'history';
 
 export type BookApproveIssue = {
   /** Stable unique key for counting (field-scoped). */
@@ -90,12 +92,18 @@ export function bookApproveFieldForCode(code: string): { tab: BookApproveCardTab
   if (c === 'entity_kind_required' || c === 'invalid_entity_kind') {
     return { tab: 'owners', field: 'entity_kind' };
   }
-  if (c === 'natural_name_required' || c === 'sole_trader_name_required') {
+  if (c === 'sole_trader_name_required') {
+    return { tab: 'owners', field: 'owner_name' };
+  }
+  // natural_name_required is not a first-approval blocker (FIO optional).
+  if (c === 'natural_name_required') {
     return { tab: 'owners', field: 'owner_name' };
   }
   if (c === 'legal_name_required') return { tab: 'owners', field: 'entity_name' };
   if (c === 'eik_required') return { tab: 'owners', field: 'eik_bulstat' };
-  if (c === 'owner_email_required') return { tab: 'owners', field: 'email' };
+  if (c === 'owner_email_required' || c === 'owner_email_invalid') {
+    return { tab: 'owners', field: 'email' };
+  }
   if (c === 'owner_share_required' || c === 'owner_share_invalid') {
     return { tab: 'owners', field: 'ownership_share_percent' };
   }
@@ -197,6 +205,8 @@ export function buildBookApproveIssues(input: BookApproveIssueInput): BookApprov
     if (!code) continue;
     // Soft object ideal is informational for voting — exclude from approve counters.
     if (code === 'object_ideal_parts_required') continue;
+    // Natural-person FIO is optional for first approval — exclude legacy codes.
+    if (code === 'natural_name_required') continue;
     if (code === 'owners_required' && issues.some((i) => i.field !== 'owners' && i.tab === 'owners')) {
       // Dedupe: owners exist with field gaps — drop blanket owners_required from server.
       continue;
@@ -252,15 +262,7 @@ function emitOwnerFieldIssues(
       ownerIndex: idx,
     });
   } else if (kind === 'natural_person') {
-    if (!trim(o.first_name) || !trim(o.last_name)) {
-      push({
-        id: `owner_name:${idx}`,
-        code: 'natural_name_required',
-        tab: 'owners',
-        field: 'owner_name',
-        ownerIndex: idx,
-      });
-    }
+    // First/middle/last name are optional for first card approval.
   } else if (kind === 'legal_entity') {
     if (!trim(o.entity_name)) {
       push({
@@ -300,10 +302,19 @@ function emitOwnerFieldIssues(
     });
   }
 
-  if (!trim(o.email)) {
+  const email = trim(o.email);
+  if (!email) {
     push({
       id: `email:${idx}`,
       code: 'owner_email_required',
+      tab: 'owners',
+      field: 'email',
+      ownerIndex: idx,
+    });
+  } else if (!isValidEmailAddress(email)) {
+    push({
+      id: `email:${idx}`,
+      code: 'owner_email_invalid',
       tab: 'owners',
       field: 'email',
       ownerIndex: idx,
@@ -327,10 +338,11 @@ export function countBookApproveIssuesByTab(
   const out: Record<BookApproveCardTab, number> = {
     apartment: 0,
     owners: 0,
+    invites: 0,
     history: 0,
   };
   for (const i of issues) {
-    if (i.tab === 'history') continue;
+    if (i.tab === 'history' || i.tab === 'invites') continue;
     out[i.tab] += 1;
   }
   return out;
@@ -343,6 +355,87 @@ export function firstBookApproveIssue(issues: BookApproveIssue[]): BookApproveIs
     if (hit) return hit;
   }
   return issues[0] ?? null;
+}
+
+/**
+ * Codes that block first approval (same soft exclusions as buildBookApproveIssues).
+ * Empty object ideal parts and optional natural-person FIO do not block.
+ */
+export function isBookApproveBlockerCode(code: string): boolean {
+  const c = String(code ?? '').trim();
+  if (!c) return false;
+  if (c === 'object_ideal_parts_required') return false;
+  if (c === 'natural_name_required') return false;
+  return true;
+}
+
+/** List-row shape needed to mirror Approve-button readiness without opening the card. */
+export type BookListApproveReadinessRow = {
+  purpose?: string | null;
+  area_sqm?: number | null;
+  ownership_type?: string | null;
+  owner_count?: number | null;
+  book_review_required?: boolean;
+  validation?: {
+    errors?: string[] | null;
+    warnings?: string[] | null;
+    importable?: boolean | null;
+  } | null;
+  clarification?: {
+    book_review_required?: boolean;
+    hard_errors?: string[] | null;
+    issues?: Array<{ code?: string | null }> | null;
+  } | null;
+};
+
+/** True when the Approve button would stay disabled for persisted list data. */
+export function bookListRowHasApproveBlockers(row: BookListApproveReadinessRow): boolean {
+  if (
+    row.book_review_required === true ||
+    row.clarification?.book_review_required === true ||
+    (row.clarification?.issues ?? []).some(
+      (i) => String(i?.code ?? '') === 'post_transfer_review',
+    )
+  ) {
+    return true;
+  }
+
+  if (!trim(row.purpose)) return true;
+  if (!(Number(row.area_sqm) > 0)) return true;
+  const ownershipType = trim(row.ownership_type);
+  if (ownershipType !== 'sole' && ownershipType !== 'shared') return true;
+  if ((row.owner_count ?? 0) <= 0) return true;
+
+  const codes = new Set<string>();
+  for (const raw of row.validation?.errors ?? []) {
+    const c = String(raw ?? '').trim();
+    if (c) codes.add(c);
+  }
+  for (const raw of row.validation?.warnings ?? []) {
+    const c = String(raw ?? '').trim();
+    if (c) codes.add(c);
+  }
+  for (const raw of row.clarification?.hard_errors ?? []) {
+    const c = String(raw ?? '').trim();
+    if (c) codes.add(c);
+  }
+  for (const issue of row.clarification?.issues ?? []) {
+    const c = String(issue?.code ?? '').trim();
+    if (c) codes.add(c);
+  }
+  for (const code of codes) {
+    if (isBookApproveBlockerCode(code)) return true;
+  }
+  return false;
+}
+
+/** Unapproved + no blockers → blue «Готова к утверждению» (not formal approval). */
+export function bookListRowReadyToApprove(row: BookListApproveReadinessRow & {
+  book_card_approved?: boolean | null;
+  book_card_approved_at?: string | null;
+}): boolean {
+  if (row.book_card_approved === true || row.book_card_approved_at) return false;
+  return !bookListRowHasApproveBlockers(row);
 }
 
 /** Short field hint keys under admin.* */
@@ -369,6 +462,8 @@ export function bookApproveFieldHintKey(code: string): string {
       return 'bookFieldHint_eik';
     case 'owner_email_required':
       return 'bookFieldHint_email';
+    case 'owner_email_invalid':
+      return 'bookFieldHint_email_invalid';
     case 'owner_share_required':
     case 'owner_share_invalid':
       return 'bookFieldHint_share';

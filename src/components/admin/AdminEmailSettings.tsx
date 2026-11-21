@@ -72,6 +72,8 @@ function emailModuleTitle(
     capital_repair: t('admin.emailModuleCapital'),
     platform: t('admin.emailModulePlatform'),
     email_test: t('admin.emailTplTest'),
+    pb1_invite: t('notify.module.pb1_invite'),
+    property_book: t('notify.module.property_book'),
   };
   return map[moduleKey] ?? t('admin.emailModuleOther');
 }

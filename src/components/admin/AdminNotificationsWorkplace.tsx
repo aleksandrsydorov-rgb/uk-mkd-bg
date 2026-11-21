@@ -83,6 +83,7 @@ function eventSubjectLabel(
   row: EmailHistoryRow,
   t: (key: string, vars?: Record<string, string | number>) => string
 ) {
+  // Prefer template_key (journal), then module_key aliases (e.g. pb1_invite).
   const fromTpl = `notify.event.${row.template_key}`;
   const tplLabel = t(fromTpl);
   if (tplLabel !== fromTpl) return tplLabel;

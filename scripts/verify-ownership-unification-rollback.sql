@@ -4,10 +4,17 @@ begin;
 
 do $$
 declare
-  v_prop bigint := 16; -- apt 12 / section A / block 1
+  v_prop bigint := 16; -- apt 12 / section A / block 1 (legacy unapproved)
+  v_approved_prop bigint := 10; -- apt 6 approved — share lock applies only after approve
   v_owner bigint;
   v_email text;
   v_share numeric;
+  v_approved_owner bigint;
+  v_approved_email text;
+  v_approved_share numeric;
+  v_approved_fn text;
+  v_approved_ln text;
+  v_approved_kind text;
   v_cnt int;
   v_props int;
   v_ok boolean;
@@ -61,25 +68,36 @@ begin
       raise notice 'OK card_save_email_blocked';
   end;
 
-  -- 2) Card save: share change blocked
+  -- 2) Card save: share change blocked only after formal approval (use approved apt)
+  select r.id, lower(r.email), r.ownership_share_percent, r.first_name, r.last_name, r.entity_kind
+    into v_approved_owner, v_approved_email, v_approved_share, v_approved_fn, v_approved_ln, v_approved_kind
+  from public.property_registry_people as r
+  where r.property_id = v_approved_prop
+    and r.relation_type = 'owner'
+    and r.deregistered_at is null
+  order by r.id
+  limit 1;
+  if v_approved_owner is null then
+    raise exception 'VERIFY FAIL: no owner on approved property %', v_approved_prop;
+  end if;
   begin
-    perform public.admin_save_property_book_card_owners(v_prop, jsonb_build_array(jsonb_build_object(
-        'id', v_owner,
-        'entity_kind', 'natural_person',
-        'first_name', 'Тестов',
-        'last_name', 'Тестов',
-        'email', v_email,
-        'ownership_share_percent', 50,
+    perform public.admin_save_property_book_card_owners(v_approved_prop, jsonb_build_array(jsonb_build_object(
+        'id', v_approved_owner,
+        'entity_kind', coalesce(v_approved_kind, 'natural_person'),
+        'first_name', v_approved_fn,
+        'last_name', v_approved_ln,
+        'email', v_approved_email,
+        'ownership_share_percent', case when coalesce(v_approved_share, 100) = 100 then 99 else 100 end,
         'ideal_parts_percent', null
       )), null);
-    raise exception 'VERIFY FAIL: share change via card save should block';
+    raise exception 'VERIFY FAIL: share change via card save should block on approved card';
   exception
     when others then
       get stacked diagnostics v_err = message_text;
       if v_err not ilike '%share_change_blocked%' then
         raise exception 'VERIFY FAIL: expected share_change_blocked, got %', v_err;
       end if;
-      raise notice 'OK card_save_share_blocked';
+      raise notice 'OK card_save_share_blocked_after_approve';
   end;
 
   -- 3) Card save: add owner blocked

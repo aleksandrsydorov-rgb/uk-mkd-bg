@@ -296,19 +296,28 @@ export function AdminInfoRow({
   label,
   value,
   className = '',
+  valueClassName = '',
+  hint,
 }: {
   label: string;
   value: string;
   className?: string;
+  /** Extra classes on the value cell (e.g. whitespace-nowrap for unit). */
+  valueClassName?: string;
+  /** Optional note under the row (e.g. vote-weight warning). */
+  hint?: string | null;
 }) {
   return (
-    <div
-      className={`flex min-w-0 flex-col gap-1 border-b border-border py-3 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4 ${className}`.trim()}
-    >
-      <span className="shrink-0 text-secondary sm:max-w-[46%]">{label}</span>
-      <span className="min-w-0 break-words font-medium text-foreground [overflow-wrap:anywhere] sm:text-right">
-        {value}
-      </span>
+    <div className={`min-w-0 border-b border-border py-3 text-sm last:border-b-0 ${className}`.trim()}>
+      <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <span className="shrink-0 text-secondary sm:max-w-[55%] sm:pr-2">{label}</span>
+        <span
+          className={`min-w-0 break-words font-medium text-foreground [overflow-wrap:anywhere] sm:max-w-[45%] sm:text-right ${valueClassName}`.trim()}
+        >
+          {value}
+        </span>
+      </div>
+      {hint ? <p className="mt-1.5 text-xs text-muted sm:pr-[45%]">{hint}</p> : null}
     </div>
   );
 }

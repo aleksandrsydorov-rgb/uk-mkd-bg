@@ -22,6 +22,10 @@ import {
 } from '@/lib/propertyBookIdentity';
 import { coerceOwnershipTypeField } from '@/lib/propertyBookImportPreview';
 import {
+  bookListRowHasApproveBlockers,
+  bookListRowReadyToApprove,
+} from '@/lib/propertyBookApproveIssues';
+import {
   compareApartmentNumbers,
   compareSupportFeeSectionCodes,
 } from '@/lib/supportFeeRegister';
@@ -650,7 +654,14 @@ export function downloadPropertyBookExcelTemplate(
 }
 
 export type PropertyBookListFilters = {
-  completeness: 'all' | 'complete' | 'incomplete' | 'needs_clarification';
+  completeness:
+    | 'all'
+    | 'complete'
+    | 'incomplete'
+    | 'needs_clarification'
+    | 'ready_to_approve'
+    | 'approved'
+    | 'legacy_access';
   block: string;
   section: string;
   floor: string;
@@ -708,6 +719,10 @@ export function collectPropertyBookFilterOptions(rows: PropertyBookListRow[]): {
   };
 }
 
+function bookListRowIsFormallyApproved(row: PropertyBookListRow): boolean {
+  return row.book_card_approved === true || Boolean(row.book_card_approved_at);
+}
+
 export function filterPropertyBookListRows(
   rows: PropertyBookListRow[],
   filters: PropertyBookListFilters,
@@ -721,11 +736,24 @@ export function filterPropertyBookListRows(
     if (filters.completeness === 'complete' && !row.book_complete) return false;
     if (filters.completeness === 'incomplete' && row.book_complete) return false;
     if (filters.completeness === 'needs_clarification') {
-      const needs =
-        row.needs_clarification === true ||
-        row.clarification?.needs_clarification === true ||
-        (!row.book_complete && (row.validation?.importable !== false));
-      if (!needs) return false;
+      // Amber status only — not “every unapproved card”.
+      if (bookListRowIsFormallyApproved(row)) return false;
+      if (row.book_card_legacy_access === true) return false;
+      if (!bookListRowHasApproveBlockers(row)) return false;
+    }
+    if (filters.completeness === 'ready_to_approve') {
+      if (row.book_card_legacy_access === true && !bookListRowIsFormallyApproved(row)) {
+        return false;
+      }
+      if (!bookListRowReadyToApprove(row)) return false;
+    }
+    if (filters.completeness === 'approved' && !bookListRowIsFormallyApproved(row)) {
+      return false;
+    }
+    if (filters.completeness === 'legacy_access') {
+      if (row.book_card_legacy_access !== true || bookListRowIsFormallyApproved(row)) {
+        return false;
+      }
     }
     if (block && String(row.block_code ?? '').trim() !== block) return false;
     if (section && String(row.section_code ?? '').trim() !== section) return false;

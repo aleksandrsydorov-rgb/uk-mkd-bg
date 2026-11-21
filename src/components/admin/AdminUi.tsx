@@ -327,6 +327,7 @@ export function AdminTabBar({
   active,
   onChange,
   'aria-label': ariaLabel,
+  className = '',
 }: {
   tabs: {
     id: string;
@@ -341,12 +342,14 @@ export function AdminTabBar({
   active: string;
   onChange: (id: string) => void;
   'aria-label'?: string;
+  className?: string;
 }) {
   return (
     <SectionPanelTabs
       aria-label={ariaLabel}
       value={active}
       onChange={onChange}
+      className={className}
       items={tabs.map((tab) => ({
         id: tab.id,
         label: tab.label,

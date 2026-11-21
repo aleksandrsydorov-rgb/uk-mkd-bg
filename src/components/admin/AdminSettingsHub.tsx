@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import {
   LayoutDashboard,
   Building2,
@@ -9,9 +10,9 @@ import {
   Bell,
   Wallet,
   Shield,
+  Puzzle,
 } from 'lucide-react';
 import {
-  AdminPageHeader,
   AdminTabBar,
   AdminToggle,
   adminCardClass,
@@ -85,6 +86,39 @@ function HubCard({
   );
 }
 
+function HubRow({
+  title,
+  lead,
+  icon: Icon,
+  onClick,
+  className = '',
+}: {
+  title: string;
+  lead: string;
+  icon: LucideIcon;
+  onClick: () => void;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex w-full items-center gap-3 rounded-[12px] border border-border bg-surface px-3 py-3 text-left transition hover:bg-hover/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${className}`.trim()}
+    >
+      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-bg text-accent">
+        <Icon className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-foreground">{title}</span>
+        <span className="mt-0.5 block text-xs text-secondary">{lead}</span>
+      </span>
+      <span className="shrink-0 text-muted" aria-hidden>
+        →
+      </span>
+    </button>
+  );
+}
+
 export function AdminSettingsHub({
   t,
   supabase,
@@ -128,48 +162,50 @@ export function AdminSettingsHub({
 
   if (activeTab === 'hub') {
     body = (
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <HubCard
-          title={t('admin.settingsTabComplex')}
-          lead={t('admin.settingsHubComplexLead')}
-          actionLabel={t('admin.settingsHubOpen')}
-          onClick={() => onTabChange('complex')}
-        />
-        <HubCard
-          title={t('admin.settingsTabModules')}
-          lead={t('admin.settingsHubModulesLead')}
-          actionLabel={t('admin.settingsHubOpen')}
-          onClick={() => onTabChange('modules')}
-        />
-        <HubCard
-          title={t('admin.settingsTabAccess')}
-          lead={t('admin.settingsHubAccessLead')}
-          actionLabel={t('admin.settingsHubOpen')}
-          onClick={() => onTabChange('access')}
-        />
-        <HubCard
-          title={t('admin.settingsTabNotify')}
-          lead={t('admin.settingsHubNotifyLead')}
-          actionLabel={t('admin.settingsHubOpen')}
-          onClick={() => onNavigateSection('уведомления')}
-        />
-        <HubCard
-          title={t('admin.settingsTabFinance')}
-          lead={t('admin.settingsHubFinanceLead')}
-          actionLabel={t('admin.settingsHubOpen')}
-          onClick={() => onTabChange('finance')}
-        />
-        <HubCard
-          title={t('admin.settingsTabSecurity')}
-          lead={t('admin.settingsHubSecurityLead')}
-          actionLabel={t('admin.settingsHubOpen')}
-          onClick={() => onTabChange('security')}
-        />
+      <div className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <HubRow
+            title={t('admin.settingsTabComplex')}
+            lead={t('admin.settingsHubComplexLead')}
+            icon={Building2}
+            onClick={() => onTabChange('complex')}
+          />
+          <HubRow
+            title={t('admin.settingsTabModules')}
+            lead={t('admin.settingsHubModulesLead')}
+            icon={Boxes}
+            onClick={() => onTabChange('modules')}
+          />
+          <HubRow
+            title={t('admin.settingsTabAccess')}
+            lead={t('admin.settingsHubAccessLead')}
+            icon={KeyRound}
+            onClick={() => onTabChange('access')}
+          />
+          <HubRow
+            title={t('admin.settingsTabNotify')}
+            lead={t('admin.settingsHubNotifyLead')}
+            icon={Bell}
+            onClick={() => onNavigateSection('уведомления')}
+          />
+          <HubRow
+            title={t('admin.settingsTabFinance')}
+            lead={t('admin.settingsHubFinanceLead')}
+            icon={Wallet}
+            onClick={() => onTabChange('finance')}
+          />
+          <HubRow
+            title={t('admin.settingsTabSecurity')}
+            lead={t('admin.settingsHubSecurityLead')}
+            icon={Shield}
+            onClick={() => onTabChange('security')}
+          />
+        </div>
         {canManageCriticalAccess ? (
-          <HubCard
+          <HubRow
             title={t('admin.is1Title')}
             lead={t('admin.settingsHubInitialSetupLead')}
-            actionLabel={t('admin.settingsHubOpen')}
+            icon={Puzzle}
             onClick={() => onNavigateSection('начальная_настройка')}
           />
         ) : null}
@@ -188,7 +224,7 @@ export function AdminSettingsHub({
             </p>
           </div>
           {overviewCards.length === 0 ? (
-            <div className={`${adminCardClass} px-4 py-5`}>
+            <div className="rounded-[12px] border border-border px-4 py-5">
               <p className="text-sm text-muted">{t('admin.settingsWorkspaceEmpty')}</p>
             </div>
           ) : (
@@ -196,7 +232,7 @@ export function AdminSettingsHub({
               {overviewCards.map((card) => (
                 <div
                   key={card.key}
-                  className={`${adminCardClass} flex items-start justify-between gap-3 p-4 ${
+                  className={`flex items-start justify-between gap-3 rounded-[12px] border border-border p-4 ${
                     card.enabled ? 'ring-1 ring-accent/20' : ''
                   }`}
                 >
@@ -218,7 +254,7 @@ export function AdminSettingsHub({
             </div>
           )}
         </section>
-        <section className={`${adminCardClass} space-y-3 p-4`}>
+        <section className="space-y-3 rounded-[12px] border border-border p-4">
           <h3 className="text-sm font-semibold text-foreground">
             {t('admin.settingsComplexDataTitle')}
           </h3>
@@ -259,7 +295,7 @@ export function AdminSettingsHub({
         onModulesChanged={onModulesChanged}
       />
     ) : (
-      <div className={`${adminCardClass} px-4 py-5`}>
+      <div className="rounded-[12px] border border-border px-4 py-5">
         <p className="text-sm text-muted">{t('admin.feeAdminOnlyRate')}</p>
       </div>
     );
@@ -283,7 +319,7 @@ export function AdminSettingsHub({
   } else if (activeTab === 'notify') {
     // Legacy tab — page redirects to section=уведомления; keep a soft pointer if redirect lags.
     body = (
-      <div className={`${adminCardClass} space-y-3 p-4`}>
+      <div className="space-y-3 rounded-[12px] border border-border p-4">
         <p className="text-[15px] font-semibold text-foreground">{t('admin.settingsTabNotify')}</p>
         <p className="text-sm text-secondary">{t('admin.settingsHubNotifyLead')}</p>
         <button
@@ -333,7 +369,7 @@ export function AdminSettingsHub({
           actionLabel={t('admin.settingsHubOpen')}
           onClick={() => onNavigateSection('платформа')}
         />
-        <div className={`${adminCardClass} space-y-2 p-4`}>
+        <div className="space-y-2 rounded-[12px] border border-border p-4">
           <p className="text-[15px] font-semibold text-foreground">
             {t('admin.settingsSecurityTechTitle')}
           </p>
@@ -344,15 +380,18 @@ export function AdminSettingsHub({
   }
 
   return (
-    <div className="min-w-0 space-y-5">
-      <AdminPageHeader title={t('admin.settingsTitle')} secondary={t('admin.settingsLead')} />
-      <AdminTabBar
-        aria-label={t('admin.settingsTitle')}
-        tabs={tabs}
-        active={activeTab}
-        onChange={(id) => onTabChange(parseSettingsTab(id))}
-      />
-      {body}
+    <div className="min-w-0 space-y-4">
+      <p className="text-sm text-secondary">{t('admin.settingsLead')}</p>
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+        <AdminTabBar
+          aria-label={t('admin.settingsTitle')}
+          tabs={tabs}
+          active={activeTab}
+          onChange={(id) => onTabChange(parseSettingsTab(id))}
+          className="border-0 bg-transparent p-0 shadow-none"
+        />
+        <div className="border-t border-border pt-4">{body}</div>
+      </section>
     </div>
   );
 }

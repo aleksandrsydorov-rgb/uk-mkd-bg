@@ -419,11 +419,27 @@ export function AdminUtilityFinanceWorkplace({
     return true;
   }
 
+  const focusPayOpenedRef = useRef<number | ''>('');
+
   useEffect(() => {
     // Payments tab: register + pay popup only — never auto-open the embedded finance card.
+    // Deep-link `property=` opens the existing pay popup once for that apartment.
     if (listPaymentAction) {
       if (view !== 'register') setView('register');
-      return;
+      if (focusPropertyId == null || focusPropertyId === '') {
+        focusPayOpenedRef.current = '';
+        return;
+      }
+      const id = Number(focusPropertyId);
+      if (!Number.isFinite(id) || id <= 0) return;
+      if (focusPayOpenedRef.current === id) return;
+      // Mark opened only when the timeout fires — otherwise a view-dep re-run
+      // clears the timeout and the ref guard permanently skips the popup.
+      const t = window.setTimeout(() => {
+        focusPayOpenedRef.current = id;
+        openPayPopup(id, null);
+      }, 50);
+      return () => window.clearTimeout(t);
     }
     if (focusPropertyId == null || focusPropertyId === '') {
       preferRegisterRef.current = false;

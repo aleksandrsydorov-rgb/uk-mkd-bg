@@ -125,6 +125,7 @@ import {
 } from '@/lib/paymentReceipts/afterPayment';
 import type { PaymentReceiptRow } from '@/lib/paymentReceipts/types';
 import { PropertyIdentityLink } from '@/components/admin/PropertyIdentityLink';
+import { pushApartmentCardOverlay } from '@/lib/apartmentCardNav';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 
 type PropertyOption = {
@@ -964,6 +965,12 @@ export function AdminCapital({
     resetCardForm();
   }
 
+  /** Overview/finance register rows → apartment card Finance tab (not module detail shell). */
+  function openApartmentFinanceFromRegister(id: number) {
+    preferRegisterRef.current = true;
+    pushApartmentCardOverlay({ propertyId: id, cardTab: 'финансы' });
+  }
+
   function backToRegister() {
     preferRegisterRef.current = true;
     setView('register');
@@ -1418,11 +1425,11 @@ export function AdminCapital({
                       aria-label={t('admin.utilFinOpenCard')}
                       data-capital-row={row.propertyId}
                       className={`${adminTableRowClass} cursor-pointer hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40`}
-                      onClick={() => openCard(row.propertyId)}
+                      onClick={() => openApartmentFinanceFromRegister(row.propertyId)}
                       onKeyDown={(e) => {
                         if (e.key !== 'Enter' && e.key !== ' ') return;
                         e.preventDefault();
-                        openCard(row.propertyId);
+                        openApartmentFinanceFromRegister(row.propertyId);
                       }}
                     >
                       <td className={adminTableCellClass}>
@@ -1615,11 +1622,11 @@ export function AdminCapital({
                       aria-label={t('admin.utilFinOpenCard')}
                       data-capital-row={row.propertyId}
                       className={`${adminTableRowClass} cursor-pointer hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40`}
-                      onClick={() => openCard(row.propertyId)}
+                      onClick={() => openApartmentFinanceFromRegister(row.propertyId)}
                       onKeyDown={(e) => {
                         if (e.key !== 'Enter' && e.key !== ' ') return;
                         e.preventDefault();
-                        openCard(row.propertyId);
+                        openApartmentFinanceFromRegister(row.propertyId);
                       }}
                     >
                       <td className={adminTableCellClass}>
@@ -1658,7 +1665,7 @@ export function AdminCapital({
                     <button
                       type="button"
                       className="w-full rounded-[12px] border border-border bg-surface px-3 py-2.5 text-left"
-                      onClick={() => openCard(row.propertyId)}
+                      onClick={() => openApartmentFinanceFromRegister(row.propertyId)}
                     >
                       <p className="font-medium text-foreground">
                         {prop ? formatPropertyIdentity(prop, t) : `№ ${row.apartmentNumber}`}

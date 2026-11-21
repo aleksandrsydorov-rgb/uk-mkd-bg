@@ -60,6 +60,7 @@ export function AdminInternetApartmentFinanceHistory({
   periodFrom = '',
   periodTo = '',
   kindFilter = 'all',
+  compactEmpty = false,
 }: {
   supabase: SupabaseClient<Database>;
   propertyId: number;
@@ -67,6 +68,8 @@ export function AdminInternetApartmentFinanceHistory({
   periodFrom?: string;
   periodTo?: string;
   kindFilter?: WaterFinanceKindFilter;
+  /** Apartment card: plain muted line instead of EmptyState chrome. */
+  compactEmpty?: boolean;
 }) {
   const { t, locale } = useI18n();
   const [rows, setRows] = useState<LedgerRow[]>([]);
@@ -116,7 +119,11 @@ export function AdminInternetApartmentFinanceHistory({
       {loading ? (
         <p className="text-sm text-muted">{t('common.loading')}</p>
       ) : visible.length === 0 ? (
-        <AdminEmptyState title={t('admin.utilFinNoLedger')} />
+        compactEmpty ? (
+          <p className="text-sm text-muted">{t('admin.utilFinNoLedger')}</p>
+        ) : (
+          <AdminEmptyState title={t('admin.utilFinNoLedger')} />
+        )
       ) : (
         <AdminTableShell>
           <table className="w-full min-w-[46rem] table-auto text-sm">

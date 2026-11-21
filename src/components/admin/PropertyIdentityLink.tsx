@@ -8,6 +8,7 @@ import {
   APARTMENT_CARD_SECTION,
   buildApartmentCardHref,
   cardTabForModule,
+  pushApartmentCardOverlay,
   type ApartmentCardTab,
 } from '@/lib/apartmentCardNav';
 import {
@@ -50,34 +51,18 @@ function sectionIsApartments(search: string): boolean {
   return (new URLSearchParams(search).get('section') ?? '') === APARTMENT_CARD_SECTION;
 }
 
-/**
- * Overlay open uses history.pushState + popstate.
- * Next.js Link no-ops when the App Router still thinks cardProperty is in the URL
- * after a replaceState close (same class of bug as water meter shells).
- */
+/** Overlay open uses history.pushState + popstate (see pushApartmentCardOverlay). */
 function openOverlayFromClick(
   e: MouseEvent,
   opts: { propertyId: number; cardTab: ApartmentCardTab | string; pathname: string },
 ) {
   e.preventDefault();
   e.stopPropagation();
-  if (typeof window === 'undefined') return;
-  const href = buildApartmentCardHref({
+  pushApartmentCardOverlay({
     propertyId: opts.propertyId,
     cardTab: opts.cardTab,
-    currentSearch: window.location.search.replace(/^\?/, ''),
     pathname: opts.pathname,
-    mode: 'overlay',
   });
-  const next = `${window.location.pathname}${href.includes('?') ? href.slice(href.indexOf('?')) : ''}`;
-  // Prefer pathname from href when build returns full path.
-  const target = href.startsWith('/') ? href : next;
-  if (`${window.location.pathname}${window.location.search}` === target) {
-    window.dispatchEvent(new PopStateEvent('popstate'));
-    return;
-  }
-  window.history.pushState(window.history.state, '', target);
-  window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
 /**

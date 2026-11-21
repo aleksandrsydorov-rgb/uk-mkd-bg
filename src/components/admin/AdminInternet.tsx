@@ -55,6 +55,8 @@ export function AdminInternet({
   panel = 'all',
   tab,
   onTabChange,
+  focusPropertyId = '',
+  onPropertyChange,
 }: {
   supabase: SupabaseClient<Database>;
   properties: PropertyOption[];
@@ -64,6 +66,8 @@ export function AdminInternet({
   panel?: 'finance' | 'operations' | 'all';
   tab?: string | null;
   onTabChange?: (tab: AdminUtilityTab) => void;
+  focusPropertyId?: number | '';
+  onPropertyChange?: (id: number | '') => void;
 }) {
   const { t, locale } = useI18n();
   const pathname = usePathname() || '/admin';
@@ -230,7 +234,8 @@ export function AdminInternet({
           supabase={supabase}
           properties={sorted}
           canOperate={canSee}
-          focusPropertyId=""
+          focusPropertyId={focusPropertyId ?? ''}
+          onPropertyChange={onPropertyChange}
           listPaymentAction
           urlFilterNs="ff"
           registerRowOpensCard={false}
@@ -350,7 +355,8 @@ export function AdminInternet({
             supabase={supabase}
             properties={sorted}
             canOperate={canSee}
-            focusPropertyId=""
+            focusPropertyId={focusPropertyId ?? ''}
+            onPropertyChange={onPropertyChange}
             urlFilterNs="uf"
             registerRowOpensCard={false}
             showDebtorsSignal={showDebtorsSignal}
@@ -375,7 +381,8 @@ export function AdminInternet({
           supabase={supabase}
           properties={sorted}
           canOperate={canSee}
-          focusPropertyId=""
+          focusPropertyId={focusPropertyId ?? ''}
+          onPropertyChange={onPropertyChange}
           listPaymentAction
           urlFilterNs="uf"
           registerRowOpensCard={false}

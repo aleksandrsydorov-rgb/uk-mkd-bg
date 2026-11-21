@@ -167,6 +167,36 @@ export function clearApartmentCardParams(params: URLSearchParams): void {
   params.delete('return');
 }
 
+/**
+ * Open the apartment workplace card as an overlay over the current module
+ * (keeps section/tab/filters). Uses history.pushState + popstate — same path as
+ * PropertyIdentityLink — so Next App Router does not race replaceState closes.
+ */
+export function pushApartmentCardOverlay(opts: {
+  propertyId: number;
+  cardTab?: ApartmentCardTab | string | null;
+  pathname?: string;
+}): void {
+  if (typeof window === 'undefined') return;
+  const pathname = opts.pathname || window.location.pathname || '/admin';
+  const href = buildApartmentCardHref({
+    propertyId: opts.propertyId,
+    cardTab: opts.cardTab ?? 'инфо',
+    currentSearch: window.location.search.replace(/^\?/, ''),
+    pathname,
+    mode: 'overlay',
+  });
+  const target = href.startsWith('/')
+    ? href
+    : `${pathname}${href.includes('?') ? href.slice(href.indexOf('?')) : ''}`;
+  if (`${window.location.pathname}${window.location.search}` === target) {
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    return;
+  }
+  window.history.pushState(window.history.state, '', target);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
 export function parsePropertyIdParam(raw: string | null | undefined): number | null {
   if (!raw || !/^\d+$/.test(raw)) return null;
   const n = Number(raw);

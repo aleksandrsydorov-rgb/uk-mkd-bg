@@ -17,7 +17,7 @@ import { listingStatus, type OwnerTransfer } from '@/lib/ownership';
 import { AdminOwnershipTransfers } from '@/components/admin/AdminOwnershipTransfers';
 import { AdminLegalDocuments } from '@/components/admin/AdminLegalDocuments';
 import { normalizePriority, priorityClass } from '@/lib/requests';
-import { FileSpreadsheet, FileText, Pencil, Trash2 } from 'lucide-react';
+import { CheckCircle2, Clock, FileSpreadsheet, FileText, Pencil, Plus, Trash2 } from 'lucide-react';
 import { BrandMark } from '@/components/BrandMark';
 import { AppFilePicker, formatAcceptHint } from '@/components/ui/AppFilePicker';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
@@ -83,6 +83,22 @@ import {
   rankPropertySearch,
 } from '@/lib/propertyIdentity';
 import {
+  apartmentBookOwnerDisplayName,
+  apartmentBookOwnerShareLabel,
+  apartmentBookOwnersAreOfficial,
+  apartmentBookOwnersSearchBlob,
+  groupApartmentBookOwnersByProperty,
+  parseApartmentBookOwnerRows,
+  type ApartmentBookOwnerRow,
+} from '@/lib/apartmentBookOwners';
+import {
+  moneyCellsFromUtilityBalance,
+  parseUtilityBalanceRpcRow,
+  supportFeeMoneyCells,
+  type ApartmentFinanceMoneyCell,
+  type ApartmentFinanceSectionKey,
+} from '@/lib/apartmentFinanceSummary';
+import {
   APARTMENT_CARD_PROPERTY_PARAM,
   APARTMENT_CARD_SECTION,
   clearApartmentCardParams,
@@ -98,7 +114,9 @@ import {
   utilityRegisterFilterSelectClass,
   utilityRegisterFilterSelectWideClass,
 } from '@/components/admin/AdminUtilityRegisterFiltersBar';
-import { AdminInternetApartmentFinanceHistory } from '@/components/admin/AdminInternetApartmentFinanceHistory';
+import { AdminInternetApartmentPanel } from '@/components/admin/AdminInternetApartmentPanel';
+import { AdminWaterApartmentPanel } from '@/components/admin/AdminWaterApartmentPanel';
+import { AdminElectricityApartmentPanel } from '@/components/admin/AdminElectricityApartmentPanel';
 import {
   compareApartmentNumbers,
   compareSupportFeeSectionCodes,
@@ -108,12 +126,10 @@ import {
 import { listBlocksFromProperties } from '@/lib/waterMetersRegister';
 import {
   STAFF_ROLE_OPTIONS,
-  annualSupportFee,
   canApproveUkExpenses,
   canRecordSupportPayments,
   isUkAccountantRole,
   isUkAdminRole,
-  monthlySupportFee,
   type SupportFeeEntry,
 } from '@/lib/finance';
 import {
@@ -137,7 +153,6 @@ import {
   operationalExpenseRequiresSupportingFile,
   validateOperationalExpenseSupportingFiles,
 } from '@/lib/expenses';
-import { AdminUkExpenseOpeningForm } from '@/components/admin/AdminUkExpenseOpeningForm';
 import { findOperationalExpenseDuplicate } from '@/lib/budget';
 import { ExpensePhotoStrip } from '@/components/ExpensePhotoStrip';
 import { AdminReports } from '@/components/AdminReports';
@@ -224,6 +239,7 @@ import {
   formatM3,
   formatEur,
   formatAreaSqm,
+  type UtilityBalance,
   type WaterMode,
 } from '@/lib/utilities';
 import {
@@ -278,8 +294,6 @@ import {
   type BuildingModuleV2Row,
 } from '@/lib/modules';
 import {
-  currentElectricityTariffViewFromCore,
-  formatElectricityTariff,
   canSubmitElectricityStaff,
   canManageElectricityMeter,
   canCorrectElectricityReading,
@@ -297,10 +311,7 @@ import {
   type ElectricityMeter,
   type ElectricityPair,
   type ElectricityChargeCorrectionRef,
-  type CurrentElectricityTariffView,
 } from '@/lib/electricity';
-import { parseRatesJson } from '@/lib/tariffs';
-import { currentWaterTariffViewFromCore } from '@/lib/utilities';
 import { chatPreviewText, MAX_CHAT_FILE_BYTES } from '@/lib/chatMedia';
 import {
   buildRegistryPdfHtml,
@@ -846,6 +857,14 @@ function AdminPortal() {
 
   // ---------- ДЕТАЛЬНЫЙ ПРОСМОТР КВАРТИРЫ ----------
   const [detailProperty, setDetailProperty] = useState<Property | null>(null);
+  /** Book roster by property id — SSOT for apartments list/card owners (not properties.owner_*). */
+  const [bookOwnersByProperty, setBookOwnersByProperty] = useState<
+    Map<number, ApartmentBookOwnerRow[]>
+  >(() => new Map());
+  const [bookOwnersLoadState, setBookOwnersLoadState] = useState<
+    'idle' | 'loading' | 'ready' | 'error'
+  >('idle');
+  const [bookOwnersLoadError, setBookOwnersLoadError] = useState<string | null>(null);
   /** Live URL cardTab (incl. overlay replaceState / popstate) — not Next searchParams alone. */
   const [apartmentCardUrlTab, setApartmentCardUrlTab] = useState<ApartmentCardTab>('инфо');
 
@@ -881,6 +900,13 @@ function AdminPortal() {
   // ---------- ФОРМЫ ----------
   const [showPropForm, setShowPropForm] = useState(false);
   const [editingProp, setEditingProp] = useState<Property | null>(null);
+  /** Deep-link into Property Book card by stable property id (not apartment number). */
+  const [bookFocusPropertyId, setBookFocusPropertyId] = useState<number | ''>('');
+  const [bookFocusToken, setBookFocusToken] = useState(0);
+  /** After Book card opened from apartments, close returns here. */
+  const [bookReturn, setBookReturn] = useState<
+    null | { kind: 'apartment-card' | 'apartments-list'; propertyId: number }
+  >(null);
   const [propForm, setPropForm] = useState({
     apartment_number: '',
     floor: '',
@@ -975,7 +1001,6 @@ function AdminPortal() {
 
   const [showExpenseForm, setShowExpenseForm] = useState(false);
   const expenseSaveBusy = useRef(false);
-  const [showOpeningExpenseForm, setShowOpeningExpenseForm] = useState(false);
   const [editingExpense, setEditingExpense] = useState<UkExpense | null>(null);
   const [expenseYearFilter, setExpenseYearFilter] = useState<number | 'all'>(
     new Date().getFullYear()
@@ -1013,6 +1038,63 @@ function AdminPortal() {
   const [pollCreateNonce, setPollCreateNonce] = useState(0);
 
   // ---------- ЗАГРУЗКА ВСЕХ ДАННЫХ ----------
+  async function loadBookOwnersRoster(propertyIds?: number[]) {
+    // Keep prior roster visible while refreshing — never flash empty / mirror fallback.
+    setBookOwnersLoadState((prev) => (prev === 'ready' ? 'ready' : 'loading'));
+    setBookOwnersLoadError(null);
+    try {
+      const ids =
+        propertyIds && propertyIds.length > 0
+          ? propertyIds
+          : ((await supabase.from('properties').select('id').is('archived_at', null)).data ?? []).map(
+              (r) => Number((r as { id: number }).id),
+            );
+      const uniqueIds = [...new Set(ids.filter((id) => Number.isFinite(id) && id > 0))];
+      const partial = Boolean(propertyIds && propertyIds.length > 0);
+      const allRows: ApartmentBookOwnerRow[] = [];
+      // SECURITY DEFINER Book roster RPC (same SSOT as ownership transfers) — avoids RLS-empty table reads.
+      const chunkSize = 25;
+      for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize);
+        const chunkResults = await Promise.all(
+          chunk.map(async (propertyId) => {
+            const { data, error: rpcErr } = await supabase.rpc('ownership_change_book_owners_json', {
+              p_property_id: propertyId,
+            });
+            if (rpcErr) throw rpcErr;
+            const parsed = parseApartmentBookOwnerRows(
+              Array.isArray(data)
+                ? data.map((o) => ({ ...(o as object), property_id: propertyId }))
+                : [],
+            );
+            return { propertyId, parsed };
+          }),
+        );
+        for (const part of chunkResults) allRows.push(...part.parsed);
+      }
+      if (partial) {
+        setBookOwnersByProperty((prev) => {
+          const next = new Map(prev);
+          for (const propertyId of uniqueIds) {
+            next.set(
+              propertyId,
+              allRows.filter((r) => r.property_id === propertyId),
+            );
+          }
+          return next;
+        });
+      } else {
+        setBookOwnersByProperty(groupApartmentBookOwnersByProperty(allRows));
+      }
+      setBookOwnersLoadState('ready');
+    } catch (e: unknown) {
+      // On error do not invent a single mirror owner — clear roster and surface the failure.
+      setBookOwnersByProperty(new Map());
+      setBookOwnersLoadState('error');
+      setBookOwnersLoadError(toUserFacingMessage(e, t, { fallback: t('admin.aptOwnersLoadError') }));
+    }
+  }
+
   async function loadAll() {
     setLoading(true);
     setError(null);
@@ -1118,11 +1200,13 @@ function AdminPortal() {
         }));
       }
 
-      setProperties((propsRes.data as Property[]) ?? []);
+      const loadedProperties = (propsRes.data as Property[]) ?? [];
+      setProperties(loadedProperties);
       setRequests((reqsRes.data as Request[]) ?? []);
       setAnnouncements((annsRes.data as Announcement[]) ?? []);
       setStaff(staffRows);
       setMeterReadings((metersRes.data as MeterReading[]) ?? []);
+      await loadBookOwnersRoster(loadedProperties.map((p) => p.id));
       const elMetersRes = await supabase.from('electricity_meters').select('*').order('created_at', { ascending: false });
       if (elMetersRes.error) {
         if (!isMissingRelation(elMetersRes.error, 'electricity_meters')) throw elMetersRes.error;
@@ -1424,6 +1508,15 @@ function AdminPortal() {
     return DEFAULT_ADMIN_SECTION;
   }, [sectionQuery, visibleSectionSet]);
 
+  // Re-fetch Book roster when opening Apartments so Book edits are not stale.
+  useEffect(() => {
+    if (!allowed || !authReady || !firstRunChecked) return;
+    if (isFirstRunGateRequired(firstRunState)) return;
+    if (activeMenu !== 'квартиры') return;
+    void loadBookOwnersRoster(properties.map((p) => p.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh on section enter only
+  }, [allowed, authReady, firstRunChecked, firstRunState, activeMenu]);
+
   useEffect(() => {
     if (!allowed || !showInternetOverviewCard) {
       setInternetOpenTasks(null);
@@ -1541,6 +1634,11 @@ function AdminPortal() {
       }
 
       const go = () => {
+        // Drop Book deep-link / return marker when leaving Книга via nav.
+        if (key !== 'книга') {
+          setBookFocusPropertyId('');
+          setBookReturn(null);
+        }
         const params = new URLSearchParams(searchParams.toString());
         params.set('section', key);
         params.delete('tab');
@@ -1749,7 +1847,7 @@ function AdminPortal() {
       const match = properties.find((p) => p.id === pid) ?? null;
       if (!match) return;
       setDetailProperty((prev) => {
-        if (prev?.id === match.id) return prev;
+        // Keep local snapshot while dirty; otherwise refresh from registry after save/load.
         if (prev && apartmentCardDirtyRef.current) return prev;
         return match;
       });
@@ -1768,7 +1866,17 @@ function AdminPortal() {
       sectionQuery === 'такса'
         ? ['overview', 'terms', 'charges', 'payments', 'history', 'finance', 'register', 'policy', 'annual_policy']
         : sectionQuery === 'тарифы'
-          ? ['current', 'scheduled', 'history', 'annual_policy']
+          ? [
+              'support_fee',
+              'capital_repair',
+              'water',
+              'electricity',
+              'internet',
+              'history',
+              'current',
+              'scheduled',
+              'annual_policy',
+            ]
           : [...CAPITAL_ADMIN_TABS];
     if ((allowedTabs as string[]).includes(raw)) return;
     if (sectionQuery === 'такса') {
@@ -1779,7 +1887,7 @@ function AdminPortal() {
       openUtilityTab('капремонт', 'overview');
       return;
     }
-    openSectionTab(sectionQuery, sectionQuery === 'тарифы' ? 'current' : 'overview');
+    openSectionTab(sectionQuery, sectionQuery === 'тарифы' ? 'support_fee' : 'overview');
   }, [allowed, authReady, openSectionTab, openUtilityTab, searchParams, sectionQuery]);
 
   useEffect(() => {
@@ -1807,6 +1915,21 @@ function AdminPortal() {
       persistUkChatSeenMap(next);
       return next;
     });
+    const markLocal = (prev: ChatMessage[]) => {
+      let changed = false;
+      const next = prev.map((m) => {
+        if (m.property_id !== propertyId || m.sender === 'uk' || m.read_by_uk) return m;
+        const sameGuest = guestAccessId
+          ? m.guest_access_id === guestAccessId
+          : m.guest_access_id == null;
+        if (!sameGuest) return m;
+        changed = true;
+        return { ...m, read_by_uk: true };
+      });
+      return changed ? next : prev;
+    };
+    setAllChatMessages(markLocal);
+    setChatMessages(markLocal);
     let q = supabase
       .from('chat_messages')
       .update({ read_by_uk: true })
@@ -1946,6 +2069,71 @@ function AdminPortal() {
     };
   }, [selectedChatThread]); // eslint-disable-line
 
+  async function sendUkChatReply(opts: {
+    propertyId: number;
+    guestAccessId: string | null;
+    message: string;
+    file?: File | null;
+  }): Promise<ChatMessage> {
+    if (!canManageCriticalAccess) {
+      throw new Error(t('admin.errNoAccess'));
+    }
+    const msg = opts.message.trim();
+    const file = opts.file ?? null;
+    if (!msg && !file) {
+      throw new Error(t('err.sendShort'));
+    }
+    if (file && file.size > MAX_CHAT_FILE_BYTES) {
+      throw new Error(t('account.fileTooBig'));
+    }
+    markUkChatSeen(opts.propertyId, new Date().toISOString(), opts.guestAccessId);
+    let photoUrl: string | null = null;
+    if (file) {
+      const filePath = chatFilePath(opts.propertyId, file.name);
+      photoUrl = await uploadPrivateFile(supabase, CHAT_FILES_BUCKET, filePath, file);
+    }
+    const { data: inserted, error: insertErr } = await supabase.rpc('admin_reply_chat_message', {
+      p_property_id: opts.propertyId,
+      p_message: msg,
+      p_guest_access_id: opts.guestAccessId,
+      p_photo_url: photoUrl,
+      p_file_name: file?.name ?? null,
+    });
+    if (insertErr) {
+      const hint =
+        insertErr.message?.includes('photo_url') || insertErr.message?.includes('file_name')
+          ? t('err.chatFileSql')
+          : insertErr.message;
+      throw new Error(hint);
+    }
+    const row = inserted as ChatMessage;
+    markUkChatSeen(opts.propertyId, row.created_at, opts.guestAccessId);
+    setAllChatMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row]));
+    setChatMessages((prev) => {
+      const sel = selectedChatRef.current;
+      if (
+        !sel ||
+        sel.property.id !== opts.propertyId ||
+        (sel.guestAccessId ?? null) !== (opts.guestAccessId ?? null)
+      ) {
+        return prev;
+      }
+      return prev.some((m) => m.id === row.id) ? prev : [...prev, row];
+    });
+    void import('@/lib/email/eventProducers')
+      .then(async ({ notifyTicketNewMessage }) => {
+        const { data: auth } = await supabase.auth.getUser();
+        return notifyTicketNewMessage(supabase, {
+          propertyId: opts.propertyId,
+          messageId: row.id,
+          sender: 'uk',
+          senderEmail: auth.user?.email ?? null,
+        });
+      })
+      .catch(() => undefined);
+    return row;
+  }
+
   async function handleSendChat(e: React.FormEvent) {
     e.preventDefault();
     if (!canManageCriticalAccess) {
@@ -1955,59 +2143,22 @@ function AdminPortal() {
     if (!selectedChatThread || !selectedChatProperty) return;
     const msg = chatInput.trim();
     if (!msg && !chatFile) return;
-    if (chatFile && chatFile.size > MAX_CHAT_FILE_BYTES) {
-      setError(t('account.fileTooBig'));
-      return;
-    }
+    if (chatSending) return;
     setChatSending(true);
     try {
-      markUkChatSeen(
-        selectedChatProperty.id,
-        new Date().toISOString(),
-        selectedChatThread.guestAccessId,
-      );
-      let photoUrl: string | null = null;
-      if (chatFile) {
-        const filePath = chatFilePath(selectedChatProperty.id, chatFile.name);
-        photoUrl = await uploadPrivateFile(supabase, CHAT_FILES_BUCKET, filePath, chatFile);
-      }
-      // Explicit selected dialog — never infer from latest guest message on the apartment.
-      const { data: inserted, error: insertErr } = await supabase.rpc('admin_reply_chat_message', {
-        p_property_id: selectedChatProperty.id,
-        p_message: msg,
-        p_guest_access_id: selectedChatThread.guestAccessId,
-        p_photo_url: photoUrl,
-        p_file_name: chatFile?.name ?? null,
+      await sendUkChatReply({
+        propertyId: selectedChatProperty.id,
+        guestAccessId: selectedChatThread.guestAccessId,
+        message: msg,
+        file: chatFile,
       });
-      if (insertErr) {
-        const hint = insertErr.message?.includes('photo_url') || insertErr.message?.includes('file_name')
-          ? t('err.chatFileSql')
-          : insertErr.message;
-        throw new Error(hint);
-      }
-      const row = inserted as ChatMessage;
-      markUkChatSeen(
-        selectedChatProperty.id,
-        row.created_at,
-        selectedChatThread.guestAccessId,
-      );
-      setChatMessages((prev) => [...prev, row]);
-      setAllChatMessages((prev) => [...prev, row]);
       setChatInput('');
       setChatFile(null);
-      void import('@/lib/email/eventProducers')
-        .then(async ({ notifyTicketNewMessage }) => {
-          const { data: auth } = await supabase.auth.getUser();
-          return notifyTicketNewMessage(supabase, {
-            propertyId: selectedChatProperty.id,
-            messageId: row.id,
-            sender: 'uk',
-            senderEmail: auth.user?.email ?? null,
-          });
-        })
-        .catch(() => undefined);
     } catch (e: any) {
-      setError(messageForUploadError(e, t('err.uploadType'), t('err.uploadSize')) ?? toUserFacingMessage(e, t, { context: 'file', fallback: t('err.sendShort') }));
+      setError(
+        messageForUploadError(e, t('err.uploadType'), t('err.uploadSize')) ??
+          toUserFacingMessage(e, t, { context: 'file', fallback: t('err.sendShort') }),
+      );
     } finally {
       setChatSending(false);
     }
@@ -2121,6 +2272,8 @@ function AdminPortal() {
       if (!ok) return;
       apartmentCardDirtyRef.current = false;
     }
+    // Refresh this property's Book roster so returning from Книга is not stale.
+    void loadBookOwnersRoster([property.id]);
     setDetailProperty(property);
     const params = new URLSearchParams(searchParams.toString());
     // Apartments register always owns the card via `property` (not overlay).
@@ -2132,6 +2285,26 @@ function AdminPortal() {
     else params.delete('cardTab');
     const qs = params.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }
+
+  async function openUtilityPaymentFromApartment(
+    propertyId: number,
+    section: 'вода' | 'электроэнергия' | 'интернет',
+  ) {
+    const ok = await confirmLeaveApartmentCard();
+    if (!ok) return;
+    apartmentCardDirtyRef.current = false;
+    setDetailProperty(null);
+    // Single navigation — avoid closeApartmentCard()'s replace racing this push.
+    if (typeof window === 'undefined') return;
+    const live = window.location.search.replace(/^\?/, '');
+    const params = new URLSearchParams(live);
+    params.set('section', section);
+    params.set('tab', 'payments');
+    params.set('property', String(propertyId));
+    clearApartmentCardParams(params);
+    const qs = params.toString();
+    router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }
 
   async function closeApartmentCard() {
@@ -2262,8 +2435,9 @@ function AdminPortal() {
     return meterReadings.filter((m) => m.property_id === propId);
   }
 
+  /** Owner↔UK thread only (guest threads stay in the main Chat section). */
   function chatForProperty(propId: number) {
-    return allChatMessages.filter((m) => m.property_id === propId);
+    return allChatMessages.filter((m) => m.property_id === propId && m.guest_access_id == null);
   }
 
   function occupancyLabel(status: string | null) {
@@ -2355,9 +2529,18 @@ function AdminPortal() {
   const filteredProperties = useMemo(() => {
     let result = [...properties];
 
-    // Поиск — exact apartment number before partial; section/block/owner supported
+    // Поиск — exact apartment number before partial; section/block/any Book owner supported
     if (aptSearch.trim()) {
-      result = rankPropertySearch(result, aptSearch).map((hit) => hit.property as Property);
+      const searchable = result.map((p) => ({
+        ...p,
+        book_owners_search: apartmentBookOwnersSearchBlob(bookOwnersByProperty.get(p.id)),
+      }));
+      result = rankPropertySearch(searchable, aptSearch).map((hit) => {
+        const { book_owners_search: _blob, ...rest } = hit.property as Property & {
+          book_owners_search?: string;
+        };
+        return rest as Property;
+      });
     }
 
     if (aptSectionFilter.trim()) {
@@ -2469,14 +2652,64 @@ function AdminPortal() {
         result.sort((a, b) => Number(a.area_sqm ?? 0) - Number(b.area_sqm ?? 0));
         break;
       case 'owner_asc':
-        result.sort((a, b) => String(a.owner_name ?? '').localeCompare(String(b.owner_name ?? '')));
+        result.sort((a, b) => {
+          const an = apartmentBookOwnersSearchBlob(bookOwnersByProperty.get(a.id)) || String(a.owner_name ?? '');
+          const bn = apartmentBookOwnersSearchBlob(bookOwnersByProperty.get(b.id)) || String(b.owner_name ?? '');
+          return an.localeCompare(bn);
+        });
         break;
     }
 
     return result;
-  }, [properties, aptSearch, aptSectionFilter, aptBlockFilter, aptFloorFilter, aptStatusFilter, aptOccupancyFilter,
+  }, [properties, bookOwnersByProperty, aptSearch, aptSectionFilter, aptBlockFilter, aptFloorFilter, aptStatusFilter, aptOccupancyFilter,
       aptOwnerTypeFilter, aptDebtFilter, aptGuestsFilter, aptPetsFilter, aptSort, allGuests, allPets,
       sfDebtByProperty]);
+
+  function renderApartmentOwnersListCell(p: Property, opts?: { compact?: boolean }) {
+    if (bookOwnersLoadState === 'error') {
+      return (
+        <div className="text-xs text-danger break-words">
+          {bookOwnersLoadError || t('admin.aptOwnersLoadError')}
+        </div>
+      );
+    }
+    if (bookOwnersLoadState === 'loading' || bookOwnersLoadState === 'idle') {
+      return <div className="text-xs text-muted">…</div>;
+    }
+    const owners = bookOwnersByProperty.get(p.id) ?? [];
+    const official = apartmentBookOwnersAreOfficial(
+      p as Property & {
+        book_card_approved_at?: string | null;
+        book_card_legacy_access?: boolean | null;
+      },
+    );
+    if (owners.length === 0) {
+      return <div className="text-secondary">{t('admin.aptOwnersEmpty')}</div>;
+    }
+    return (
+      <div className="space-y-1">
+        {!official ? (
+          <div className="text-[11px] text-warning leading-snug">{t('admin.aptOwnersDraftHint')}</div>
+        ) : null}
+        {owners.map((o) => {
+          const name = apartmentBookOwnerDisplayName(o, t('admin.aptOwnerUnnamed'));
+          const share = apartmentBookOwnerShareLabel(o, locale);
+          const mail = String(o.email ?? '').trim();
+          return (
+            <div key={o.id} className="min-w-0">
+              <div className="break-words text-foreground">
+                {name}
+                {share ? ` · ${share} %` : ''}
+              </div>
+              {!opts?.compact && mail ? (
+                <div className="text-xs text-muted break-words">{mail}</div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
 
   // ---------- ФИЛЬТРАЦИЯ ЗАЯВОК ----------
   const filteredRequests = useMemo(() => {
@@ -2507,27 +2740,46 @@ function AdminPortal() {
   }, [requests, reqStatusFilter, reqCategoryFilter, reqPriorityFilter, reqAptFilter, reqSearch]);
 
   // ---------- CRUD ----------
+  /** Object data is edited only in the Property Book — open that card by property id. */
+  function openBookForProperty(p: Property) {
+    void (async () => {
+      const returnKind =
+        detailProperty && detailProperty.id === p.id ? 'apartment-card' : 'apartments-list';
+      if (detailProperty) {
+        const ok = await confirmLeaveApartmentCard();
+        if (!ok) return;
+        apartmentCardDirtyRef.current = false;
+        setDetailProperty(null);
+      }
+      setShowPropForm(false);
+      setEditingProp(null);
+      setBookReturn({ kind: returnKind, propertyId: p.id });
+      setBookFocusPropertyId(p.id);
+      setBookFocusToken((n) => n + 1);
+      navigateAdminSection('книга');
+    })();
+  }
+
+  function handleBookDeepLinkCardClose() {
+    const ret = bookReturn;
+    setBookReturn(null);
+    setBookFocusPropertyId('');
+    if (!ret) {
+      return;
+    }
+    if (ret.kind === 'apartment-card') {
+      const prop = properties.find((x) => x.id === ret.propertyId);
+      if (prop) {
+        void openApartmentCard(prop, 'инфо');
+        return;
+      }
+    }
+    navigateAdminSection('квартиры');
+  }
+
   function startEditProp(p: Property) {
-    setEditingProp(p);
-    setPropForm({
-      apartment_number: p.apartment_number ?? '',
-      floor: String(p.floor ?? ''),
-      area_sqm: String(p.area_sqm ?? ''),
-      owner_name: p.owner_name ?? '',
-      owner_email: p.owner_email ?? '',
-      owner_phone: p.owner_phone ?? '',
-      owner_type: p.owner_type ?? 'физическое лицо',
-      company_name: p.company_name ?? '',
-      status: listingStatus(p.status),
-      occupancy_status: p.occupancy_status ?? 'owner',
-      occupant_kind: normalizeOccupantKind(p.occupant_kind),
-      occupant_name: p.occupant_name ?? '',
-      occupant_phone: p.occupant_phone ?? '',
-      occupant_email: p.occupant_email ?? '',
-      occupant_until: p.occupant_until ? String(p.occupant_until).slice(0, 10) : '',
-      pet_info: p.pet_info ?? '',
-    });
-    setShowPropForm(true);
+    // Do not open a separate apartments object form — Book is the only edit path.
+    openBookForProperty(p);
   }
 
   function startNewProp() {
@@ -3045,7 +3297,6 @@ function AdminPortal() {
   }
 
   function startNewExpense() {
-    setShowOpeningExpenseForm(false);
     setEditingExpense(null);
     setExpenseForm({
       expense_date: new Date().toISOString().slice(0, 10),
@@ -3059,16 +3310,7 @@ function AdminPortal() {
     setShowExpenseForm(true);
   }
 
-  function startOpeningExpense() {
-    setShowExpenseForm(false);
-    setEditingExpense(null);
-    setExpensePhotoFiles([]);
-    setExpenseExistingUrls([]);
-    setShowOpeningExpenseForm(true);
-  }
-
   function startEditExpense(e: UkExpense) {
-    setShowOpeningExpenseForm(false);
     setEditingExpense(e);
     setExpenseForm({
       expense_date: e.expense_date.slice(0, 10),
@@ -3580,13 +3822,15 @@ function AdminPortal() {
     return (
       <ApartmentDetailModal
         property={detailProperty}
+        bookOwners={bookOwnersByProperty.get(detailProperty.id) ?? []}
+        bookOwnersLoadState={bookOwnersLoadState}
+        bookOwnersLoadError={bookOwnersLoadError}
         requests={requestsForProperty(detailProperty.id)}
         meterReadings={metersForProperty(detailProperty.id)}
         guests={guestsForProperty(detailProperty.id)}
         pets={petsForProperty(detailProperty.id)}
         chatMessages={chatForProperty(detailProperty.id)}
         chatSeenAt={ukChatSeen[String(detailProperty.id)]}
-        supportRate={supportRate}
         supportOutstanding={sfDebtOf(detailProperty)}
         supportOver={supportOverpayment(detailProperty.overpayment)}
         initialTab={apartmentCardUrlTab}
@@ -3595,25 +3839,8 @@ function AdminPortal() {
         onDirtyChange={(dirty) => {
           apartmentCardDirtyRef.current = dirty;
         }}
-        onEdit={() => {
-          void (async () => {
-            const ok = await confirmLeaveApartmentCard();
-            if (!ok) return;
-            apartmentCardDirtyRef.current = false;
-            const target = detailProperty;
-            setDetailProperty(null);
-            startEditProp(target);
-            const params = new URLSearchParams(
-              typeof window !== 'undefined'
-                ? window.location.search.replace(/^\?/, '')
-                : searchParams.toString(),
-            );
-            params.set('section', APARTMENT_CARD_SECTION);
-            params.delete('property');
-            clearApartmentCardParams(params);
-            const qs = params.toString();
-            router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-          })();
+        onOpenBook={() => {
+          openBookForProperty(detailProperty);
         }}
         onOpenChat={() => {
           void (async () => {
@@ -3634,6 +3861,31 @@ function AdminPortal() {
             navigateAdminSection('чат');
           })();
         }}
+        onOpenRequest={(requestId) => {
+          void (async () => {
+            const ok = await confirmLeaveApartmentCard();
+            if (!ok) return;
+            apartmentCardDirtyRef.current = false;
+            setRequestDetailId(requestId);
+            setDetailProperty(null);
+            // Navigate after React applies requestDetailId so the detail modal mounts.
+            window.setTimeout(() => {
+              navigateAdminSection('заявки');
+            }, 0);
+          })();
+        }}
+        canSendChat={canManageCriticalAccess}
+        onMarkChatSeen={() => {
+          markUkChatSeen(detailProperty.id, new Date().toISOString(), null);
+        }}
+        onSendChatReply={async (message, file) =>
+          sendUkChatReply({
+            propertyId: detailProperty.id,
+            guestAccessId: null,
+            message,
+            file,
+          })
+        }
         onChanged={loadAll}
         onDelete={
           canManageCriticalAccess && !detailProperty.archived_at
@@ -3642,29 +3894,25 @@ function AdminPortal() {
         }
         onOpenTransfer={() => {
           void (async () => {
-            await closeApartmentCard();
-            if (apartmentCardDirtyRef.current) return;
+            const ok = await confirmLeaveApartmentCard();
+            if (!ok) return;
+            apartmentCardDirtyRef.current = false;
+            setDetailProperty(null);
+            // Single navigation — avoid closeApartmentCard()'s replace racing this push.
             navigateAdminSection('смены');
           })();
         }}
-        onTakePayment={() => {
-          void (async () => {
-            const targetId = detailProperty.id;
-            await closeApartmentCard();
-            if (apartmentCardDirtyRef.current) return;
-            if (!visibleSectionSet.has('такса')) return;
-            const params = new URLSearchParams(
-              typeof window !== 'undefined'
-                ? window.location.search.replace(/^\?/, '')
-                : searchParams.toString(),
-            );
-            clearApartmentCardParams(params);
-            params.set('section', 'такса');
-            // Legacy tab=register aliases to overview inside AdminSupportFeeWorkplace.
-            params.set('tab', 'overview');
-            params.set('property', String(targetId));
-            router.push(`${pathname}?${params.toString()}`, { scroll: false });
-          })();
+        canRegisterInternetPayment={showInternet}
+        onRegisterInternetPayment={() => {
+          void openUtilityPaymentFromApartment(detailProperty.id, 'интернет');
+        }}
+        canRegisterWaterPayment={showWater}
+        onRegisterWaterPayment={() => {
+          void openUtilityPaymentFromApartment(detailProperty.id, 'вода');
+        }}
+        canRegisterElectricityPayment={showElectricityFinance}
+        onRegisterElectricityPayment={() => {
+          void openUtilityPaymentFromApartment(detailProperty.id, 'электроэнергия');
         }}
       />
     );
@@ -3946,41 +4194,45 @@ function AdminPortal() {
       // =============================================================
       // КВАРТИРЫ
       // =============================================================
-      case 'квартиры':
+      case 'квартиры': {
+        const aptRegistryIconBtnClass =
+          'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2';
+        const aptRegistryActions = (
+          <>
+            {canManageCriticalAccess ? (
+              <button
+                type="button"
+                onClick={startNewProp}
+                title={t('admin.addApartment')}
+                aria-label={t('admin.addApartment')}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-accent text-white hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2"
+              >
+                <Plus className="h-5 w-5" strokeWidth={2} aria-hidden />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => exportRegistry('csv')}
+              title={t('registry.exportCsv')}
+              aria-label={t('registry.exportCsv')}
+              className={aptRegistryIconBtnClass}
+            >
+              <FileSpreadsheet className="h-5 w-5 text-emerald-600" strokeWidth={1.75} aria-hidden />
+            </button>
+            <button
+              type="button"
+              onClick={() => exportRegistry('pdf')}
+              title={t('registry.exportPdf')}
+              aria-label={t('registry.exportPdf')}
+              className={aptRegistryIconBtnClass}
+            >
+              <FileText className="h-5 w-5 text-red-600" strokeWidth={1.75} aria-hidden />
+            </button>
+          </>
+        );
         return (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="mr-auto text-xs tabular-nums text-muted">
-                {t('admin.shownOf', { n: filteredProperties.length, total: properties.length })}
-              </p>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                {canManageCriticalAccess ? (
-                  <AdminPrimaryButton type="button" onClick={startNewProp}>
-                    {t('admin.addApartment')}
-                  </AdminPrimaryButton>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => exportRegistry('csv')}
-                  title={t('registry.exportCsv')}
-                  aria-label={t('registry.exportCsv')}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover"
-                >
-                  <FileSpreadsheet className="h-5 w-5" strokeWidth={1.75} aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => exportRegistry('pdf')}
-                  title={t('registry.exportPdf')}
-                  aria-label={t('registry.exportPdf')}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover"
-                >
-                  <FileText className="h-5 w-5" strokeWidth={1.75} aria-hidden />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex gap-2 md:hidden">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2 md:hidden">
               <input
                 className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 py-2.5 text-base text-foreground placeholder:text-placeholder"
                 placeholder={t('common.search')}
@@ -3990,7 +4242,7 @@ function AdminPortal() {
               <button
                 type="button"
                 onClick={() => setAptFiltersOpen((v) => !v)}
-                className={`shrink-0 rounded-lg border px-3 py-2 text-sm ${
+                className={`min-h-11 shrink-0 rounded-lg border px-3 py-2 text-sm ${
                   aptFiltersOpen || aptFiltersActive
                     ? 'border-accent/30 bg-accent-bg text-accent'
                     : 'border-border bg-surface text-secondary'
@@ -3999,6 +4251,9 @@ function AdminPortal() {
                 {t('common.filters')}
                 {aptFiltersActive ? ' •' : ''}
               </button>
+              <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:ml-auto sm:w-auto">
+                {aptRegistryActions}
+              </div>
             </div>
 
             {/* ФОРМА ДОБАВЛЕНИЯ/РЕДАКТИРОВАНИЯ */}
@@ -4028,7 +4283,7 @@ function AdminPortal() {
                       onChange={(e) => setPropForm({ ...propForm, area_sqm: e.target.value })} />
                   </label>
                   <label className="grid gap-1 text-xs text-secondary">
-                    {t('admin.status')}
+                    {t('admin.aptApartmentStatus')}
                     <select className={adminFieldClass}
                       value={propForm.status}
                       onChange={(e) => setPropForm({ ...propForm, status: e.target.value })}>
@@ -4037,7 +4292,7 @@ function AdminPortal() {
                     </select>
                   </label>
                   <label className="grid gap-1 text-xs text-secondary">
-                    {t('admin.aptStayNow')}
+                    {t('admin.aptOccupancyMode')}
                     <select className={adminFieldClass}
                       value={propForm.occupancy_status}
                       onChange={(e) => setPropForm({ ...propForm, occupancy_status: e.target.value })}>
@@ -4163,88 +4418,94 @@ function AdminPortal() {
                   disabled: !aptFiltersActive,
                   onClick: clearAptFilters,
                 }}
+                trailingActions={<div className="hidden md:flex flex-wrap items-center gap-2">{aptRegistryActions}</div>}
               />
-              <details
-                className="rounded-[14px] border border-border bg-surface-secondary/40 px-3 py-2"
-                open={aptMoreFiltersCount > 0}
-              >
-                <summary className="cursor-pointer list-none text-sm font-medium text-secondary marker:content-none [&::-webkit-details-marker]:hidden">
+            </div>
+
+            <details
+              className="rounded-[14px] border border-border bg-surface-secondary/40 px-3 py-2"
+              open={aptMoreFiltersCount > 0}
+            >
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-secondary marker:content-none [&::-webkit-details-marker]:hidden">
+                <span className="inline-flex min-w-0 items-center">
                   {t('admin.aptMoreFilters')}
                   {aptMoreFiltersCount > 0 ? (
                     <span className="ml-2 rounded-full bg-accent-bg px-2 py-0.5 text-xs text-accent">
                       {aptMoreFiltersCount}
                     </span>
                   ) : null}
-                </summary>
-                <div className="mt-2 flex flex-wrap items-end gap-x-3 gap-y-2">
-                  <label className={utilityRegisterFilterLabelClass}>
-                    {t('admin.status')}
-                    <select
-                      value={aptStatusFilter}
-                      onChange={(e) => setAptStatusFilter(e.target.value)}
-                      className={utilityRegisterFilterSelectClass}
-                    >
-                      <option value="">{t('form.anyStatus')}</option>
-                      <option value="в собственности">{t('account.owned')}</option>
-                      <option value="на продаже">{t('account.forSale')}</option>
-                    </select>
-                  </label>
-                  <label className={utilityRegisterFilterLabelClass}>
-                    {t('form.colMode')}
-                    <select
-                      value={aptOccupancyFilter}
-                      onChange={(e) => setAptOccupancyFilter(e.target.value)}
-                      className={utilityRegisterFilterSelectClass}
-                    >
-                      <option value="">{t('form.anyMode')}</option>
-                      <option value="owner">{t('status.occOwner')}</option>
-                      <option value="standby">{t('status.occStandby')}</option>
-                      <option value="rented">{t('status.occRented')}</option>
-                    </select>
-                  </label>
-                  <label className={utilityRegisterFilterLabelClass}>
-                    {t('account.colType')}
-                    <select
-                      value={aptOwnerTypeFilter}
-                      onChange={(e) => setAptOwnerTypeFilter(e.target.value)}
-                      className={utilityRegisterFilterSelectClass}
-                    >
-                      <option value="">{t('form.anyOwnerType')}</option>
-                      <option value="физическое лицо">{t('ownerType.personShort')}</option>
-                      <option value="юридическое лицо">{t('ownerType.companyShort')}</option>
-                    </select>
-                  </label>
-                  <label className={utilityRegisterFilterLabelClass}>
-                    {t('form.allGuests')}
-                    <select
-                      value={aptGuestsFilter}
-                      onChange={(e) => setAptGuestsFilter(e.target.value)}
-                      className={utilityRegisterFilterSelectClass}
-                    >
-                      <option value="">{t('form.allGuests')}</option>
-                      <option value="has_guests">{t('form.withGuests')}</option>
-                      <option value="no_guests">{t('form.noGuests')}</option>
-                    </select>
-                  </label>
-                  <label className={utilityRegisterFilterLabelClass}>
-                    {t('form.allPets')}
-                    <select
-                      value={aptPetsFilter}
-                      onChange={(e) => setAptPetsFilter(e.target.value)}
-                      className={utilityRegisterFilterSelectClass}
-                    >
-                      <option value="">{t('form.allPets')}</option>
-                      <option value="has_pets">{t('form.withPets')}</option>
-                      <option value="no_pets">{t('form.noPets')}</option>
-                    </select>
-                  </label>
-                </div>
-              </details>
-            </div>
+                </span>
+                <span className="shrink-0 text-xs font-normal tabular-nums text-muted">
+                  {t('admin.shownOf', { n: filteredProperties.length, total: properties.length })}
+                </span>
+              </summary>
+              <div className="mt-2 flex flex-wrap items-end gap-x-3 gap-y-2">
+                <label className={utilityRegisterFilterLabelClass}>
+                  {t('admin.status')}
+                  <select
+                    value={aptStatusFilter}
+                    onChange={(e) => setAptStatusFilter(e.target.value)}
+                    className={utilityRegisterFilterSelectClass}
+                  >
+                    <option value="">{t('form.anyStatus')}</option>
+                    <option value="в собственности">{t('account.owned')}</option>
+                    <option value="на продаже">{t('account.forSale')}</option>
+                  </select>
+                </label>
+                <label className={utilityRegisterFilterLabelClass}>
+                  {t('form.colMode')}
+                  <select
+                    value={aptOccupancyFilter}
+                    onChange={(e) => setAptOccupancyFilter(e.target.value)}
+                    className={utilityRegisterFilterSelectClass}
+                  >
+                    <option value="">{t('form.anyMode')}</option>
+                    <option value="owner">{t('status.occOwner')}</option>
+                    <option value="standby">{t('status.occStandby')}</option>
+                    <option value="rented">{t('status.occRented')}</option>
+                  </select>
+                </label>
+                <label className={utilityRegisterFilterLabelClass}>
+                  {t('account.colType')}
+                  <select
+                    value={aptOwnerTypeFilter}
+                    onChange={(e) => setAptOwnerTypeFilter(e.target.value)}
+                    className={utilityRegisterFilterSelectClass}
+                  >
+                    <option value="">{t('form.anyOwnerType')}</option>
+                    <option value="физическое лицо">{t('ownerType.personShort')}</option>
+                    <option value="юридическое лицо">{t('ownerType.companyShort')}</option>
+                  </select>
+                </label>
+                <label className={utilityRegisterFilterLabelClass}>
+                  {t('form.allGuests')}
+                  <select
+                    value={aptGuestsFilter}
+                    onChange={(e) => setAptGuestsFilter(e.target.value)}
+                    className={utilityRegisterFilterSelectClass}
+                  >
+                    <option value="">{t('form.allGuests')}</option>
+                    <option value="has_guests">{t('form.withGuests')}</option>
+                    <option value="no_guests">{t('form.noGuests')}</option>
+                  </select>
+                </label>
+                <label className={utilityRegisterFilterLabelClass}>
+                  {t('form.allPets')}
+                  <select
+                    value={aptPetsFilter}
+                    onChange={(e) => setAptPetsFilter(e.target.value)}
+                    className={utilityRegisterFilterSelectClass}
+                  >
+                    <option value="">{t('form.allPets')}</option>
+                    <option value="has_pets">{t('form.withPets')}</option>
+                    <option value="no_pets">{t('form.noPets')}</option>
+                  </select>
+                </label>
+              </div>
+            </details>
 
             <div className="space-y-1.5 md:hidden">
               {filteredProperties.map((p) => {
-                const ownerPrimary = (p.owner_name ?? '').trim() || (p.owner_email ?? '').trim() || '—';
                 const debtN = sfDebtOf(p);
                 const aptNo = String(p.apartment_number ?? '').trim();
                 const aptShort = aptNo ? t('property.identityApt', { n: aptNo }) : formatPropertyIdentity(p, t);
@@ -4275,7 +4536,7 @@ function AdminPortal() {
                           {aptShort}
                         </div>
                         <div className="text-xs text-muted tabular-nums">{sectionBlock}</div>
-                        <div className="truncate text-xs text-secondary">{ownerPrimary}</div>
+                        <div className="mt-0.5 text-xs text-secondary">{renderApartmentOwnersListCell(p, { compact: true })}</div>
                         <div className={`mt-0.5 text-[11px] tabular-nums whitespace-nowrap ${debtN > 0 ? 'font-medium text-danger' : 'text-muted'}`}>
                           {money(debtN)}
                         </div>
@@ -4293,8 +4554,8 @@ function AdminPortal() {
                             <button
                               type="button"
                               className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-accent hover:bg-hover"
-                              aria-label={t('common.edit')}
-                              title={t('common.edit')}
+                              aria-label={t('admin.aptEditInBook')}
+                              title={t('admin.aptEditInBook')}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 startEditProp(p);
@@ -4343,8 +4604,6 @@ function AdminPortal() {
                 </thead>
                 <tbody>
                   {filteredProperties.map((p) => {
-                    const ownerName = (p.owner_name ?? '').trim();
-                    const ownerMail = (p.owner_email ?? '').trim();
                     const debtN = sfDebtOf(p);
                     const aptNo = String(p.apartment_number ?? '').trim();
                     const aptShort = aptNo ? t('property.identityApt', { n: aptNo }) : formatPropertyIdentity(p, t);
@@ -4372,8 +4631,7 @@ function AdminPortal() {
                           {sectionBlock}
                         </td>
                         <td className={`${adminTableCellClass} text-left`}>
-                          <div className="break-words text-foreground">{ownerName || ownerMail || '—'}</div>
-                          {ownerName && ownerMail ? <div className="text-xs text-muted break-words">{ownerMail}</div> : null}
+                          {renderApartmentOwnersListCell(p)}
                         </td>
                         <td className={`${adminTableCellClass} text-center tabular-nums text-secondary whitespace-nowrap`}>
                           {areaLabel != null ? `${areaLabel} ${t('common.sqm')}` : '—'}
@@ -4396,8 +4654,8 @@ function AdminPortal() {
                               <button
                                 type="button"
                                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-accent hover:bg-hover"
-                                aria-label={t('common.edit')}
-                                title={t('common.edit')}
+                                aria-label={t('admin.aptEditInBook')}
+                                title={t('admin.aptEditInBook')}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   startEditProp(p);
@@ -4446,6 +4704,7 @@ function AdminPortal() {
 
           </div>
         );
+      }
 
       // =============================================================
       // ЗАЯВКИ
@@ -4459,6 +4718,9 @@ function AdminPortal() {
               id: p.id,
               apartment_number: p.apartment_number,
               ideal_parts_percent: p.ideal_parts_percent,
+              section_code: p.section_code,
+              block_code: p.block_code,
+              owner_name: p.owner_name,
             }))}
             canManage={canManageCriticalAccess}
             propertyLabel={propertyFullById}
@@ -4855,10 +5117,11 @@ function AdminPortal() {
               window.history.replaceState(window.history.state, '', url);
             }}
             onOpenTariffs={(opts) => {
-              // Capital rate is edited under Тарифы → current; never invent SF policy terms.
+              // Capital rate is edited under Тарифы → capital_repair; never invent SF policy terms.
               const params = new URLSearchParams(searchParams.toString());
               params.set('section', 'тарифы');
-              params.set('tab', 'current');
+              params.set('tab', 'capital_repair');
+              params.set('tariff', 'capital_repair');
               params.delete('property');
               if (opts?.year != null && Number.isFinite(opts.year)) {
                 params.set('year', String(Math.floor(opts.year)));
@@ -4883,6 +5146,11 @@ function AdminPortal() {
             : internetTab === 'operations'
               ? 'operations'
               : 'all';
+        const internetPropertyRaw = Number(searchParams.get('property') ?? '');
+        const internetFocusProperty =
+          Number.isFinite(internetPropertyRaw) && internetPropertyRaw > 0
+            ? internetPropertyRaw
+            : '';
         return (
           <AdminInternet
             supabase={supabase}
@@ -4892,6 +5160,17 @@ function AdminPortal() {
             panel={internetPanel}
             tab={internetTab}
             onTabChange={(next) => openUtilityTab('интернет', next)}
+            focusPropertyId={internetFocusProperty}
+            onPropertyChange={(id) => {
+              if (typeof window === 'undefined') return;
+              const params = new URLSearchParams(window.location.search);
+              params.set('section', 'интернет');
+              if (id === '' || id == null) params.delete('property');
+              else params.set('property', String(id));
+              const qs = params.toString();
+              const url = qs ? `${pathname}?${qs}` : pathname;
+              window.history.replaceState(window.history.state, '', url);
+            }}
           />
         );
       }
@@ -4911,6 +5190,9 @@ function AdminPortal() {
             supabase={supabase}
             properties={properties}
             staffRole={staffRole}
+            focusPropertyId={bookFocusPropertyId}
+            focusToken={bookFocusToken}
+            onDeepLinkCardClose={handleBookDeepLinkCardClose}
           />
         );
 
@@ -5885,10 +6167,13 @@ function AdminPortal() {
           />
         );
 
+        const elPropertyRaw = Number(searchParams.get('property') ?? elMeterPropertyId ?? '');
         const elFocusProperty =
-          elMeterPropertyId && Number.isFinite(Number(elMeterPropertyId)) && Number(elMeterPropertyId) > 0
-            ? Number(elMeterPropertyId)
-            : '';
+          Number.isFinite(elPropertyRaw) && elPropertyRaw > 0
+            ? elPropertyRaw
+            : elMeterPropertyId && Number.isFinite(Number(elMeterPropertyId)) && Number(elMeterPropertyId) > 0
+              ? Number(elMeterPropertyId)
+              : '';
 
         return (
           <AdminElectricity
@@ -5934,64 +6219,117 @@ function AdminPortal() {
           expenseYearFilter === 'all'
             ? totalUkExpenses
             : expensesByYear.get(expenseYearFilter)?.total ?? 0;
+        const pendingCountVisible =
+          expenseYearFilter === 'all'
+            ? pendingUkExpenses.length
+            : (expensesByYear.get(expenseYearFilter)?.items ?? []).filter(
+                (e) => !isExpensePublished(e),
+              ).length;
+        const summaryYearLabel =
+          expenseYearFilter === 'all'
+            ? t('admin.expenseAllYears')
+            : String(expenseYearFilter);
+        const resetExpenseFilters = () => {
+          setExpenseYearFilter(currentCalendarYear);
+          setExpenseStatusFilter('all');
+          setExpenseOriginFilter('all');
+          setExpenseCategoryFilter('all');
+        };
+        const filterExpenseItems = (items: UkExpense[]) =>
+          items.filter((exp) => {
+            if (expenseOriginFilter === 'opening' && !isOpeningExpense(exp)) return false;
+            if (expenseOriginFilter === 'operational' && isOpeningExpense(exp)) return false;
+            if (showBudget && expenseCategoryFilter !== 'all') {
+              if (expenseCategoryFilter === 'none') {
+                if (exp.budget_category_id) return false;
+              } else if (String(exp.budget_category_id ?? '') !== expenseCategoryFilter) {
+                return false;
+              }
+            }
+            if (expenseStatusFilter === 'all') return true;
+            const published = isExpensePublished(exp);
+            return expenseStatusFilter === 'published' ? published : !published;
+          });
         return (
           <div className="space-y-4">
-            <AdminPageHeader
-              title={t('admin.expenses')}
-              secondary={`${t('admin.expenseHint')} · ${t('admin.expensePublished')} ${expenseYearFilter === 'all' ? t('admin.expenseAllYears') : expenseYearFilter}: ${money(visibleTotal)}${
-                pendingUkExpenses.length > 0
-                  ? ` · ${t('admin.expensePending')} ${pendingUkExpenses.length}`
-                  : ''
-              }`}
-              action={
-                <div className="flex flex-wrap gap-2">
-                  {canApproveUkExpenses(staffRole) ? (
-                    <AdminSecondaryButton type="button" onClick={startOpeningExpense}>
-                      {t('admin.expOpeningAction')}
-                    </AdminSecondaryButton>
-                  ) : null}
-                  <AdminPrimaryButton type="button" onClick={startNewExpense}>
-                    {t('admin.addPlus')}
-                  </AdminPrimaryButton>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className={`${adminCardClass} flex items-center gap-3 px-4 py-3`}>
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-600/15 text-emerald-700">
+                  <CheckCircle2 className="h-5 w-5" aria-hidden strokeWidth={2} />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs text-muted">
+                    {t('admin.expenseConfirmedForYear', { year: summaryYearLabel })}
+                  </div>
+                  <div className="mt-1 text-xl font-semibold tabular-nums text-foreground">
+                    {money(visibleTotal)}
+                  </div>
                 </div>
-              }
-            />
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <AdminMetricCard label={t('admin.expensePublished')} value={money(visibleTotal)} />
-              <AdminMetricCard
-                label={t('admin.expensePending')}
-                value={String(pendingUkExpenses.length)}
-                alert={pendingUkExpenses.length > 0}
-              />
+              </div>
+              <div className={`${adminCardClass} flex items-center gap-3 px-4 py-3`}>
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent">
+                  <Clock className="h-5 w-5" aria-hidden strokeWidth={2} />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs text-muted">{t('admin.expensePending')}</div>
+                  <div
+                    className={`mt-1 text-xl font-semibold tabular-nums ${
+                      pendingCountVisible > 0 ? 'text-foreground' : 'text-foreground'
+                    }`}
+                  >
+                    {pendingCountVisible}
+                  </div>
+                </div>
+              </div>
             </div>
-            <AdminFilterBar>
-              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                <label className="text-sm text-secondary">
+
+            <AdminCard pad className="!p-3 md:!p-4">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h2 className="text-sm font-semibold text-foreground">{t('admin.expenseRegistry')}</h2>
+                <button
+                  type="button"
+                  onClick={startNewExpense}
+                  title={t('admin.expenseAdd')}
+                  aria-label={t('admin.expenseAdd')}
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-white shadow-sm hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1"
+                >
+                  <Plus className="h-4 w-4" aria-hidden strokeWidth={2.25} />
+                </button>
+              </div>
+
+              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+                <label className="min-w-[7.5rem] flex-1 text-xs text-secondary">
                   {t('admin.reportsYear')}
                   <select
                     className={`${adminFieldClass} mt-1`}
                     value={expenseYearFilter === 'all' ? 'all' : String(expenseYearFilter)}
-                    onChange={(e) => setExpenseYearFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+                    onChange={(e) =>
+                      setExpenseYearFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))
+                    }
                   >
                     <option value="all">{t('admin.expenseAllYears')}</option>
                     {expenseYears.map((year) => (
-                      <option key={year} value={year}>{year}</option>
+                      <option key={year} value={year}>
+                        {year}
+                      </option>
                     ))}
                   </select>
                 </label>
-                <label className="text-sm text-secondary">
+                <label className="min-w-[7.5rem] flex-1 text-xs text-secondary">
                   {t('admin.status')}
                   <select
                     className={`${adminFieldClass} mt-1`}
                     value={expenseStatusFilter}
-                    onChange={(e) => setExpenseStatusFilter(e.target.value as 'all' | 'pending' | 'published')}
+                    onChange={(e) =>
+                      setExpenseStatusFilter(e.target.value as 'all' | 'pending' | 'published')
+                    }
                   >
                     <option value="all">{t('admin.expAllStatuses')}</option>
                     <option value="pending">{t('status.expPending')}</option>
                     <option value="published">{t('status.expPublished')}</option>
                   </select>
                 </label>
-                <label className="text-sm text-secondary">
+                <label className="min-w-[7.5rem] flex-1 text-xs text-secondary">
                   {t('admin.expOriginFilter')}
                   <select
                     className={`${adminFieldClass} mt-1`}
@@ -6006,7 +6344,7 @@ function AdminPortal() {
                   </select>
                 </label>
                 {showBudget ? (
-                  <label className="text-sm text-secondary">
+                  <label className="min-w-[9rem] flex-1 text-xs text-secondary">
                     {t('admin.expBudgetCategory')}
                     <select
                       className={`${adminFieldClass} mt-1`}
@@ -6023,22 +6361,15 @@ function AdminPortal() {
                     </select>
                   </label>
                 ) : null}
+                <button
+                  type="button"
+                  onClick={resetExpenseFilters}
+                  className="shrink-0 self-end pb-2 text-sm font-medium text-accent hover:underline"
+                >
+                  {t('admin.expenseFilterReset')}
+                </button>
               </div>
-            </AdminFilterBar>
-            {showOpeningExpenseForm ? (
-              <AdminUkExpenseOpeningForm
-                supabase={supabase}
-                budgetCategories={budgetCategories}
-                canSubmit={canApproveUkExpenses(staffRole)}
-                onCancel={() => setShowOpeningExpenseForm(false)}
-                onError={setError}
-                onDone={async () => {
-                  setShowOpeningExpenseForm(false);
-                  setExpenseOriginFilter('opening');
-                  await loadAll();
-                }}
-              />
-            ) : null}
+
             {showExpenseForm && (
               <form onSubmit={handleSaveExpense}
                 className="mb-6 rounded-[14px] border border-accent/20 bg-surface shadow-card p-4 space-y-3">
@@ -6185,51 +6516,35 @@ function AdminPortal() {
                 </div>
               </form>
             )}
-            {ukExpenses.length === 0 && !showExpenseForm && !showOpeningExpenseForm ? (
+            {ukExpenses.length === 0 && !showExpenseForm ? (
               <AdminEmptyState title={t('admin.expNone')} />
             ) : (
-              <div className="space-y-6">
+              <div className="space-y-4">
                 {yearsToShow.map((year) => {
                   const group = expensesByYear.get(year);
-                  const items = (group?.items ?? []).filter((exp) => {
-                    if (expenseOriginFilter === 'opening' && !isOpeningExpense(exp)) return false;
-                    if (expenseOriginFilter === 'operational' && isOpeningExpense(exp)) return false;
-                    if (showBudget && expenseCategoryFilter !== 'all') {
-                      if (expenseCategoryFilter === 'none') {
-                        if (exp.budget_category_id) return false;
-                      } else if (String(exp.budget_category_id ?? '') !== expenseCategoryFilter) {
-                        return false;
-                      }
-                    }
-                    if (expenseStatusFilter === 'all') return true;
-                    const published = isExpensePublished(exp);
-                    return expenseStatusFilter === 'published' ? published : !published;
-                  });
+                  const items = filterExpenseItems(group?.items ?? []);
                   return (
                     <div key={year}>
-                      <div className="mb-2 flex items-center justify-between">
-                        <h3 className="text-sm font-semibold text-accent">{year}</h3>
-                        <span className="text-sm text-secondary">
-                          {t('admin.expensePublished')} {money(group?.total ?? 0)}
-                          {(group?.pendingTotal ?? 0) > 0 && (
-                            <span className="ml-2 text-warning">{t('admin.expensePending')} {money(group?.pendingTotal ?? 0)}</span>
-                          )}
-                        </span>
-                      </div>
+                      {expenseYearFilter === 'all' ? (
+                        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                          {year}
+                        </h3>
+                      ) : null}
                       {items.length === 0 ? (
                         <AdminEmptyState title={t('admin.expNoneYear', { year })} />
                       ) : (
                         <>
                           <div className="hidden md:block">
-                            <AdminTableShell>
-                              <table className="w-full min-w-[40rem] text-sm">
+                            <div className="overflow-x-auto">
+                              <table className="w-full min-w-[44rem] text-sm">
                                 <thead>
                                   <tr className={adminTableHeadRowClass}>
                                     <th className={adminTableCellClass}>{t('admin.date')}</th>
                                     <th className={adminTableCellClass}>{t('admin.pdfTitle')}</th>
+                                    <th className={adminTableCellClass}>{t('admin.expOriginFilter')}</th>
                                     <th className={adminTableCellClass}>{t('admin.amount')}</th>
                                     <th className={adminTableCellClass}>{t('admin.status')}</th>
-                                    <th className={adminTableCellClass} />
+                                    <th className={adminTableCellClass}>{t('admin.colActions')}</th>
                                   </tr>
                                 </thead>
                                 <tbody>
@@ -6239,63 +6554,102 @@ function AdminPortal() {
                                     const photos = expensePhotoUrls(exp);
                                     const needsReceipt =
                                       operationalExpenseRequiresSupportingFile(exp) && photos.length === 0;
-                                    const cat = budgetCategories.find((c) => c.id === exp.budget_category_id);
                                     const open = expenseDetailId === exp.id;
+                                    const purpose = exp.title?.trim() || t('admin.expUntitled');
+                                    const note = String(exp.opening_notes ?? '').trim();
+                                    const showNote =
+                                      !opening &&
+                                      Boolean(note) &&
+                                      note.toLocaleLowerCase() !== purpose.toLocaleLowerCase();
                                     return (
                                       <tr key={exp.id} className={adminTableRowClass}>
                                         <td className={adminTableCellClass}>{formatUkDate(exp.expense_date)}</td>
                                         <td className={adminTableCellClass}>
-                                          <div className="flex flex-wrap items-center gap-2">
-                                            <span>{exp.title?.trim() || t('admin.expUntitled')}</span>
-                                            {opening ? (
-                                              <StatusBadge label={t('admin.expOriginOpening')} tone="neutral" />
-                                            ) : (
-                                              <StatusBadge label={t('admin.expOriginOperational')} tone="info" />
-                                            )}
-                                          </div>
-                                          {cat ? (
-                                            <div className="mt-0.5 text-xs text-muted">{categoryLabel(cat, locale)}</div>
+                                          <div className="font-medium text-foreground">{purpose}</div>
+                                          {showNote ? (
+                                            <div className="mt-0.5 text-xs text-muted">{note}</div>
                                           ) : null}
                                           {open && (
                                             <div className="mt-2 space-y-2">
                                               <div className="text-xs text-muted">
                                                 {exp.created_by || t('common.uk')}
-                                                {exp.approved_by ? ` · ${t('admin.expApprovedBy', { name: exp.approved_by })}` : ''}
+                                                {exp.approved_by
+                                                  ? ` · ${t('admin.expApprovedBy', { name: exp.approved_by })}`
+                                                  : ''}
                                                 {opening ? ` · ${t('admin.expOpeningBadgeHint')}` : ''}
                                               </div>
-                                              {photos.length > 0 && <ExpensePhotoStrip urls={photos} size="sm" />}
+                                              {photos.length > 0 ? (
+                                                <ExpensePhotoStrip urls={photos} size="sm" />
+                                              ) : null}
                                             </div>
                                           )}
                                         </td>
-                                        <td className={`${adminTableCellClass} tabular-nums`}>{money(exp.amount)}</td>
+                                        <td className={adminTableCellClass}>
+                                          <StatusBadge
+                                            label={
+                                              opening
+                                                ? t('admin.expOriginOpening')
+                                                : t('admin.expOriginOperational')
+                                            }
+                                            tone="neutral"
+                                          />
+                                        </td>
+                                        <td className={`${adminTableCellClass} tabular-nums font-medium`}>
+                                          {money(exp.amount)}
+                                        </td>
                                         <td className={adminTableCellClass}>
                                           <div className="flex flex-wrap gap-1">
-                                            <StatusBadge label={labelExpenseStatus(published, t)} tone={published ? 'info' : 'warning'} />
+                                            <StatusBadge
+                                              label={labelExpenseStatus(published, t)}
+                                              tone={published ? 'info' : 'warning'}
+                                            />
                                             {needsReceipt ? (
-                                              <StatusBadge label={t('admin.expReceiptMissing')} tone="warning" />
-                                            ) : photos.length > 0 ? (
                                               <StatusBadge
-                                                label={t('admin.expReceiptCount', { n: String(photos.length) })}
-                                                tone="neutral"
+                                                label={t('admin.expReceiptMissing')}
+                                                tone="warning"
                                               />
                                             ) : null}
                                           </div>
                                         </td>
                                         <td className={adminTableCellClass}>
-                                          <div className="flex flex-wrap justify-end gap-1">
-                                            <button type="button" onClick={() => setExpenseDetailId(open ? null : exp.id)} className="rounded px-2 py-1 text-xs text-accent hover:bg-hover">
+                                          <div className="flex flex-wrap items-center justify-end gap-1">
+                                            <button
+                                              type="button"
+                                              onClick={() => setExpenseDetailId(open ? null : exp.id)}
+                                              className="rounded px-2 py-1 text-xs font-medium text-accent hover:bg-hover"
+                                            >
                                               {t('admin.expDetails')}
                                             </button>
-                                            {!published && canApproveUkExpenses(staffRole) && (
-                                              <button type="button" onClick={() => handleApproveExpense(exp)} className="rounded-full bg-accent-bg px-3 py-1 text-xs text-accent">
+                                            {!published && canApproveUkExpenses(staffRole) ? (
+                                              <button
+                                                type="button"
+                                                onClick={() => handleApproveExpense(exp)}
+                                                className="rounded-full bg-accent-bg px-3 py-1 text-xs text-accent"
+                                              >
                                                 {t('admin.expPublish')}
                                               </button>
-                                            )}
-                                            {(!published || canApproveUkExpenses(staffRole)) && (
-                                              <button type="button" onClick={() => startEditExpense(exp)} className="rounded px-2 py-1 text-xs bg-hover text-secondary">✎</button>
-                                            )}
+                                            ) : null}
+                                            {!published || canApproveUkExpenses(staffRole) ? (
+                                              <button
+                                                type="button"
+                                                onClick={() => startEditExpense(exp)}
+                                                title={t('common.edit')}
+                                                aria-label={t('common.edit')}
+                                                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-secondary hover:bg-hover"
+                                              >
+                                                <Pencil className="h-3.5 w-3.5" aria-hidden strokeWidth={2} />
+                                              </button>
+                                            ) : null}
                                             {canManageCriticalAccess ? (
-                                              <button type="button" onClick={() => handleDeleteExpense(exp.id)} className="rounded px-2 py-1 text-xs bg-danger-bg text-danger">✕</button>
+                                              <button
+                                                type="button"
+                                                onClick={() => handleDeleteExpense(exp.id)}
+                                                title={t('common.delete')}
+                                                aria-label={t('common.delete')}
+                                                className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-danger-bg text-danger hover:opacity-90"
+                                              >
+                                                <Trash2 className="h-3.5 w-3.5" aria-hidden strokeWidth={2} />
+                                              </button>
                                             ) : null}
                                           </div>
                                         </td>
@@ -6304,7 +6658,7 @@ function AdminPortal() {
                                   })}
                                 </tbody>
                               </table>
-                            </AdminTableShell>
+                            </div>
                           </div>
                           <div className="space-y-2 md:hidden">
                             {items.map((exp) => {
@@ -6313,58 +6667,100 @@ function AdminPortal() {
                               const photos = expensePhotoUrls(exp);
                               const needsReceipt =
                                 operationalExpenseRequiresSupportingFile(exp) && photos.length === 0;
-                              const cat = budgetCategories.find((c) => c.id === exp.budget_category_id);
                               const open = expenseDetailId === exp.id;
+                              const purpose = exp.title?.trim() || t('admin.expUntitled');
+                              const note = String(exp.opening_notes ?? '').trim();
+                              const showNote =
+                                !opening &&
+                                Boolean(note) &&
+                                note.toLocaleLowerCase() !== purpose.toLocaleLowerCase();
                               return (
-                                <div key={exp.id} className="rounded-xl border border-border bg-surface p-3">
+                                <div
+                                  key={exp.id}
+                                  className="rounded-xl border border-border bg-surface-secondary/40 p-3"
+                                >
                                   <div className="flex items-start justify-between gap-2">
-                                    <div>
-                                      <div className="text-sm font-medium">{exp.title?.trim() || t('admin.expUntitled')}</div>
+                                    <div className="min-w-0">
+                                      <div className="text-sm font-medium text-foreground">{purpose}</div>
+                                      {showNote ? (
+                                        <div className="mt-0.5 text-xs text-muted">{note}</div>
+                                      ) : null}
                                       <div className="mt-1 text-xs text-muted">
                                         {formatUkDate(exp.expense_date)}
-                                        {cat ? ` · ${categoryLabel(cat, locale)}` : ''}
                                       </div>
                                     </div>
-                                    <div className="text-sm font-semibold tabular-nums">{money(exp.amount)}</div>
+                                    <div className="shrink-0 text-sm font-semibold tabular-nums">
+                                      {money(exp.amount)}
+                                    </div>
                                   </div>
                                   <div className="mt-2 flex flex-wrap items-center gap-2">
-                                    <StatusBadge label={labelExpenseStatus(published, t)} tone={published ? 'info' : 'warning'} />
-                                    {opening ? (
-                                      <StatusBadge label={t('admin.expOriginOpening')} tone="neutral" />
-                                    ) : (
-                                      <StatusBadge label={t('admin.expOriginOperational')} tone="info" />
-                                    )}
+                                    <StatusBadge
+                                      label={
+                                        opening
+                                          ? t('admin.expOriginOpening')
+                                          : t('admin.expOriginOperational')
+                                      }
+                                      tone="neutral"
+                                    />
+                                    <StatusBadge
+                                      label={labelExpenseStatus(published, t)}
+                                      tone={published ? 'info' : 'warning'}
+                                    />
                                     {needsReceipt ? (
-                                      <StatusBadge label={t('admin.expReceiptMissing')} tone="warning" />
-                                    ) : photos.length > 0 ? (
                                       <StatusBadge
-                                        label={t('admin.expReceiptCount', { n: String(photos.length) })}
-                                        tone="neutral"
+                                        label={t('admin.expReceiptMissing')}
+                                        tone="warning"
                                       />
                                     ) : null}
-                                    <button type="button" onClick={() => setExpenseDetailId(open ? null : exp.id)} className="text-xs text-accent">
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpenseDetailId(open ? null : exp.id)}
+                                      className="text-xs font-medium text-accent"
+                                    >
                                       {t('admin.expDetails')}
                                     </button>
-                                    {!published && canApproveUkExpenses(staffRole) && (
-                                      <button type="button" onClick={() => handleApproveExpense(exp)} className="text-xs text-accent">
+                                    {!published && canApproveUkExpenses(staffRole) ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleApproveExpense(exp)}
+                                        className="text-xs text-accent"
+                                      >
                                         {t('admin.expPublish')}
                                       </button>
-                                    )}
-                                    {(!published || canApproveUkExpenses(staffRole)) && (
-                                      <button type="button" onClick={() => startEditExpense(exp)} className="text-xs text-secondary">✎</button>
-                                    )}
+                                    ) : null}
+                                    {!published || canApproveUkExpenses(staffRole) ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => startEditExpense(exp)}
+                                        aria-label={t('common.edit')}
+                                        className="text-xs text-secondary"
+                                      >
+                                        <Pencil className="inline h-3.5 w-3.5" aria-hidden />
+                                      </button>
+                                    ) : null}
                                     {canManageCriticalAccess ? (
-                                      <button type="button" onClick={() => handleDeleteExpense(exp.id)} className="text-xs text-danger">✕</button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteExpense(exp.id)}
+                                        aria-label={t('common.delete')}
+                                        className="text-xs text-danger"
+                                      >
+                                        <Trash2 className="inline h-3.5 w-3.5" aria-hidden />
+                                      </button>
                                     ) : null}
                                   </div>
-                                  {open && (opening || photos.length > 0) && (
+                                  {open && (opening || photos.length > 0) ? (
                                     <div className="mt-2 space-y-2">
                                       {opening ? (
-                                        <div className="text-xs text-muted">{t('admin.expOpeningBadgeHint')}</div>
+                                        <div className="text-xs text-muted">
+                                          {t('admin.expOpeningBadgeHint')}
+                                        </div>
                                       ) : null}
-                                      {photos.length > 0 ? <ExpensePhotoStrip urls={photos} size="sm" /> : null}
+                                      {photos.length > 0 ? (
+                                        <ExpensePhotoStrip urls={photos} size="sm" />
+                                      ) : null}
                                     </div>
-                                  )}
+                                  ) : null}
                                 </div>
                               );
                             })}
@@ -6376,6 +6772,7 @@ function AdminPortal() {
                 })}
               </div>
             )}
+            </AdminCard>
           </div>
         );
       }
@@ -7007,6 +7404,11 @@ function AdminPortal() {
                               ) : null}
                               <div className={`mt-1 text-[10px] ${isUk ? 'text-secondary' : 'text-secondary'}`}>
                                 {formatOwnerDateTime(m.created_at, locale)}
+                                {isUk ? (
+                                  <span className="ml-2">
+                                    {m.read_by_owner ? t('admin.chatMsgRead') : t('admin.chatMsgSent')}
+                                  </span>
+                                ) : null}
                                 {!isUk &&
                                   isNewOwnerMessage(
                                     m,
@@ -7099,8 +7501,8 @@ function AdminPortal() {
               onOpenTariffs={(opts) => {
                 const params = new URLSearchParams(searchParams.toString());
                 params.set('section', 'тарифы');
-                // Rate edits stay in Tariffs; annual policy also remains reachable there.
-                params.set('tab', opts?.focus === 'rate' ? 'current' : 'annual_policy');
+                // Rate edits stay in Tariffs; annual policy opens the SF tab + existing editor.
+                params.set('tab', opts?.focus === 'rate' ? 'support_fee' : 'annual_policy');
                 if (opts?.year != null && Number.isFinite(opts.year)) {
                   params.set('year', String(Math.floor(opts.year)));
                 } else {
@@ -7566,44 +7968,88 @@ function isPetFormDirty(form: typeof EMPTY_PET_FORM) {
 }
 
 function ApartmentDetailModal({
-  property, requests, meterReadings, guests, pets, chatMessages, chatSeenAt, supportRate,
+  property, bookOwners, bookOwnersLoadState, bookOwnersLoadError,
+  requests, meterReadings, guests, pets, chatMessages, chatSeenAt,
   supportOutstanding, supportOver, initialTab = 'инфо',
-  onClose, onEdit, onOpenChat: _onOpenChat, onTakePayment, onChanged, onDelete, onOpenTransfer, onTabChange,
+  onClose, onOpenBook, onOpenChat: _onOpenChat, onChanged, onDelete, onOpenTransfer, onTabChange,
   onDirtyChange,
+  onOpenRequest,
+  canSendChat = false,
+  onMarkChatSeen,
+  onSendChatReply,
+  canRegisterInternetPayment = false,
+  onRegisterInternetPayment,
+  canRegisterWaterPayment = false,
+  onRegisterWaterPayment,
+  canRegisterElectricityPayment = false,
+  onRegisterElectricityPayment,
 }: {
   property: Property;
+  bookOwners: ApartmentBookOwnerRow[];
+  bookOwnersLoadState: 'idle' | 'loading' | 'ready' | 'error';
+  bookOwnersLoadError: string | null;
   requests: Request[];
   meterReadings: MeterReading[];
   guests: ApartmentGuest[];
   pets: ApartmentPet[];
   chatMessages: ChatMessage[];
   chatSeenAt?: string;
-  supportRate: number | null;
   /** D1 canonical SF outstanding (remaining_due sum). */
   supportOutstanding: number;
   supportOver: number;
   initialTab?: ApartmentCardTab;
   onClose: () => void;
-  onEdit: () => void;
+  onOpenBook: () => void;
   onOpenChat: () => void;
-  onTakePayment: () => void;
   onChanged: () => Promise<void> | void;
   onDelete?: () => void;
   onOpenTransfer: () => void;
   onTabChange?: (tab: ApartmentCardTab) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  onOpenRequest?: (requestId: number) => void;
+  canSendChat?: boolean;
+  onMarkChatSeen?: () => void;
+  onSendChatReply?: (message: string, file: File | null) => Promise<ChatMessage>;
+  canRegisterInternetPayment?: boolean;
+  onRegisterInternetPayment?: () => void;
+  canRegisterWaterPayment?: boolean;
+  onRegisterWaterPayment?: () => void;
+  canRegisterElectricityPayment?: boolean;
+  onRegisterElectricityPayment?: () => void;
 }) {
   const { t, locale } = useI18n();
   const { confirm, dialog } = useAppConfirm(t('common.close'));
   const [supabase] = useState(() => createBrowserClient());
   const [activeTab, setActiveTab] = useState<ApartmentCardTab>(parseApartmentCardTab(initialTab));
-  const [waterTariffPrice, setWaterTariffPrice] = useState<number | null>(null);
-  const [electricityTariff, setElectricityTariff] = useState<CurrentElectricityTariffView | null>(null);
   const [petForm, setPetForm] = useState({ ...EMPTY_PET_FORM });
   const [petSaving, setPetSaving] = useState(false);
   const [guestForm, setGuestForm] = useState({ ...EMPTY_GUEST_FORM });
   const [guestSaving, setGuestSaving] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [aptChatInput, setAptChatInput] = useState('');
+  const [aptChatSending, setAptChatSending] = useState(false);
+  const aptChatScrollRef = useRef<HTMLDivElement | null>(null);
+  const [financeBalances, setFinanceBalances] = useState<{
+    status: 'idle' | 'loading' | 'ready';
+    capital: UtilityBalance | null;
+    water: UtilityBalance | null;
+    electricity: UtilityBalance | null;
+    internet: UtilityBalance | null;
+    capitalOk: boolean;
+    waterOk: boolean;
+    electricityOk: boolean;
+    internetOk: boolean;
+  }>({
+    status: 'idle',
+    capital: null,
+    water: null,
+    electricity: null,
+    internet: null,
+    capitalOk: false,
+    waterOk: false,
+    electricityOk: false,
+    internetOk: false,
+  });
 
   const formsDirty = isGuestFormDirty(guestForm) || isPetFormDirty(petForm);
   const contentScrollRef = useRef<HTMLDivElement | null>(null);
@@ -7613,16 +8059,23 @@ function ApartmentDetailModal({
   petFormRef.current = petForm;
   guestFormRef.current = guestForm;
 
+  function publishDirty(
+    nextGuest = guestFormRef.current,
+    nextPet = petFormRef.current,
+  ) {
+    onDirtyChange?.(isGuestFormDirty(nextGuest) || isPetFormDirty(nextPet));
+  }
+
   function setGuestFormAndDirty(next: typeof EMPTY_GUEST_FORM) {
     guestFormRef.current = next;
     setGuestForm(next);
-    onDirtyChange?.(isGuestFormDirty(next) || isPetFormDirty(petFormRef.current));
+    publishDirty(next, petFormRef.current);
   }
 
   function setPetFormAndDirty(next: typeof EMPTY_PET_FORM) {
     petFormRef.current = next;
     setPetForm(next);
-    onDirtyChange?.(isGuestFormDirty(guestFormRef.current) || isPetFormDirty(next));
+    publishDirty(guestFormRef.current, next);
   }
 
   useEffect(() => {
@@ -7645,8 +8098,17 @@ function ApartmentDetailModal({
     setLocalError(null);
     setPetFormAndDirty({ ...EMPTY_PET_FORM });
     setGuestFormAndDirty({ ...EMPTY_GUEST_FORM });
-    setWaterTariffPrice(null);
-    setElectricityTariff(null);
+    setFinanceBalances({
+      status: 'idle',
+      capital: null,
+      water: null,
+      electricity: null,
+      internet: null,
+      capitalOk: false,
+      waterOk: false,
+      electricityOk: false,
+      internetOk: false,
+    });
     tabScrollRef.current = {};
     onDirtyChange?.(false);
   }, [property.id]); // eslint-disable-line react-hooks/exhaustive-deps -- intentional: tab URL must not wipe forms
@@ -7658,9 +8120,11 @@ function ApartmentDetailModal({
   }, [initialTab]);
 
   async function confirmDiscardForms(): Promise<boolean> {
-    if (!formsDirty && !isGuestFormDirty(guestFormRef.current) && !isPetFormDirty(petFormRef.current)) {
-      return true;
-    }
+    const dirtyNow =
+      formsDirty ||
+      isGuestFormDirty(guestFormRef.current) ||
+      isPetFormDirty(petFormRef.current);
+    if (!dirtyNow) return true;
     return confirm({
       title: t('common.discardChangesTitle'),
       description: t('common.discardChangesBody'),
@@ -7695,49 +8159,150 @@ function ApartmentDetailModal({
     });
   }
 
-  const annualFee = annualSupportFee(property.area_sqm, supportRate);
-  const monthlyFee = monthlySupportFee(property.area_sqm, supportRate);
   const unreadChats = chatMessages.filter((m) => isNewOwnerMessage(m, chatMessages, chatSeenAt)).length;
+  const requestStatusTone = (status: string | null): 'warning' | 'info' | 'success' | 'danger' => {
+    if (status === 'в работе') return 'info';
+    if (status === 'выполнена') return 'success';
+    if (status === 'отклонена') return 'danger';
+    return 'warning';
+  };
+
+  // Mark owner→UK messages read only when the Chat tab is actually visible
+  // (not when the card loads on another tab or chat data is prefetched).
+  useEffect(() => {
+    if (activeTab !== 'чат') return;
+    onMarkChatSeen?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mark on tab enter / new inbound
+  }, [activeTab, property.id, chatMessages.length]);
+
+  useEffect(() => {
+    if (activeTab !== 'чат') return;
+    const el = aptChatScrollRef.current ?? contentScrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [activeTab, chatMessages]);
+
+  async function handleAptChatSend(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canSendChat || !onSendChatReply) {
+      setLocalError(t('admin.errNoAccess'));
+      return;
+    }
+    const msg = aptChatInput.trim();
+    if (!msg || aptChatSending) return;
+    setAptChatSending(true);
+    setLocalError(null);
+    try {
+      await onSendChatReply(msg, null);
+      setAptChatInput('');
+    } catch (err: any) {
+      setLocalError(
+        messageForUploadError(err, t('err.uploadType'), t('err.uploadSize')) ??
+          toUserFacingMessage(err, t, { context: 'file', fallback: t('err.sendShort') }),
+      );
+    } finally {
+      setAptChatSending(false);
+    }
+  }
+
   const identityTitle = formatPropertyIdentity(property, t);
   const areaLabel = formatAreaSqm(property.area_sqm, locale);
   const areaWithUnit = areaLabel != null ? `${areaLabel} ${t('common.sqm')}` : '—';
+  const bookOwnersOfficial = apartmentBookOwnersAreOfficial(
+    property as Property & {
+      book_card_approved_at?: string | null;
+      book_card_legacy_access?: boolean | null;
+    },
+  );
+  const ownersTitle =
+    bookOwnersLoadState === 'ready' && bookOwners.length > 0
+      ? t('admin.aptOwnersTitleCount', { n: bookOwners.length })
+      : t('admin.aptOwnersTitle');
 
+  function renderBookOwnersPanel() {
+    return (
+      <div className={`${adminCardClass} min-w-0 space-y-0 p-3`}>
+        <h4 className="mb-2 text-xs font-semibold text-secondary">{ownersTitle}</h4>
+        {bookOwnersLoadState === 'error' ? (
+          <p className="text-sm text-danger">
+            {bookOwnersLoadError || t('admin.aptOwnersLoadError')}
+          </p>
+        ) : bookOwnersLoadState === 'loading' || bookOwnersLoadState === 'idle' ? (
+          <p className="text-sm text-muted">…</p>
+        ) : bookOwners.length === 0 ? (
+          <p className="text-sm text-secondary">{t('admin.aptOwnersEmpty')}</p>
+        ) : (
+          <div className="min-w-0 space-y-3">
+            {!bookOwnersOfficial ? (
+              <p className="text-xs text-warning">{t('admin.aptOwnersDraftHint')}</p>
+            ) : null}
+            {bookOwners.map((owner, idx) => {
+              const name = apartmentBookOwnerDisplayName(owner, t('admin.aptOwnerUnnamed'));
+              const share = apartmentBookOwnerShareLabel(owner, locale);
+              const mail = String(owner.email ?? '').trim() || '—';
+              return (
+                <div
+                  key={owner.id}
+                  className={`min-w-0 ${idx > 0 ? 'border-t border-border pt-3' : ''}`}
+                >
+                  <p className="break-words text-sm font-semibold text-foreground [overflow-wrap:anywhere]">
+                    {name}
+                  </p>
+                  <InfoRow
+                    label={t('admin.aptOwnerShare')}
+                    value={share != null ? `${share} %` : '—'}
+                  />
+                  <InfoRow label={t('login.emailLabel')} value={mail} />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Finance tab: load per-module apartment balances (existing RPCs only).
   useEffect(() => {
+    if (activeTab !== 'финансы') return;
     let cancelled = false;
+    setFinanceBalances((prev) => ({ ...prev, status: 'loading' }));
     void (async () => {
-      const [waterRes, elRes] = await Promise.all([
-        supabase.rpc('get_applicable_utility_tariff', { p_tariff_key: 'water', p_on_date: null }),
-        supabase.rpc('get_applicable_utility_tariff', { p_tariff_key: 'electricity', p_on_date: null }),
+      const pid = property.id;
+      const [capRes, waterRes, elRes, netRes] = await Promise.all([
+        supabase.rpc('get_capital_repair_balance', { p_property_id: pid }),
+        supabase.rpc('get_water_balance', { p_property_id: pid }),
+        supabase.rpc('get_electricity_balance', { p_property_id: pid }),
+        supabase.rpc('get_internet_balance', { p_property_id: pid }),
       ]);
       if (cancelled) return;
-      const waterRow = Array.isArray(waterRes.data) ? waterRes.data[0] : waterRes.data;
-      const waterView = currentWaterTariffViewFromCore(
-        waterRow && !waterRes.error
-          ? {
-              tariff_version_id: String((waterRow as { tariff_version_id?: string }).tariff_version_id ?? ''),
-              valid_from: String((waterRow as { valid_from?: string }).valid_from ?? ''),
-              rates: parseRatesJson((waterRow as { rates?: unknown }).rates),
-            }
-          : null,
-      );
-      setWaterTariffPrice(waterView?.price_eur_per_m3 ?? null);
-      const elRow = Array.isArray(elRes.data) ? elRes.data[0] : elRes.data;
-      setElectricityTariff(
-        currentElectricityTariffViewFromCore(
-          elRow && !elRes.error
-            ? {
-                tariff_version_id: String((elRow as { tariff_version_id?: string }).tariff_version_id ?? ''),
-                valid_from: String((elRow as { valid_from?: string }).valid_from ?? ''),
-                rates: parseRatesJson((elRow as { rates?: unknown }).rates),
-              }
-            : null,
-        ),
-      );
+      setFinanceBalances({
+        status: 'ready',
+        capital: capRes.error ? null : parseUtilityBalanceRpcRow(capRes.data),
+        water: waterRes.error ? null : parseUtilityBalanceRpcRow(waterRes.data),
+        electricity: elRes.error ? null : parseUtilityBalanceRpcRow(elRes.data),
+        internet: netRes.error ? null : parseUtilityBalanceRpcRow(netRes.data),
+        capitalOk: !capRes.error,
+        waterOk: !waterRes.error,
+        electricityOk: !elRes.error,
+        internetOk: !netRes.error,
+      });
     })();
     return () => {
       cancelled = true;
     };
-  }, [supabase]);
+  }, [activeTab, property.id, supabase]);
+
+  function formatFinanceMoneyCell(cell: ApartmentFinanceMoneyCell) {
+    if (cell.status === 'missing') return '—';
+    return formatEur(cell.amount, locale);
+  }
+
+  function financeMoneyClass(cell: ApartmentFinanceMoneyCell, kind: 'debt' | 'overpay') {
+    if (cell.status === 'missing') return 'text-muted';
+    if (kind === 'debt' && cell.amount > 0) return 'font-semibold text-danger';
+    if (kind === 'overpay' && cell.amount > 0) return 'font-medium text-foreground';
+    return 'text-secondary';
+  }
 
   function meterTypeLabel(kind: string) {
     if (kind === 'electricity_day') return t('form.elDayShort');
@@ -7897,13 +8462,20 @@ function ApartmentDetailModal({
           </>
         }
         headerActions={
-          <>
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onEdit}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover"
-              aria-label={t('admin.aptEdit')}
-              title={t('admin.aptEdit')}
+              onClick={() => {
+                void (async () => {
+                  const ok = await confirmDiscardForms();
+                  if (!ok) return;
+                  onDirtyChange?.(false);
+                  onOpenBook();
+                })();
+              }}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-accent hover:bg-hover"
+              aria-label={t('admin.aptEditInBook')}
+              title={t('admin.aptEditInBook')}
             >
               <Pencil className="h-4 w-4" strokeWidth={1.75} aria-hidden />
             </button>
@@ -7918,7 +8490,7 @@ function ApartmentDetailModal({
                 <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden />
               </button>
             ) : null}
-          </>
+          </div>
         }
         subheader={
           <SectionPanelTabs
@@ -7949,12 +8521,10 @@ function ApartmentDetailModal({
               {
                 id: 'вода',
                 label: t('admin.tabWater'),
-                count: waterMeterReadings.length || undefined,
               },
               {
                 id: 'электроэнергия',
                 label: t('admin.tabElectricity'),
-                count: electricityMeterReadings.length || undefined,
               },
               {
                 id: 'интернет',
@@ -7963,15 +8533,39 @@ function ApartmentDetailModal({
               {
                 id: 'заявки',
                 label: t('admin.tabRequests'),
-                count: requests.length || undefined,
+                // Badge = open only; completed/rejected stay in the list but must not light the tab.
+                count:
+                  requests.filter((r) => r.status !== 'выполнена' && r.status !== 'отклонена')
+                    .length || undefined,
               },
               {
                 id: 'чат',
                 label: t('admin.tabChat'),
-                count: unreadChats || chatMessages.length || undefined,
+                count: unreadChats || undefined,
               },
             ]}
           />
+        }
+        footer={
+          activeTab === 'чат' ? (
+            <form onSubmit={handleAptChatSend} className="flex w-full items-center gap-2">
+              <input
+                className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-4 py-2.5 text-base text-foreground placeholder:text-placeholder focus:outline-none focus:border-accent md:text-sm"
+                value={aptChatInput}
+                onChange={(e) => setAptChatInput(e.target.value)}
+                placeholder={t('admin.aptChatReplyPlaceholder')}
+                disabled={aptChatSending || !canSendChat}
+                aria-label={t('admin.aptChatReplyPlaceholder')}
+              />
+              <button
+                type="submit"
+                disabled={aptChatSending || !canSendChat || !aptChatInput.trim()}
+                className="shrink-0 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {aptChatSending ? '…' : t('common.send')}
+              </button>
+            </form>
+          ) : null
         }
       >
         {localError ? (
@@ -7988,117 +8582,162 @@ function ApartmentDetailModal({
 
         {/* Tab panels — shell body scrolls; do not remount shell when activeTab changes */}
         <div>
-          {/* ИНФО */}
+          {/* ИНФО — object data is view-only; edit via header pencil → Property Book */}
           {activeTab === 'инфо' && (
-            <div className="grid gap-3 text-sm sm:grid-cols-2">
-              <div className={`${adminCardClass} space-y-0 p-3`}>
-                <h4 className="mb-2 text-xs font-semibold text-secondary">{t('admin.aptObjectParams')}</h4>
-                <InfoRow label={t('admin.phAptNo')} value={String(property.apartment_number ?? '—')} />
-                <InfoRow
-                  label={t('admin.bookSection')}
-                  value={property.section_code?.trim() || '—'}
-                />
-                <InfoRow label={t('admin.bookBlock')} value={property.block_code?.trim() || '—'} />
-                <InfoRow label={t('admin.phFloor')} value={String(property.floor ?? '—')} />
-                <InfoRow label={t('admin.phArea')} value={areaWithUnit} />
-                <InfoRow
-                  label={t('admin.idealParts')}
-                  value={formatIdealPartsPercent(property.ideal_parts_percent, locale) ?? '—'}
-                />
-              </div>
-              <div className={`${adminCardClass} space-y-0 p-3`}>
-                <h4 className="mb-2 text-xs font-semibold text-secondary">{t('admin.aptOwnersCard')}</h4>
-                <InfoRow label={t('admin.phOwner')} value={(property.owner_name ?? '').trim() || '—'} />
-                <InfoRow label={t('account.colType')} value={labelOwnerType(property.owner_type, t) || '—'} />
-                <InfoRow label={t('login.emailLabel')} value={(property.owner_email ?? '').trim() || '—'} />
-                <InfoRow label={t('admin.phPhone')} value={(property.owner_phone ?? '').trim() || '—'} />
-                {property.company_name?.trim() ? (
-                  <InfoRow label={t('admin.phCompany')} value={property.company_name.trim()} />
-                ) : null}
-              </div>
-              <div className={`${adminCardClass} space-y-0 p-3 sm:col-span-2`}>
-                <h4 className="mb-2 text-xs font-semibold text-secondary">{t('admin.aptStatusMode')}</h4>
-                <InfoRow
-                  label={t('form.colStatus')}
-                  value={labelListing(listingStatus(property.status), t)}
-                />
-                <InfoRow
-                  label={t('form.colMode')}
-                  value={labelOccupancy(property.occupancy_status, t)}
-                />
+            <div className="space-y-3">
+              <div className="grid min-w-0 gap-3 text-sm sm:grid-cols-2">
+                <div className={`${adminCardClass} space-y-0 p-3`}>
+                  <h4 className="mb-2 text-xs font-semibold text-secondary">{t('admin.aptObjectParams')}</h4>
+                  <InfoRow label={t('admin.phAptNo')} value={String(property.apartment_number ?? '—')} />
+                  <InfoRow
+                    label={t('admin.bookSection')}
+                    value={property.section_code?.trim() || '—'}
+                  />
+                  <InfoRow label={t('admin.bookBlock')} value={property.block_code?.trim() || '—'} />
+                  <InfoRow label={t('admin.phFloor')} value={String(property.floor ?? '—')} />
+                  <InfoRow label={t('admin.phArea')} value={areaWithUnit} />
+                  <InfoRow
+                    label={t('admin.idealParts')}
+                    value={formatIdealPartsPercent(property.ideal_parts_percent, locale) ?? '—'}
+                  />
+                </div>
+                {renderBookOwnersPanel()}
+                <div className={`${adminCardClass} space-y-0 p-3 sm:col-span-2`}>
+                  <h4 className="mb-2 text-xs font-semibold text-secondary">{t('admin.aptStatusMode')}</h4>
+                  <InfoRow
+                    label={t('admin.aptApartmentStatus')}
+                    value={labelListing(listingStatus(property.status), t)}
+                  />
+                  <InfoRow
+                    label={t('admin.aptOccupancyMode')}
+                    value={labelOccupancy(property.occupancy_status, t)}
+                  />
+                </div>
               </div>
             </div>
           )}
 
-          {/* ФИНАНСЫ */}
-          {activeTab === 'финансы' && (
-            <div className="space-y-4 text-sm">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className={`${adminCardClass} p-3`}>
-                  <div className="text-secondary text-xs">{t('admin.kpiDebtTitle')}</div>
-                  <div className={`mt-1 text-lg font-semibold ${
-                    supportOutstanding > 0 ? 'text-danger' : 'text-foreground'
-                  }`}>
-                    {formatEur(supportOutstanding, locale)}
-                  </div>
+          {/* ФИНАНСЫ — read-only per-module summary (no combined total, no payment UI) */}
+          {activeTab === 'финансы' && (() => {
+            const sf = supportFeeMoneyCells({
+              outstanding: supportOutstanding,
+              overpayment: supportOver,
+            });
+            const modulesLoaded = financeBalances.status === 'ready';
+            const rows: Array<{
+              key: ApartmentFinanceSectionKey;
+              label: string;
+              debt: ApartmentFinanceMoneyCell;
+              overpay: ApartmentFinanceMoneyCell;
+            }> = [
+              {
+                key: 'support_fee',
+                label: t('admin.supportFee'),
+                debt: sf.debt,
+                overpay: sf.overpay,
+              },
+              {
+                key: 'capital',
+                label: t('account.financeTabCapital'),
+                ...moneyCellsFromUtilityBalance(financeBalances.capital, {
+                  loaded: modulesLoaded && financeBalances.capitalOk,
+                  source: 'get_capital_repair_balance',
+                }),
+              },
+              {
+                key: 'water',
+                label: t('admin.water'),
+                ...moneyCellsFromUtilityBalance(financeBalances.water, {
+                  loaded: modulesLoaded && financeBalances.waterOk,
+                  source: 'get_water_balance',
+                }),
+              },
+              {
+                key: 'electricity',
+                label: t('admin.tabElectricity'),
+                ...moneyCellsFromUtilityBalance(financeBalances.electricity, {
+                  loaded: modulesLoaded && financeBalances.electricityOk,
+                  source: 'get_electricity_balance',
+                }),
+              },
+              {
+                key: 'internet',
+                label: t('admin.tabInternet'),
+                ...moneyCellsFromUtilityBalance(financeBalances.internet, {
+                  loaded: modulesLoaded && financeBalances.internetOk,
+                  source: 'get_internet_balance',
+                }),
+              },
+            ];
+            return (
+              <div className={`${adminCardClass} overflow-hidden p-0`}>
+                <h4 className="border-b border-border px-3 py-2.5 text-xs font-semibold text-secondary">
+                  {t('admin.aptFinanceSummaryTitle')}
+                </h4>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[20rem] text-sm">
+                    <thead>
+                      <tr className="bg-background/80 text-left text-xs text-secondary">
+                        <th className="px-3 py-2 font-medium">{t('admin.aptFinanceSectionCol')}</th>
+                        <th className="px-3 py-2 text-right font-medium">{t('admin.aptFinanceDebtCol')}</th>
+                        <th className="px-3 py-2 text-right font-medium">{t('admin.aptFinanceOverpayCol')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr key={row.key} className="border-t border-border">
+                          <td className="px-3 py-2.5 text-foreground">{row.label}</td>
+                          <td
+                            className={`px-3 py-2.5 text-right tabular-nums ${financeMoneyClass(row.debt, 'debt')}`}
+                          >
+                            {financeBalances.status === 'loading' && row.key !== 'support_fee'
+                              ? '…'
+                              : formatFinanceMoneyCell(row.debt)}
+                          </td>
+                          <td
+                            className={`px-3 py-2.5 text-right tabular-nums ${financeMoneyClass(row.overpay, 'overpay')}`}
+                          >
+                            {financeBalances.status === 'loading' && row.key !== 'support_fee'
+                              ? '…'
+                              : formatFinanceMoneyCell(row.overpay)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <div className={`${adminCardClass} p-3`}>
-                  <div className="text-secondary text-xs">{t('admin.overpay')}</div>
-                  <div className={`mt-1 text-lg font-semibold ${
-                    supportOver > 0 ? 'text-foreground' : 'text-muted'
-                  }`}>
-                    {formatEur(supportOver, locale)}
-                  </div>
-                </div>
-                <div className={`${adminCardClass} p-3`}>
-                  <div className="text-secondary text-xs">{t('admin.feeYear')}</div>
-                  <div className="mt-1 text-lg font-semibold text-foreground">
-                    {annualFee == null ? '—' : formatEur(annualFee, locale)}
-                  </div>
-                  <div className="text-xs text-muted mt-1">
-                    {supportRate == null
-                      ? t('admin.feeTariffNotConfigured')
-                      : `${supportRate} €/${t('common.sqm')} × ${areaWithUnit}`}
-                  </div>
-                </div>
-                <div className={`${adminCardClass} p-3`}>
-                  <div className="text-secondary text-xs">{t('account.feeMonth')}</div>
-                  <div className="mt-1 text-lg font-semibold text-foreground">
-                    {monthlyFee == null ? '—' : formatEur(monthlyFee, locale)}
-                  </div>
-                </div>
+                <p className="border-t border-border px-3 py-2 text-xs text-muted">
+                  {t('admin.aptFinanceMissingLegend')}
+                </p>
               </div>
-              <div className={`${adminCardClass} p-3`}>
-                <div className="text-secondary text-xs mb-2">{t('admin.moduleTariffs')}</div>
-                <div className="grid gap-1 text-xs text-secondary sm:grid-cols-2">
-                  <div>{t('form.elDayShort')}: {electricityTariff ? formatElectricityTariff(Number(electricityTariff.day_price_eur_per_kwh), locale) : '—'}</div>
-                  <div>{t('form.elNightShort')}: {electricityTariff ? formatElectricityTariff(Number(electricityTariff.night_price_eur_per_kwh), locale) : '—'}</div>
-                  <div>{t('admin.water')}: {waterTariffPrice == null || Number.isNaN(waterTariffPrice) ? '—' : `${formatEur(waterTariffPrice, locale)}/м³`}</div>
-                  <div>
-                    {supportRate == null
-                      ? t('admin.feeTariffNotConfigured')
-                      : `${t('admin.supportFee')}: ${supportRate} €/м²·год`}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={onTakePayment}
-                  className={`${adminBtnPrimaryClass} mt-3`}
-                >
-                  {t('admin.feePayTitle')}
-                </button>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
-          {activeTab === 'вода' && <div>{renderMeterReadingsTable(waterMeterReadings)}</div>}
+          {activeTab === 'вода' && (
+            <AdminWaterApartmentPanel
+              supabase={supabase}
+              propertyId={property.id}
+              canRegisterPayment={canRegisterWaterPayment}
+              onRegisterPayment={() => onRegisterWaterPayment?.()}
+            />
+          )}
 
           {activeTab === 'электроэнергия' && (
-            <div>{renderMeterReadingsTable(electricityMeterReadings)}</div>
+            <AdminElectricityApartmentPanel
+              supabase={supabase}
+              propertyId={property.id}
+              canRegisterPayment={canRegisterElectricityPayment}
+              onRegisterPayment={() => onRegisterElectricityPayment?.()}
+            />
           )}
 
           {activeTab === 'интернет' && (
-            <AdminInternetApartmentFinanceHistory supabase={supabase} propertyId={property.id} />
+            <AdminInternetApartmentPanel
+              supabase={supabase}
+              propertyId={property.id}
+              canRegisterPayment={canRegisterInternetPayment}
+              onRegisterPayment={() => onRegisterInternetPayment?.()}
+            />
           )}
 
           {activeTab === 'счётчики' && (
@@ -8114,84 +8753,119 @@ function ApartmentDetailModal({
             </div>
           )}
 
-          {/* ЗАЯВКИ */}
+          {/* ЗАЯВКИ — compact rows → existing request detail */}
           {activeTab === 'заявки' && (
-            <div className="space-y-3">
+            <div className="space-y-2">
               {requests.length === 0 ? (
                 <AdminEmptyState title={t('admin.noRequestRows')} />
               ) : (
-                requests.map((r) => (
-                  <div key={r.id} className="rounded-xl border border-border bg-surface p-3">
-                    <div className="flex items-center justify-between">
-                      <div className="text-foreground font-medium text-sm">{r.subject}</div>
-                      <StatusBadge
-                        label={labelRequestStatus(r.status, t)}
-                        tone={
-                          r.status === 'новая' ? 'info' :
-                          r.status === 'в работе' ? 'warning' :
-                          r.status === 'выполнена' ? 'success' : 'danger'
-                        }
-                      />
-                    </div>
-                    <div className="text-sm text-secondary mt-1">{r.description}</div>
-                    <div className="flex gap-2 mt-2">
-                      <span className="text-xs text-muted">{labelCategory(r.category, t)} · {labelPriority(r.priority, t)}</span>
-                      {r.photo_url && (
-                        <SignedStorageLink stored={r.photo_url} className="text-xs text-accent hover:underline">
-                          📷 Фото
-                        </SignedStorageLink>
-                      )}
-                    </div>
-                    <div className="text-xs text-muted mt-1">
-                      {formatOwnerDateTime(r.created_at, locale)}
-                    </div>
-                  </div>
-                ))
+                requests.map((r) => {
+                  const subject = String(r.subject ?? '').trim() || '—';
+                  const desc = String(r.description ?? '').replace(/\s+/g, ' ').trim();
+                  const showDesc = Boolean(desc) && desc !== subject;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => onOpenRequest?.(r.id)}
+                      className="w-full rounded-xl border border-border bg-surface p-3 text-left shadow-card transition-colors hover:bg-hover"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-medium text-foreground">{subject}</div>
+                          {showDesc ? (
+                            <div className="mt-0.5 line-clamp-2 text-xs text-secondary">{desc}</div>
+                          ) : null}
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+                            <span>{labelCategory(r.category, t)}</span>
+                            <span aria-hidden>·</span>
+                            <span>{labelPriority(r.priority, t)}</span>
+                            <span aria-hidden>·</span>
+                            <span>{formatOwnerDateTime(r.created_at, locale)}</span>
+                          </div>
+                        </div>
+                        <StatusBadge
+                          label={labelRequestStatus(r.status, t)}
+                          tone={requestStatusTone(r.status)}
+                        />
+                      </div>
+                    </button>
+                  );
+                })
               )}
             </div>
           )}
 
           {/* ЖИЛЬЦЫ */}
-          {activeTab === 'жильцы' && (
-            <div className="space-y-5">
+          {activeTab === 'жильцы' && (() => {
+            // Occupancy field only — never mirror properties.owner_name / Book sole owner.
+            const specifiedOccupant = (property.occupant_name ?? '').trim();
+            const showOccupantDetails =
+              Boolean(specifiedOccupant) &&
+              (property.occupancy_status === 'rented' ||
+                normalizeOccupantKind(property.occupant_kind) !== 'owner');
+            return (
+            <div className="space-y-3">
               <div className={`${adminCardClass} p-3`}>
-                <p className="text-xs text-muted">{t('admin.aptStayNow')}</p>
-                <div className="mt-1">
-                  <StatusBadge
-                    label={labelOccupancy(property.occupancy_status, t)}
-                    tone={property.occupancy_status === 'standby' ? 'warning' : 'info'}
-                  />
+                <div className="mb-1 flex flex-wrap items-start justify-between gap-2">
+                  <h4 className="text-sm font-semibold text-foreground">{t('admin.aptStayNow')}</h4>
+                  <button
+                    type="button"
+                    onClick={onOpenTransfer}
+                    className={`${adminBtnSecondaryClass} min-h-8 shrink-0 px-2.5 py-1 text-xs`}
+                    data-testid="apartment-stay-transfer"
+                  >
+                    {t('admin.aptTransferGo')} →
+                  </button>
                 </div>
-                {property.occupancy_status !== 'rented' && property.occupancy_status !== 'standby' ? (
-                  <p className="mt-2 text-sm text-foreground">
-                    {(property.owner_name ?? '').trim() || '—'}
-                    <span className="text-secondary"> · {t('admin.aptOwnerLine')}</span>
-                  </p>
-                ) : null}
-                {property.occupancy_status === 'rented' || normalizeOccupantKind(property.occupant_kind) !== 'owner' ? (
-                  <div className="mt-2 text-sm">
-                    <p className="text-foreground">{property.occupant_name || '—'}</p>
-                    <p className="text-xs text-secondary">{labelOccupantKind(property.occupant_kind, t)}</p>
-                    {property.occupant_phone ? <p className="text-xs text-muted">{property.occupant_phone}</p> : null}
-                    {property.occupant_email ? <p className="text-xs text-muted">{property.occupant_email}</p> : null}
+                <div className="min-w-0 border-b border-border py-3 text-sm">
+                  <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+                    <span className="shrink-0 text-secondary sm:max-w-[55%]">{t('admin.aptStayModeLabel')}</span>
+                    <span className="sm:max-w-[45%] sm:text-right">
+                      <StatusBadge
+                        label={labelOccupancy(property.occupancy_status, t)}
+                        tone={property.occupancy_status === 'standby' ? 'warning' : 'info'}
+                      />
+                    </span>
                   </div>
-                ) : null}
+                </div>
+                <div className="min-w-0 py-3 text-sm">
+                  <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+                    <span className="shrink-0 text-secondary sm:max-w-[55%]">
+                      {t('admin.aptSpecifiedOccupant')}
+                    </span>
+                    <span
+                      className="min-w-0 break-words font-medium text-foreground sm:max-w-[45%] sm:text-right"
+                      data-testid="apartment-specified-occupant"
+                    >
+                      {specifiedOccupant || '—'}
+                    </span>
+                  </div>
+                  {showOccupantDetails ? (
+                    <div className="mt-1 space-y-0.5 text-xs text-muted sm:text-right">
+                      <div>{labelOccupantKind(property.occupant_kind, t)}</div>
+                      {property.occupant_phone ? <div>{property.occupant_phone}</div> : null}
+                      {property.occupant_email ? <div>{property.occupant_email}</div> : null}
+                    </div>
+                  ) : null}
+                </div>
                 {property.occupancy_status === 'standby' ? (
-                  <p className="mt-2 text-sm text-secondary">{t('admin.aptStandbyNote')}</p>
+                  <p className="border-t border-border pt-3 text-sm text-secondary">{t('admin.aptStandbyNote')}</p>
                 ) : null}
-                <button type="button" onClick={onOpenTransfer} className={`${adminBtnTertiaryClass} mt-2`}>
-                  {t('admin.aptTransferGo')} →
-                </button>
               </div>
-              <div>
-                <h4 className="mb-2 text-sm font-semibold text-foreground">
-                  {property.occupancy_status === 'owner' || !property.occupancy_status ? t('admin.aptCoResidents') : t('admin.aptResidents')}
+
+              <div className={`${adminCardClass} p-3`}>
+                <h4 className="text-sm font-semibold text-foreground">
+                  {property.occupancy_status === 'owner' || !property.occupancy_status
+                    ? t('admin.aptCoResidents')
+                    : t('admin.aptResidents')}
                 </h4>
-                <p className="mb-3 text-xs text-muted">{t('registry.householdHint')}</p>
+                <p className="mt-1 mb-3 text-xs text-muted">{t('admin.aptCoResidentsHint')}</p>
                 <form onSubmit={handleAddGuest} className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                   <input
                     className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
                     placeholder={t('account.firstName')}
+                    aria-label={t('account.firstName')}
                     value={guestForm.first_name}
                     onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, first_name: e.target.value })}
                     required
@@ -8200,6 +8874,7 @@ function ApartmentDetailModal({
                   <input
                     className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
                     placeholder={t('account.lastName')}
+                    aria-label={t('account.lastName')}
                     value={guestForm.last_name}
                     onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, last_name: e.target.value })}
                     required
@@ -8208,6 +8883,7 @@ function ApartmentDetailModal({
                   <input
                     className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
                     placeholder={t('account.birthYear')}
+                    aria-label={t('account.birthYear')}
                     type="number"
                     min="1900"
                     max={new Date().getFullYear()}
@@ -8232,20 +8908,26 @@ function ApartmentDetailModal({
                     />
                     {t('registry.resident')}
                   </label>
-                  <input
-                    type="date"
-                    className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
-                    value={guestForm.check_in}
-                    onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, check_in: e.target.value })}
-                    title={t('account.checkIn')}
-                  />
-                  <input
-                    type="date"
-                    className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
-                    value={guestForm.check_out}
-                    onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, check_out: e.target.value })}
-                    title={t('account.checkOut')}
-                  />
+                  <label className="flex min-w-0 flex-col gap-1 text-xs text-secondary">
+                    <span>{t('admin.aptGuestCheckIn')}</span>
+                    <input
+                      type="date"
+                      className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
+                      value={guestForm.check_in}
+                      onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, check_in: e.target.value })}
+                      aria-label={t('admin.aptGuestCheckIn')}
+                    />
+                  </label>
+                  <label className="flex min-w-0 flex-col gap-1 text-xs text-secondary">
+                    <span>{t('admin.aptGuestCheckOut')}</span>
+                    <input
+                      type="date"
+                      className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
+                      value={guestForm.check_out}
+                      onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, check_out: e.target.value })}
+                      aria-label={t('admin.aptGuestCheckOut')}
+                    />
+                  </label>
                   <button
                     type="submit"
                     disabled={guestSaving}
@@ -8254,77 +8936,100 @@ function ApartmentDetailModal({
                     {guestSaving ? t('account.adding') : t('account.addGuestPlus')}
                   </button>
                 </form>
-              {guests.length === 0 ? (
-                <div className="text-sm text-muted">{t('account.noGuests')}</div>
-              ) : (
-                <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-secondary border-b border-border">
-                      <th className="py-2 px-3">№</th>
-                      <th className="py-2 px-3">{t('account.firstName')}</th>
-                      <th className="py-2 px-3">{t('account.lastName')}</th>
-                      <th className="py-2 px-3">{t('account.birthYearShort')}</th>
-                      <th className="py-2 px-3">{t('account.colType')}</th>
-                      <th className="py-2 px-3">{t('registry.resident')}</th>
-                      <th className="py-2 px-3">{t('account.checkIn')}</th>
-                      <th className="py-2 px-3">{t('account.checkOut')}</th>
-                      <th className="py-2 px-3" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {guests.map((g, i) => (
-                      <tr key={g.id} className="border-b border-border">
-                        <td className="py-2 px-3 text-muted">{i + 1}</td>
-                        <td className="py-2 px-3 text-foreground">{g.first_name}</td>
-                        <td className="py-2 px-3 text-foreground">{g.last_name}</td>
-                        <td className="py-2 px-3 text-secondary">{g.birth_year ?? '—'}</td>
-                        <td className="py-2 px-3">
-                          {g.is_child ? <span className="text-warning">{t('account.child')}</span>
-                                     : <span className="text-accent">{t('account.adult')}</span>}
-                        </td>
-                        <td className="py-2 px-3 text-secondary text-xs">
-                          {g.is_permanent ? t('common.yes') : t('common.no')}
-                        </td>
-                        <td className="py-2 px-3 text-secondary text-xs">
-                          {g.check_in ? formatOwnerDate(g.check_in) : '—'}
-                        </td>
-                        <td className="py-2 px-3 text-secondary text-xs">
-                          {g.check_out ? formatOwnerDate(g.check_out) : '—'}
-                        </td>
-                        <td className="py-2 px-3">
-                          <button type="button" onClick={() => handleRemoveGuest(g.id)} className="text-xs text-danger">
-                            ✕
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                </div>
-              )}
+                {guests.length === 0 ? (
+                  <div className="text-sm text-muted">{t('account.noGuests')}</div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="text-left text-secondary border-b border-border">
+                          <th className="py-2 px-3">№</th>
+                          <th className="py-2 px-3">{t('account.firstName')}</th>
+                          <th className="py-2 px-3">{t('account.lastName')}</th>
+                          <th className="py-2 px-3">{t('account.birthYearShort')}</th>
+                          <th className="py-2 px-3">{t('account.colType')}</th>
+                          <th className="py-2 px-3">{t('registry.resident')}</th>
+                          <th className="py-2 px-3">{t('admin.aptGuestCheckIn')}</th>
+                          <th className="py-2 px-3">{t('admin.aptGuestCheckOut')}</th>
+                          <th className="py-2 px-3" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {guests.map((g, i) => (
+                          <tr key={g.id} className="border-b border-border">
+                            <td className="py-2 px-3 text-muted">{i + 1}</td>
+                            <td className="py-2 px-3 text-foreground">{g.first_name}</td>
+                            <td className="py-2 px-3 text-foreground">{g.last_name}</td>
+                            <td className="py-2 px-3 text-secondary">{g.birth_year ?? '—'}</td>
+                            <td className="py-2 px-3">
+                              {g.is_child ? (
+                                <span className="text-warning">{t('account.child')}</span>
+                              ) : (
+                                <span className="text-accent">{t('account.adult')}</span>
+                              )}
+                            </td>
+                            <td className="py-2 px-3 text-secondary text-xs">
+                              {g.is_permanent ? t('common.yes') : t('common.no')}
+                            </td>
+                            <td className="py-2 px-3 text-secondary text-xs">
+                              {g.check_in ? formatOwnerDate(g.check_in) : '—'}
+                            </td>
+                            <td className="py-2 px-3 text-secondary text-xs">
+                              {g.check_out ? formatOwnerDate(g.check_out) : '—'}
+                            </td>
+                            <td className="py-2 px-3">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveGuest(g.id)}
+                                className="text-xs text-danger"
+                              >
+                                ✕
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
-              <div>
-                <h4 className="mb-2 text-sm font-semibold text-accent">{t('registry.petsTitle')}</h4>
+
+              <div className={`${adminCardClass} p-3`}>
+                <h4 className="mb-1 text-sm font-semibold text-foreground">{t('registry.petsTitle')}</h4>
                 <p className="mb-3 text-xs text-muted">{t('registry.petsHintChip')}</p>
                 <form onSubmit={handleAddPet} className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-                  <select className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
-                    value={petForm.species} onChange={(e) => setPetFormAndDirty({ ...petFormRef.current, species: e.target.value })}>
+                  <select
+                    className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
+                    value={petForm.species}
+                    onChange={(e) => setPetFormAndDirty({ ...petFormRef.current, species: e.target.value })}
+                  >
                     <option value="dog">{t('registry.dog')}</option>
                     <option value="cat">{t('registry.cat')}</option>
                     <option value="other">{t('registry.otherPet')}</option>
                   </select>
-                  <input className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
-                    placeholder={t('registry.petName')} value={petForm.name}
-                    onChange={(e) => setPetFormAndDirty({ ...petFormRef.current, name: e.target.value })} />
-                  <input className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
-                    placeholder={t('registry.chip')} value={petForm.chip_no}
-                    onChange={(e) => setPetFormAndDirty({ ...petFormRef.current, chip_no: e.target.value })} />
-                  <input className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
-                    placeholder={t('registry.passport')} value={petForm.passport_no}
-                    onChange={(e) => setPetFormAndDirty({ ...petFormRef.current, passport_no: e.target.value })} />
-                  <button type="submit" disabled={petSaving}
-                    className="rounded-lg bg-accent px-3 py-2 text-sm text-white disabled:opacity-50">
+                  <input
+                    className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
+                    placeholder={t('registry.petName')}
+                    value={petForm.name}
+                    onChange={(e) => setPetFormAndDirty({ ...petFormRef.current, name: e.target.value })}
+                  />
+                  <input
+                    className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
+                    placeholder={t('registry.chip')}
+                    value={petForm.chip_no}
+                    onChange={(e) => setPetFormAndDirty({ ...petFormRef.current, chip_no: e.target.value })}
+                  />
+                  <input
+                    className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
+                    placeholder={t('registry.passport')}
+                    value={petForm.passport_no}
+                    onChange={(e) => setPetFormAndDirty({ ...petFormRef.current, passport_no: e.target.value })}
+                  />
+                  <button
+                    type="submit"
+                    disabled={petSaving}
+                    className="rounded-lg bg-accent px-3 py-2 text-sm text-white disabled:opacity-50"
+                  >
                     {t('registry.addPet')}
                   </button>
                 </form>
@@ -8333,10 +9038,17 @@ function ApartmentDetailModal({
                 ) : (
                   <div className="space-y-2">
                     {pets.map((pet) => (
-                      <div key={pet.id} className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm">
+                      <div
+                        key={pet.id}
+                        className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm"
+                      >
                         <div>
                           <div className="text-foreground">
-                            {pet.species === 'dog' ? t('registry.dog') : pet.species === 'cat' ? t('registry.cat') : t('registry.otherPet')}
+                            {pet.species === 'dog'
+                              ? t('registry.dog')
+                              : pet.species === 'cat'
+                                ? t('registry.cat')
+                                : t('registry.otherPet')}
                             {pet.name ? ` · ${pet.name}` : ''}
                           </div>
                           <div className="text-xs text-muted">
@@ -8344,53 +9056,67 @@ function ApartmentDetailModal({
                             {pet.passport_no ? ` · ${t('registry.passport')}: ${pet.passport_no}` : ''}
                           </div>
                         </div>
-                        <button type="button" onClick={() => handleRemovePet(pet.id)} className="text-xs text-danger">✕</button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePet(pet.id)}
+                          className="text-xs text-danger"
+                        >
+                          ✕
+                        </button>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
             </div>
-          )}
+            );
+          })()}
 
-          {/* ЧАТ */}
+          {/* ЧАТ — same owner↔UK thread as main Chat section */}
           {activeTab === 'чат' && (
-            <div className="space-y-2">
+            <div ref={aptChatScrollRef} className="space-y-3">
               {chatMessages.length === 0 ? (
                 <AdminEmptyState title={t('admin.noChatRows')} />
               ) : (
                 chatMessages.map((m) => {
-                  const isResident = m.sender === 'owner' || m.sender === 'guest';
+                  const isUk = m.sender === 'uk';
                   const isGuestMsg = m.sender === 'guest';
                   return (
-                    <div key={m.id} className={`flex ${isResident ? 'justify-start' : 'justify-end'}`}>
-                      <div className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm ${
-                        isGuestMsg
-                          ? 'bg-accent-bg/70 text-foreground border border-accent/30'
-                          : isResident
-                            ? 'bg-hover text-foreground border border-border'
-                            : 'bg-accent-bg text-foreground'
-                      }`}>
-                        <div className="text-xs text-secondary mb-1">
+                    <div key={m.id} className={`flex ${isUk ? 'justify-end' : 'justify-start'}`}>
+                      <div
+                        className={`w-fit max-w-[85%] rounded-2xl px-4 py-2.5 text-sm md:max-w-[75%] ${
+                          isUk
+                            ? 'rounded-br-sm bg-accent-bg text-foreground'
+                            : isGuestMsg
+                              ? 'rounded-bl-sm border border-accent/30 bg-accent-bg/70 text-foreground'
+                              : 'rounded-bl-sm border border-border bg-hover text-foreground'
+                        }`}
+                      >
+                        <div className="mb-1 text-xs text-secondary">
                           {isGuestMsg
                             ? `${t('account.guestChatSender')}${m.sender_email ? ` · ${m.sender_email}` : ''}`
-                            : isResident
-                              ? t('account.ownerChatSender')
-                              : t('common.uk')}
+                            : isUk
+                              ? t('common.uk')
+                              : t('account.ownerChatSender')}
                         </div>
-                        {m.photo_url && (
+                        {m.photo_url ? (
                           <div className={m.message.trim() ? 'mb-2' : ''}>
                             <ChatMedia url={m.photo_url} fileName={m.file_name} />
                           </div>
-                        )}
+                        ) : null}
                         {m.message.trim() ? (
                           <div className="whitespace-pre-wrap break-words">{m.message}</div>
                         ) : null}
-                        <div className="text-[10px] text-muted mt-1">
+                        <div className="mt-1 text-[10px] text-muted">
                           {formatOwnerDateTime(m.created_at, locale)}
-                          {isResident && isNewOwnerMessage(m, chatMessages, chatSeenAt) && (
+                          {isUk ? (
+                            <span className="ml-2">
+                              {m.read_by_owner ? t('admin.chatMsgRead') : t('admin.chatMsgSent')}
+                            </span>
+                          ) : null}
+                          {!isUk && isNewOwnerMessage(m, chatMessages, chatSeenAt) ? (
                             <span className="ml-2 text-danger">● {t('admin.unread')}</span>
-                          )}
+                          ) : null}
                         </div>
                       </div>
                     </div>

@@ -14,6 +14,8 @@ export type PropertyIdentityFields = {
   owner_email?: string | null;
   owner_phone?: string | null;
   company_name?: string | null;
+  /** Optional Book roster search blob (all owners' names/emails). */
+  book_owners_search?: string | null;
 };
 
 export type PropertyIdentityTranslator = (
@@ -123,6 +125,7 @@ export function rankPropertySearch(
     const email = trimCode(property.owner_email).toLowerCase();
     const phone = trimCode(property.owner_phone).toLowerCase();
     const company = trimCode(property.company_name).toLowerCase();
+    const bookOwners = trimCode(property.book_owners_search).toLowerCase();
     const identityBlob = [num, section, block].filter(Boolean).join(' ');
 
     let score = -1;
@@ -147,6 +150,7 @@ export function rankPropertySearch(
       score = 400;
       matchKind = 'section_block';
     } else if (
+      (bookOwners && bookOwners.includes(q)) ||
       (owner && owner.includes(q)) ||
       (email && email.includes(q)) ||
       (phone && phone.includes(q)) ||

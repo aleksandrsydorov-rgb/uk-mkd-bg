@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { Lock, RefreshCw, Search } from 'lucide-react';
 import { AdminToggle, adminFieldClass } from '@/components/admin/AdminUi';
 import { FIRST_RUN_LOCKED_MODULES } from '@/lib/firstRun';
 import {
@@ -63,6 +64,8 @@ type Props = {
   onOpenSetup: (moduleKey: string) => void;
   t: (key: string) => string;
   dateLocale?: string;
+  onRefresh?: () => void;
+  refreshing?: boolean;
 };
 
 function titleFor(t: (key: string) => string, row: ModuleSetupCatalogRow): string {
@@ -73,11 +76,11 @@ function titleFor(t: (key: string) => string, row: ModuleSetupCatalogRow): strin
   return key ? t(`admin.${key}`) : row.defaultName || row.moduleKey;
 }
 
-function statusPresentation(
+function attentionBadge(
   row: ModuleSetupCatalogRow,
   saving: boolean,
   t: (key: string) => string,
-): { className: string; label: string } {
+): { className: string; label: string } | null {
   if (saving) {
     return { className: `${styles.status} ${styles.statusSaving}`, label: t('admin.moduleSaving') };
   }
@@ -96,10 +99,8 @@ function statusPresentation(
           : t('admin.moduleSetupStatusNeedsSetup'),
     };
   }
-  if (row.buildingEnabled) {
-    return { className: `${styles.status} ${styles.statusEnabled}`, label: t('admin.moduleEnabled') };
-  }
-  return { className: `${styles.status} ${styles.statusDisabled}`, label: t('admin.moduleDisabled') };
+  // Enabled/disabled state is shown by the toggle — no redundant “Включён” label.
+  return null;
 }
 
 function needsAttention(status: ModuleSetupCatalogStatus): boolean {
@@ -116,7 +117,8 @@ export function AdminModuleCatalogPanel({
   onToggle,
   onOpenSetup,
   t,
-  dateLocale = 'ru',
+  onRefresh,
+  refreshing = false,
 }: Props) {
   const [query, setQuery] = useState('');
 
@@ -154,23 +156,9 @@ export function AdminModuleCatalogPanel({
       sort_order: row.sortOrder,
       implemented: row.catalogImplemented,
     }));
-    return groupModulesByCategory(asCatalog).map((group) => ({
-      ...group,
-      modules: [...group.modules].sort((a, b) =>
-        titleFor(
-          t,
-          filtered.find((r) => r.moduleKey === a.module_key)!,
-        ).localeCompare(
-          titleFor(
-            t,
-            filtered.find((r) => r.moduleKey === b.module_key)!,
-          ),
-          dateLocale,
-          { sensitivity: 'base' },
-        ),
-      ),
-    }));
-  }, [filtered, t, dateLocale]);
+    // Keep catalog sort_order from groupModulesByCategory (no title re-sort).
+    return groupModulesByCategory(asCatalog);
+  }, [filtered]);
 
   const filters: { id: ModuleCatalogFilterId; label: string }[] = [
     { id: 'all', label: t('admin.settingsModuleFilterAll') },
@@ -183,12 +171,13 @@ export function AdminModuleCatalogPanel({
     <section className="space-y-4">
       <div className={styles.toolbar}>
         <div className={styles.searchWrap}>
-          <label className={styles.searchLabel} htmlFor="module-catalog-search">
+          <Search className={styles.searchIcon} aria-hidden strokeWidth={1.75} />
+          <label className="sr-only" htmlFor="module-catalog-search">
             {t('admin.settingsModuleSearch')}
           </label>
           <input
             id="module-catalog-search"
-            className={`${adminFieldClass} mt-1`}
+            className={`${adminFieldClass} ${styles.searchInput}`}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('admin.settingsModuleSearchPh')}
@@ -198,18 +187,42 @@ export function AdminModuleCatalogPanel({
         <div className={styles.filters} role="group" aria-label={t('admin.settingsModuleFilters')}>
           {filters.map((f) => {
             const on = filter === f.id;
+            const needs = f.id === 'needs_setup';
             return (
               <button
                 key={f.id}
                 type="button"
                 onClick={() => onFilterChange(f.id)}
-                className={`${styles.filterBtn} ${on ? styles.filterBtnOn : ''}`}
+                className={[
+                  styles.filterBtn,
+                  needs ? styles.filterBtnNeeds : '',
+                  on && needs ? styles.filterBtnNeedsOn : '',
+                  on && !needs ? styles.filterBtnOn : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
               >
                 {f.label}
               </button>
             );
           })}
         </div>
+        {onRefresh ? (
+          <button
+            type="button"
+            className={styles.refreshBtn}
+            onClick={onRefresh}
+            disabled={refreshing}
+            title={t('admin.is1Refresh')}
+            aria-label={t('admin.is1Refresh')}
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`}
+              aria-hidden
+              strokeWidth={1.75}
+            />
+          </button>
+        ) : null}
       </div>
 
       <p className={styles.hint}>{t('admin.moduleDisableHint')}</p>
@@ -236,12 +249,14 @@ export function AdminModuleCatalogPanel({
                     const visual = moduleVisual(row.moduleKey);
                     const Icon = visual.icon;
                     const purposeKey = modulePurposeMessageKey(row.moduleKey);
-                    const status = statusPresentation(row, saving, t);
+                    const badge = attentionBadge(row, saving, t);
                     const showContinue =
                       row.status === 'setup_started' ||
                       (row.buildingEnabled && needsAttention(row.status));
                     const showConfigure =
-                      !row.buildingEnabled && needsAttention(row.status) && row.status !== 'setup_started';
+                      !row.buildingEnabled &&
+                      needsAttention(row.status) &&
+                      row.status !== 'setup_started';
                     const checked =
                       mandatory ||
                       (pendingEnableKey === row.moduleKey
@@ -249,16 +264,58 @@ export function AdminModuleCatalogPanel({
                         : row.buildingEnabled === true);
 
                     return (
-                      <article key={row.moduleKey} className={styles.card}>
-                        <div className={styles.toggleWrap}>
+                      <article key={row.moduleKey} className={styles.row}>
+                        <span className={styles.iconWrap}>
+                          <Icon className={`h-4 w-4 ${visual.iconClass}`} aria-hidden />
+                        </span>
+                        <div className={styles.body}>
+                          <div className={styles.titleRow}>
+                            <p className={styles.title}>{titleFor(t, row)}</p>
+                            {mandatory ? (
+                              <span className={styles.badge}>{t('admin.settingsModuleMandatory')}</span>
+                            ) : null}
+                            {badge ? <span className={badge.className}>{badge.label}</span> : null}
+                          </div>
+                          {purposeKey ? <p className={styles.purpose}>{t(purposeKey)}</p> : null}
+                          {row.pendingReasonKey && needsAttention(row.status) ? (
+                            <p className={styles.pending}>{t(row.pendingReasonKey)}</p>
+                          ) : null}
+                        </div>
+                        <div className={styles.actions}>
+                          {showContinue ? (
+                            <button
+                              type="button"
+                              className={styles.action}
+                              onClick={() => onOpenSetup(row.moduleKey)}
+                            >
+                              {t('admin.moduleSetupActionContinue')} →
+                            </button>
+                          ) : null}
+                          {showConfigure && canChange ? (
+                            <button
+                              type="button"
+                              className={styles.action}
+                              onClick={() => onOpenSetup(row.moduleKey)}
+                            >
+                              {t('admin.moduleSetupActionConfigure')} →
+                            </button>
+                          ) : null}
                           {mandatory ? (
-                            <AdminToggle
-                              checked
-                              busy={false}
-                              disabled
-                              label={`${titleFor(t, row)}: ${t('admin.moduleToggle')}`}
-                              onChange={() => undefined}
-                            />
+                            <>
+                              <Lock
+                                className={`h-3.5 w-3.5 ${styles.lock}`}
+                                aria-hidden
+                                strokeWidth={1.75}
+                              />
+                              <AdminToggle
+                                checked
+                                busy={false}
+                                disabled
+                                locked
+                                label={`${titleFor(t, row)}: ${t('admin.moduleToggle')}`}
+                                onChange={() => undefined}
+                              />
+                            </>
                           ) : toggleable ? (
                             canChange ? (
                               <AdminToggle
@@ -271,48 +328,6 @@ export function AdminModuleCatalogPanel({
                             ) : (
                               <span className="text-xs text-muted">{t('admin.feeAdminOnlyRate')}</span>
                             )
-                          ) : null}
-                        </div>
-
-                        <div className={styles.cardTop}>
-                          <span className={styles.iconWrap}>
-                            <Icon className={`h-4 w-4 ${visual.iconClass}`} aria-hidden />
-                          </span>
-                          <div className="min-w-0">
-                            <div className={styles.titleRow}>
-                              <p className={styles.title}>{titleFor(t, row)}</p>
-                              {mandatory ? (
-                                <span className={styles.badge}>{t('admin.settingsModuleMandatory')}</span>
-                              ) : null}
-                            </div>
-                            {purposeKey ? <p className={styles.purpose}>{t(purposeKey)}</p> : null}
-                          </div>
-                        </div>
-
-                        <div className={styles.footer}>
-                          <div className="min-w-0">
-                            <span className={status.className}>{status.label}</span>
-                            {row.pendingReasonKey && needsAttention(row.status) ? (
-                              <p className={styles.pending}>{t(row.pendingReasonKey)}</p>
-                            ) : null}
-                          </div>
-                          {showContinue ? (
-                            <button
-                              type="button"
-                              className={styles.action}
-                              onClick={() => onOpenSetup(row.moduleKey)}
-                            >
-                              {t('admin.moduleSetupActionContinue')}
-                            </button>
-                          ) : null}
-                          {showConfigure && canChange ? (
-                            <button
-                              type="button"
-                              className={styles.action}
-                              onClick={() => onOpenSetup(row.moduleKey)}
-                            >
-                              {t('admin.moduleSetupActionConfigure')}
-                            </button>
                           ) : null}
                         </div>
                       </article>

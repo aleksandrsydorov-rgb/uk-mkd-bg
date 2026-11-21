@@ -117,12 +117,15 @@ export function AdminToggle({
   onChange,
   disabled = false,
   busy = false,
+  /** Keep full opacity when disabled (e.g. mandatory module locked on). */
+  locked = false,
   label,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
   busy?: boolean;
+  locked?: boolean;
   label: string;
 }) {
   const inactive = disabled || busy;
@@ -140,9 +143,9 @@ export function AdminToggle({
         if (inactive) return;
         onChange(!checked);
       }}
-      className={`shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-45 ${
-        busy ? 'animate-pulse' : ''
-      }`}
+      className={`shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed ${
+        inactive && !locked ? 'disabled:opacity-45' : ''
+      } ${busy ? 'animate-pulse' : ''}`}
       style={{
         display: 'inline-flex',
         alignItems: 'center',

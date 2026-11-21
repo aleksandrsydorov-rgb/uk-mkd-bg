@@ -4,30 +4,40 @@
   gap: 12px;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 768px) {
   .toolbar {
     flex-direction: row;
-    align-items: flex-end;
-    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
   }
 }
 
 .searchWrap {
+  position: relative;
   flex: 1;
   min-width: 0;
 }
 
-.searchLabel {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  color: #5c6763;
+.searchIcon {
+  pointer-events: none;
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  height: 16px;
+  width: 16px;
+  transform: translateY(-50%);
+  color: #8a9490;
+}
+
+.searchInput {
+  padding-left: 2.25rem;
 }
 
 .filters {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
 }
 
 .filterBtn {
@@ -39,12 +49,48 @@
   font-weight: 600;
   color: #3d4744;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .filterBtnOn {
   border-color: transparent;
-  background: #0f766e;
+  background: #3e6271;
   color: #fff;
+}
+
+.filterBtnNeeds {
+  border-color: #f0d9a8;
+  background: #fff7e8;
+  color: #8a6a1a;
+}
+
+.filterBtnNeedsOn {
+  border-color: transparent;
+  background: #d97706;
+  color: #fff;
+}
+
+.refreshBtn {
+  display: inline-flex;
+  height: 40px;
+  width: 40px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid #d7dedb;
+  background: #fff;
+  color: #3d4744;
+  cursor: pointer;
+}
+
+.refreshBtn:hover:not(:disabled) {
+  background: #f3f6f5;
+}
+
+.refreshBtn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .hint {
@@ -63,12 +109,12 @@
 }
 
 .section {
-  margin-bottom: 20px;
+  margin-bottom: 4px;
 }
 
 .sectionTitle {
-  margin: 0 0 10px;
-  font-size: 12px;
+  margin: 0 0 8px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -78,33 +124,24 @@
 .grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 10px;
+  gap: 8px;
 }
 
-@media (min-width: 720px) {
+@media (min-width: 768px) {
   .grid {
     grid-template-columns: 1fr 1fr;
   }
 }
 
-.card {
-  position: relative;
+.row {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 10px;
-  min-height: 118px;
+  min-width: 0;
   border: 1px solid #e3e8e6;
   border-radius: 12px;
   background: #fff;
-  padding: 14px;
-}
-
-.cardTop {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  min-width: 0;
-  padding-right: 52px;
+  padding: 10px 12px;
 }
 
 .iconWrap {
@@ -118,6 +155,11 @@
   background: #f3f6f5;
 }
 
+.body {
+  min-width: 0;
+  flex: 1;
+}
+
 .titleRow {
   display: flex;
   flex-wrap: wrap;
@@ -128,22 +170,32 @@
 
 .title {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: #1c2422;
 }
 
 .purpose {
-  margin: 4px 0 0;
-  font-size: 13px;
-  line-height: 1.4;
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
   color: #5c6763;
 }
 
-.toggleWrap {
-  position: absolute;
-  top: 12px;
-  right: 12px;
+.pending {
+  margin: 2px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #5c6763;
+}
+
+.actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .badge {
@@ -157,32 +209,17 @@
   color: #0f766e;
 }
 
-.footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
+.lock {
+  color: #5c6763;
 }
 
 .status {
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  padding: 3px 9px;
-  font-size: 12px;
+  padding: 2px 8px;
+  font-size: 11px;
   font-weight: 600;
-}
-
-.statusEnabled {
-  background: #e7f6f1;
-  color: #0f766e;
-}
-
-.statusDisabled {
-  background: #f1f3f2;
-  color: #5c6763;
 }
 
 .statusNeedsSetup {
@@ -204,19 +241,13 @@
   border: 0;
   background: transparent;
   padding: 0;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
-  color: #0f766e;
+  color: #3e6271;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .action:hover {
   text-decoration: underline;
-}
-
-.pending {
-  margin: 4px 0 0;
-  font-size: 12px;
-  line-height: 1.35;
-  color: #5c6763;
 }

@@ -7,6 +7,7 @@ import {
   AdminPageHeader,
   adminBtnPrimaryClass,
   adminBtnSecondaryClass,
+  adminCardClass,
   adminFieldClass,
   adminTableCellClass,
   adminTableHeadRowClass,
@@ -3399,12 +3400,29 @@ export function AdminInitialSetup({
   const selectedVisual = selectedKey ? moduleVisual(selectedKey) : null;
   const SelectedIcon = selectedVisual?.icon;
 
+  const catalogPanel = (
+    <AdminModuleCatalogPanel
+      rows={setupCatalog}
+      canChange
+      savingKey={moduleSavingKey}
+      pendingEnableKey={pendingEnableKey}
+      filter={catalogFilter}
+      onFilterChange={setCatalogFilter}
+      onToggle={(key, enabled) => void handleCatalogToggle(key, enabled)}
+      onOpenSetup={openModule}
+      t={t}
+      dateLocale={dateLocale}
+      onRefresh={() => void load()}
+      refreshing={loading}
+    />
+  );
+
   return (
     <div className="space-y-4">
-      {!embedded || selectedKey ? (
+      {selectedKey ? (
         <AdminPageHeader
           title={t('admin.moduleSetupTitle')}
-          secondary={selectedKey ? labelFor(selectedKey) : t('admin.moduleSetupLead')}
+          secondary={labelFor(selectedKey)}
           action={
             <button
               type="button"
@@ -3416,17 +3434,8 @@ export function AdminInitialSetup({
             </button>
           }
         />
-      ) : (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            className={adminBtnSecondaryClass}
-            onClick={() => void load()}
-            disabled={loading}
-          >
-            {t('admin.is1Refresh')}
-          </button>
-        </div>
+      ) : embedded ? null : (
+        <p className="text-sm text-secondary">{t('admin.moduleSetupLead')}</p>
       )}
 
       {error ? (
@@ -3439,21 +3448,12 @@ export function AdminInitialSetup({
       ) : null}
 
       {!selectedKey ? (
-        loading ? (
+        loading && setupCatalog.length === 0 ? (
           <p className="text-sm text-muted">{t('admin.loading')}</p>
+        ) : embedded ? (
+          catalogPanel
         ) : (
-          <AdminModuleCatalogPanel
-            rows={setupCatalog}
-            canChange
-            savingKey={moduleSavingKey}
-            pendingEnableKey={pendingEnableKey}
-            filter={catalogFilter}
-            onFilterChange={setCatalogFilter}
-            onToggle={(key, enabled) => void handleCatalogToggle(key, enabled)}
-            onOpenSetup={openModule}
-            t={t}
-            dateLocale={dateLocale}
-          />
+          <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>{catalogPanel}</section>
         )
       ) : (
         <div className="space-y-4">

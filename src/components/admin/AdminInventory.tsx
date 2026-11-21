@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { Package } from 'lucide-react';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { ownerVisibleError } from '@/lib/ownerError';
@@ -56,7 +57,6 @@ import {
   AdminInlineAlert,
   AdminPrimaryButton,
   AdminSecondaryButton,
-  AdminMetricCard,
   AdminTableShell,
   AdminTabBar,
   adminCardClass,
@@ -381,22 +381,26 @@ export function AdminInventory({
         : 'sessions'
       : view;
 
+  const hasOverviewBreakdown =
+    Object.keys(overview.byOwnership).length > 0 ||
+    Object.keys(overview.byCondition).length > 0 ||
+    Object.keys(overview.byCategory).length > 0;
+
   return (
     <div className="space-y-4">
       {dialog}
-      <AdminPageHeader
-        title={t('admin.inventory')}
-        secondary={t('admin.invLead')}
-        action={
-          <AdminSecondaryButton type="button" disabled={busy || loading} onClick={() => void load()}>
-            {t('admin.invRefresh')}
-          </AdminSecondaryButton>
-        }
-      />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="max-w-2xl text-sm text-secondary">{t('admin.invLead')}</p>
+        <AdminSecondaryButton type="button" disabled={busy || loading} onClick={() => void load()}>
+          {t('admin.invRefresh')}
+        </AdminSecondaryButton>
+      </div>
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
       {success ? <AdminInlineAlert tone="success">{success}</AdminInlineAlert> : null}
 
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
       <AdminTabBar
+        aria-label={t('admin.inventory')}
         tabs={tabs}
         active={mainTab}
         onChange={(key) => {
@@ -412,73 +416,113 @@ export function AdminInventory({
 
       {!loading && view === 'overview' ? (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <AdminMetricCard label={t('admin.invMetricActive')} value={String(overview.activeAssets)} />
-            <AdminMetricCard
-              label={t('admin.invMetricStock')}
-              value={String(overview.stockSkuCount)}
-              secondary={t('admin.invStockNamesHint')}
-            />
-            <AdminMetricCard
-              label={t('admin.invMetricLowStock')}
-              value={String(overview.lowStockCount)}
-              alert={overview.lowStockCount > 0}
-            />
-            <AdminMetricCard
-              label={t('admin.invMetricSessions')}
-              value={String(overview.activeSessions)}
-              secondary={t('admin.invMetricReview', { n: String(overview.pendingReview) })}
-            />
+          <div className="grid grid-cols-2 gap-0 overflow-hidden rounded-[12px] border border-border md:grid-cols-4">
+            {(
+              [
+                {
+                  key: 'active',
+                  label: t('admin.invMetricActive'),
+                  value: overview.activeAssets,
+                  secondary: null as string | null,
+                  alert: false,
+                },
+                {
+                  key: 'stock',
+                  label: t('admin.invMetricStock'),
+                  value: overview.stockSkuCount,
+                  secondary: null,
+                  alert: false,
+                },
+                {
+                  key: 'low',
+                  label: t('admin.invMetricLowStock'),
+                  value: overview.lowStockCount,
+                  secondary: null,
+                  alert: overview.lowStockCount > 0,
+                },
+                {
+                  key: 'sessions',
+                  label: t('admin.invMetricSessions'),
+                  value: overview.activeSessions,
+                  secondary: t('admin.invMetricReview', { n: String(overview.pendingReview) }),
+                  alert: false,
+                },
+              ] as const
+            ).map((m, idx) => (
+              <div
+                key={m.key}
+                className={`px-3 py-3 ${
+                  idx > 0 ? 'border-t border-border md:border-t-0 md:border-l' : ''
+                }`}
+              >
+                <p className="text-xs text-muted">{m.label}</p>
+                <p
+                  className={`mt-1 text-2xl font-semibold tabular-nums leading-none ${
+                    m.alert ? 'text-danger' : 'text-foreground'
+                  }`}
+                >
+                  {m.value}
+                </p>
+                {m.secondary ? (
+                  <p className="mt-1 text-xs text-secondary">{m.secondary}</p>
+                ) : null}
+              </div>
+            ))}
           </div>
-          <div className="grid gap-3 md:grid-cols-3">
-            <div className={adminCardClass + ' p-4'}>
-              <h3 className="text-sm font-semibold">{t('admin.invByOwnership')}</h3>
-              <p className="text-xs text-muted">{t('admin.invByOwnershipHint')}</p>
-              <ul className="mt-2 space-y-1 text-sm">
-                {Object.entries(overview.byOwnership).map(([k, n]) => (
-                  <li key={k} className="flex justify-between gap-2">
-                    <span className="text-secondary">{presentInventoryOwnership(k, t)}</span>
-                    <span className="tabular-nums">{n}</span>
-                  </li>
-                ))}
-                {Object.keys(overview.byOwnership).length === 0 ? (
-                  <li className="text-muted">{t('admin.invEmpty')}</li>
-                ) : null}
-              </ul>
-            </div>
-            <div className={adminCardClass + ' p-4'}>
-              <h3 className="text-sm font-semibold">{t('admin.invByCondition')}</h3>
-              <p className="text-xs text-muted">{t('admin.invByConditionHint')}</p>
-              <ul className="mt-2 space-y-1 text-sm">
-                {Object.entries(overview.byCondition).map(([k, n]) => (
-                  <li key={k} className="flex justify-between gap-2">
-                    <span className="text-secondary">{presentInventoryCondition(k, t)}</span>
-                    <span className="tabular-nums">{n}</span>
-                  </li>
-                ))}
-                {Object.keys(overview.byCondition).length === 0 ? (
-                  <li className="text-muted">{t('admin.invEmpty')}</li>
-                ) : null}
-              </ul>
-            </div>
-            <div className={adminCardClass + ' p-4'}>
-              <h3 className="text-sm font-semibold">{t('admin.invByCategory')}</h3>
-              <p className="text-xs text-muted">{t('admin.invByCategoryHint')}</p>
-              <ul className="mt-2 space-y-1 text-sm">
-                {Object.entries(overview.byCategory)
-                  .slice(0, 8)
-                  .map(([k, n]) => (
+
+          {hasOverviewBreakdown ? (
+            <div className="grid gap-4 md:grid-cols-3 md:gap-0 md:divide-x md:divide-border">
+              <div className="md:px-4 md:first:pl-0 md:last:pr-0">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {t('admin.invByOwnership')}
+                </h3>
+                <ul className="mt-2 space-y-1 text-sm">
+                  {Object.entries(overview.byOwnership).map(([k, n]) => (
                     <li key={k} className="flex justify-between gap-2">
-                      <span className="text-secondary truncate">{k}</span>
+                      <span className="text-secondary">{presentInventoryOwnership(k, t)}</span>
                       <span className="tabular-nums">{n}</span>
                     </li>
                   ))}
-                {Object.keys(overview.byCategory).length === 0 ? (
-                  <li className="text-muted">{t('admin.invEmpty')}</li>
-                ) : null}
-              </ul>
+                </ul>
+              </div>
+              <div className="md:px-4">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {t('admin.invByCondition')}
+                </h3>
+                <ul className="mt-2 space-y-1 text-sm">
+                  {Object.entries(overview.byCondition).map(([k, n]) => (
+                    <li key={k} className="flex justify-between gap-2">
+                      <span className="text-secondary">{presentInventoryCondition(k, t)}</span>
+                      <span className="tabular-nums">{n}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="md:px-4 md:last:pr-0">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {t('admin.invByCategory')}
+                </h3>
+                <ul className="mt-2 space-y-1 text-sm">
+                  {Object.entries(overview.byCategory)
+                    .slice(0, 8)
+                    .map(([k, n]) => (
+                      <li key={k} className="flex justify-between gap-2">
+                        <span className="truncate text-secondary">{k}</span>
+                        <span className="tabular-nums">{n}</span>
+                      </li>
+                    ))}
+                </ul>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
+              <span className="inline-flex h-14 w-14 items-center justify-center rounded-[14px] border border-border bg-surface-secondary/60 text-muted">
+                <Package className="h-7 w-7" aria-hidden strokeWidth={1.5} />
+              </span>
+              <p className="text-sm font-semibold text-foreground">{t('admin.invOverviewEmpty')}</p>
+              <p className="max-w-md text-xs text-muted">{t('admin.invOverviewEmptyHint')}</p>
+            </div>
+          )}
         </div>
       ) : null}
 
@@ -1728,6 +1772,7 @@ export function AdminInventory({
           ) : null}
         </div>
       ) : null}
+      </section>
     </div>
   );
 }

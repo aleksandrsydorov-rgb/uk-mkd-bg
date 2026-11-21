@@ -45,6 +45,7 @@ import {
 } from '@/components/ui/AppFilePicker';
 import { AdminMeetingElectionCandidates } from '@/components/admin/AdminMeetingElectionCandidates';
 import { AdminMeetingInvitationDispatch } from '@/components/admin/AdminMeetingInvitationDispatch';
+import { FileText, Search } from 'lucide-react';
 import {
   AdminCard,
   AdminEmptyState,
@@ -60,6 +61,7 @@ import {
   adminBtnPrimaryClass,
   adminBtnSecondaryClass,
   adminBtnTertiaryClass,
+  adminCardClass,
   adminFieldClass,
   adminModalHeaderClass,
   adminModalOverlayClass,
@@ -1214,10 +1216,11 @@ export function AdminDocumentsDecisions({
     { id: 'documents', label: t('docs.meetingFiles') },
   ];
 
+  const meetingsWorkplaceList = mode === 'meetings' && !selected;
   const pageTitle = selected
     ? selected.title
     : mode === 'meetings'
-      ? t('admin.navMeetings')
+      ? t('admin.moduleGeneralMeeting')
       : mode === 'decisions'
         ? t('admin.navDecisions')
         : mode === 'documents'
@@ -1226,32 +1229,161 @@ export function AdminDocumentsDecisions({
   const pageLead = selected
     ? undefined
     : mode === 'meetings'
-      ? t('docs.tabMeetings')
+      ? undefined
       : mode === 'decisions'
         ? t('docs.tabDecisions')
         : mode === 'documents'
           ? t('docs.tabDocuments')
           : t('admin.docsLead');
 
+  const meetingsCreateForm = showCreate && canWrite && showMeetings ? (
+    <div className="grid gap-2">
+      <label className="grid gap-1 text-sm font-medium text-foreground">
+        {t('docs.meetingType')}
+        <select
+          className={adminFieldClass}
+          value={form.meeting_type}
+          onChange={(e) => setForm({ ...form, meeting_type: e.target.value, is_urgent: e.target.value === 'URGENT' })}
+        >
+          <option value="EXTRAORDINARY">{t('docs.mcType_EXTRAORDINARY')}</option>
+          <option value="REPORTING">{t('docs.mcType_REPORTING')}</option>
+          <option value="REPORTING_ELECTION">{t('docs.mcType_REPORTING_ELECTION')}</option>
+          <option value="URGENT">{t('docs.mcType_URGENT')}</option>
+        </select>
+      </label>
+      <p className="text-xs text-muted">{t('docs.meetingTypeHint')}</p>
+      {renderAgendaTemplatePicker()}
+      <input className={adminFieldClass} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder={t('docs.generalMeeting')} />
+      <textarea className={adminFieldClass} rows={2} placeholder={t('docs.internalNotes')} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+      <input type="date" className={adminFieldClass} value={form.meeting_date} onChange={(e) => setForm({ ...form, meeting_date: e.target.value })} />
+      <input type="time" className={adminFieldClass} value={form.meeting_time} onChange={(e) => setForm({ ...form, meeting_time: e.target.value })} />
+      <input className={adminFieldClass} placeholder={t('docs.location')} value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
+      <select className={adminFieldClass} value={form.meeting_mode} onChange={(e) => setForm({ ...form, meeting_mode: e.target.value })}>
+        <option value="in_person">{t('docs.formatInPerson')}</option>
+        <option value="hybrid">{t('docs.formatHybrid')}</option>
+      </select>
+      <p className="text-xs text-muted">{form.meeting_mode === 'hybrid' ? t('docs.formatHybridHint') : t('docs.formatInPersonHint')}</p>
+      {form.meeting_mode === 'hybrid' ? (
+        <input className={adminFieldClass} placeholder={t('docs.hybridLink')} value={form.online_meeting_url} onChange={(e) => setForm({ ...form, online_meeting_url: e.target.value })} />
+      ) : null}
+      <label className="grid gap-1 text-sm text-foreground">
+        <span className="flex items-center gap-2">
+          <input type="checkbox" className="accent-accent" checked={form.is_urgent} onChange={(e) => setForm({ ...form, is_urgent: e.target.checked, meeting_type: e.target.checked ? 'URGENT' : form.meeting_type === 'URGENT' ? 'EXTRAORDINARY' : form.meeting_type })} />
+          {t('docs.urgentMeeting')}
+        </span>
+        <span className="pl-6 text-xs text-muted">{t('docs.urgentMeetingHint')}</span>
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => void createMeeting()} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+          {t('docs.createMeeting')}
+        </button>
+        <AdminSecondaryButton type="button" onClick={requestCloseCreate}>{t('common.cancel')}</AdminSecondaryButton>
+      </div>
+    </div>
+  ) : null;
+
+  const meetingsListBody = (
+    <>
+      {meetings.length === 0 ? (
+        <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 px-4 py-10 text-center">
+          <FileText className="h-10 w-10 text-muted" aria-hidden />
+          <p className="text-sm font-medium text-foreground">{t('docs.noMeetingsYet')}</p>
+        </div>
+      ) : visibleMeetings.length === 0 ? (
+        <div className="flex min-h-[10rem] flex-col items-center justify-center px-4 py-8 text-center">
+          <p className="text-sm font-medium text-foreground">{t('admin.noAptsFilter')}</p>
+        </div>
+      ) : (
+        <>
+          <div className="space-y-2 md:hidden">
+            {visibleMeetings.map((m) => {
+              const count = participants.filter((p) => p.meeting_id === m.id).length;
+              const ideal = formatIdealPartsPercent(m.represented_ideal_parts_percent, locale);
+              const when = `${formatOwnerDate(m.meeting_date, locale)}${m.meeting_time ? ` · ${m.meeting_time.slice(0, 5)}` : ''}`;
+              return (
+                <button key={m.id} type="button" onClick={() => requestDiscardCreate({ type: 'openMeeting', id: m.id })} className="w-full rounded-[14px] border border-border bg-surface p-3 text-left shadow-card">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-xs text-muted">{when}</span>
+                    <StatusBadge label={labelMeetingWorkflowStatus(m, t, isUpcomingMeeting(m))} tone={meetingTone(m)} />
+                  </div>
+                  <div className="mt-1 truncate text-sm font-medium text-foreground">{m.title}</div>
+                  <div className="mt-1 text-xs text-secondary">{t('docs.gmParticipantsN', { n: count })}</div>
+                  {ideal ? <div className="text-xs text-muted">{t('docs.representedRaw', { n: ideal })}</div> : null}
+                </button>
+              );
+            })}
+          </div>
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full min-w-[720px] text-sm">
+              <thead>
+                <tr className={adminTableHeadRowClass}>
+                  <th className={adminTableCellClass}>{t('docs.date')}</th>
+                  <th className={adminTableCellClass}>{t('account.subject')}</th>
+                  <th className={adminTableCellClass}>{t('admin.status')}</th>
+                  <th className={adminTableCellClass}>{t('docs.tabParticipants')}</th>
+                  <th className={adminTableCellClass}></th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleMeetings.map((m) => {
+                  const count = participants.filter((p) => p.meeting_id === m.id).length;
+                  const ideal = formatIdealPartsPercent(m.represented_ideal_parts_percent, locale);
+                  return (
+                    <tr key={m.id} className={adminTableRowClass}>
+                      <td className={`${adminTableCellClass} whitespace-nowrap text-xs text-muted`}>
+                        {formatOwnerDate(m.meeting_date, locale)}
+                        {m.meeting_time ? ` · ${m.meeting_time.slice(0, 5)}` : ''}
+                      </td>
+                      <td className={adminTableCellClass}>
+                        <div className="max-w-md truncate font-medium text-foreground">{m.title}</div>
+                        {m.location ? <div className="max-w-md truncate text-xs text-muted">{m.location}</div> : null}
+                      </td>
+                      <td className={adminTableCellClass}>
+                        <StatusBadge label={labelMeetingWorkflowStatus(m, t, isUpcomingMeeting(m))} tone={meetingTone(m)} />
+                      </td>
+                      <td className={`${adminTableCellClass} text-secondary`}>
+                        <div>{t('docs.gmParticipantsN', { n: count })}</div>
+                        {ideal ? <div className="text-xs text-muted">{t('docs.representedRaw', { n: ideal })}</div> : null}
+                      </td>
+                      <td className={adminTableCellClass}>
+                        <button type="button" className={adminBtnTertiaryClass} onClick={() => requestDiscardCreate({ type: 'openMeeting', id: m.id })}>
+                          {t('docs.gmDetails')}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </>
+  );
+
   return (
-    <div className="min-w-0 space-y-6">
-      <AdminPageHeader
-        title={pageTitle}
-        secondary={pageLead}
-        action={selected ? (
-          <AdminSecondaryButton type="button" onClick={() => { setSelectedId(null); setDetailTab('info'); setShowCreate(false); }}>
-            {t('common.back')}
-          </AdminSecondaryButton>
-        ) : showCreate && canWrite && showMeetings ? (
-          <AdminSecondaryButton type="button" onClick={requestCloseCreate}>
-            {t('common.cancel')}
-          </AdminSecondaryButton>
-        ) : canWrite && showMeetings ? (
-          <AdminPrimaryButton type="button" onClick={openCreateForm}>
-            {t('docs.newMeeting')}
-          </AdminPrimaryButton>
-        ) : undefined}
-      />
+    <div className={`min-w-0 ${meetingsWorkplaceList ? 'space-y-4' : 'space-y-6'}`}>
+      {meetingsWorkplaceList ? (
+        <p className="text-sm text-secondary">{t('admin.meetingsLead')}</p>
+      ) : (
+        <AdminPageHeader
+          title={pageTitle}
+          secondary={pageLead}
+          action={selected ? (
+            <AdminSecondaryButton type="button" onClick={() => { setSelectedId(null); setDetailTab('info'); setShowCreate(false); }}>
+              {t('common.back')}
+            </AdminSecondaryButton>
+          ) : showCreate && canWrite && showMeetings ? (
+            <AdminSecondaryButton type="button" onClick={requestCloseCreate}>
+              {t('common.cancel')}
+            </AdminSecondaryButton>
+          ) : canWrite && showMeetings ? (
+            <AdminPrimaryButton type="button" onClick={openCreateForm}>
+              {t('docs.newMeeting')}
+            </AdminPrimaryButton>
+          ) : undefined}
+        />
+      )}
       {!canWrite ? <AdminInlineAlert tone="warning">{t('docs.noWrite')}</AdminInlineAlert> : null}
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
       {confirmDialog}
@@ -1259,54 +1391,38 @@ export function AdminDocumentsDecisions({
       {!selected ? (
         <>
           {showMeetings ? (
+          meetingsWorkplaceList ? (
+          <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+            {showCreate && canWrite ? (
+              meetingsCreateForm
+            ) : (
+              <>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <label className="relative min-w-0 flex-1">
+                    <span className="sr-only">{t('docs.searchMeeting')}</span>
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+                    <input
+                      className={`${adminFieldClass} pl-9`}
+                      placeholder={t('docs.searchMeeting')}
+                      value={meetingSearch}
+                      onChange={(e) => setMeetingSearch(e.target.value)}
+                    />
+                  </label>
+                  {canWrite ? (
+                    <AdminPrimaryButton type="button" className="shrink-0" onClick={openCreateForm}>
+                      {t('docs.newMeeting')}
+                    </AdminPrimaryButton>
+                  ) : null}
+                </div>
+                {meetingsListBody}
+              </>
+            )}
+          </section>
+          ) : (
           <section className="space-y-3">
             {mode ? null : <h3 className="text-sm font-semibold text-foreground">{t('docs.tabMeetings')}</h3>}
             {showCreate && canWrite ? (
-              <AdminCard pad>
-                <div className="grid gap-2">
-                  <label className="grid gap-1 text-sm font-medium text-foreground">
-                    {t('docs.meetingType')}
-                    <select
-                      className={adminFieldClass}
-                      value={form.meeting_type}
-                      onChange={(e) => setForm({ ...form, meeting_type: e.target.value, is_urgent: e.target.value === 'URGENT' })}
-                    >
-                      <option value="EXTRAORDINARY">{t('docs.mcType_EXTRAORDINARY')}</option>
-                      <option value="REPORTING">{t('docs.mcType_REPORTING')}</option>
-                      <option value="REPORTING_ELECTION">{t('docs.mcType_REPORTING_ELECTION')}</option>
-                      <option value="URGENT">{t('docs.mcType_URGENT')}</option>
-                    </select>
-                  </label>
-                  <p className="text-xs text-muted">{t('docs.meetingTypeHint')}</p>
-                  {renderAgendaTemplatePicker()}
-                  <input className={adminFieldClass} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder={t('docs.generalMeeting')} />
-                  <textarea className={adminFieldClass} rows={2} placeholder={t('docs.internalNotes')} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-                  <input type="date" className={adminFieldClass} value={form.meeting_date} onChange={(e) => setForm({ ...form, meeting_date: e.target.value })} />
-                  <input type="time" className={adminFieldClass} value={form.meeting_time} onChange={(e) => setForm({ ...form, meeting_time: e.target.value })} />
-                  <input className={adminFieldClass} placeholder={t('docs.location')} value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
-                  <select className={adminFieldClass} value={form.meeting_mode} onChange={(e) => setForm({ ...form, meeting_mode: e.target.value })}>
-                    <option value="in_person">{t('docs.formatInPerson')}</option>
-                    <option value="hybrid">{t('docs.formatHybrid')}</option>
-                  </select>
-                  <p className="text-xs text-muted">{form.meeting_mode === 'hybrid' ? t('docs.formatHybridHint') : t('docs.formatInPersonHint')}</p>
-                  {form.meeting_mode === 'hybrid' ? (
-                    <input className={adminFieldClass} placeholder={t('docs.hybridLink')} value={form.online_meeting_url} onChange={(e) => setForm({ ...form, online_meeting_url: e.target.value })} />
-                  ) : null}
-                  <label className="grid gap-1 text-sm text-foreground">
-                    <span className="flex items-center gap-2">
-                      <input type="checkbox" className="accent-accent" checked={form.is_urgent} onChange={(e) => setForm({ ...form, is_urgent: e.target.checked, meeting_type: e.target.checked ? 'URGENT' : form.meeting_type === 'URGENT' ? 'EXTRAORDINARY' : form.meeting_type })} />
-                      {t('docs.urgentMeeting')}
-                    </span>
-                    <span className="pl-6 text-xs text-muted">{t('docs.urgentMeetingHint')}</span>
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" disabled={busy} onClick={() => void createMeeting()} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
-                      {t('docs.createMeeting')}
-                    </button>
-                    <AdminSecondaryButton type="button" onClick={requestCloseCreate}>{t('common.cancel')}</AdminSecondaryButton>
-                  </div>
-                </div>
-              </AdminCard>
+              <AdminCard pad>{meetingsCreateForm}</AdminCard>
             ) : (
               <>
             <AdminFilterBar>
@@ -1384,6 +1500,7 @@ export function AdminDocumentsDecisions({
               </>
             )}
           </section>
+          )
           ) : null}
 
           {showDecisionsList ? (

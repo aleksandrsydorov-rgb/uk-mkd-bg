@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { CheckCircle2, ChevronDown, ChevronUp, CircleDot, Clock } from 'lucide-react';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { labelCategory, labelPriority } from '@/i18n/labels';
@@ -15,16 +16,17 @@ import {
 } from '@/lib/workOrders';
 import type { ClaimableSystemWorkOrder } from '@/lib/internet';
 import {
-  AdminPageHeader,
   AdminCard,
   AdminEmptyState,
   AdminInlineAlert,
   AdminPrimaryButton,
   AdminSecondaryButton,
+  adminCardClass,
   adminFieldClass,
   adminFormPanelClass,
 } from '@/components/admin/AdminUi';
 import { StatusBadge } from '@/components/account/ownerUi';
+import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 
 function statusTone(status: string): 'warning' | 'info' | 'success' | 'danger' | 'neutral' {
   if (status === 'open') return 'warning';
@@ -32,6 +34,31 @@ function statusTone(status: string): 'warning' | 'info' | 'success' | 'danger' |
   if (status === 'completed') return 'success';
   if (status === 'cancelled') return 'danger';
   return 'neutral';
+}
+
+type PanelTab = 'tasks' | 'requests';
+type StatusTab = 'active' | 'completed' | 'all';
+
+function TaskStatusIcon({ status }: { status: string }) {
+  if (status === 'completed') {
+    return (
+      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-success-bg text-success">
+        <CheckCircle2 className="h-4 w-4" aria-hidden strokeWidth={1.75} />
+      </span>
+    );
+  }
+  if (status === 'in_progress') {
+    return (
+      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent-bg text-accent">
+        <Clock className="h-4 w-4" aria-hidden strokeWidth={1.75} />
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-secondary text-secondary">
+      <CircleDot className="h-4 w-4" aria-hidden strokeWidth={1.75} />
+    </span>
+  );
 }
 
 export function AdminMyTasks({
@@ -51,6 +78,9 @@ export function AdminMyTasks({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [completeId, setCompleteId] = useState<string | null>(null);
   const [completionNote, setCompletionNote] = useState('');
+  const [panelTab, setPanelTab] = useState<PanelTab>('tasks');
+  const [statusTab, setStatusTab] = useState<StatusTab>('active');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -65,7 +95,6 @@ export function AdminMyTasks({
         profileRes.error &&
         !isMissingRelation(profileRes.error, 'get_my_work_claim_profile')
       ) {
-        // Profile RPC may be missing before migration; keep nav usable.
         setCanSelfClaim(false);
       }
 
@@ -137,6 +166,40 @@ export function AdminMyTasks({
     return t('admin.woPriorityNormal');
   }
 
+  function instructionsLine(text: string | null | undefined) {
+    const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+    if (!value) return null;
+    return t('admin.woInstructionsLine', { text: value });
+  }
+
+  const visibleTasks = useMemo(() => {
+    if (statusTab === 'all') return rows;
+    if (statusTab === 'completed') return rows.filter((r) => r.status === 'completed');
+    return rows.filter((r) => r.status === 'open' || r.status === 'in_progress');
+  }, [rows, statusTab]);
+
+  const statusTabs = useMemo(
+    () =>
+      [
+        { id: 'active' as const, label: t('admin.woTabActive') },
+        { id: 'completed' as const, label: t('admin.woTabCompleted') },
+        { id: 'all' as const, label: t('admin.woTabAll') },
+      ] as const,
+    [t],
+  );
+
+  const panelTabs = useMemo(
+    () => [
+      { id: 'tasks', label: t('admin.myTasks') },
+      {
+        id: 'requests',
+        label: t('admin.availableRequests'),
+        count: canSelfClaim && claimable.length > 0 ? claimable.length : undefined,
+      },
+    ],
+    [t, canSelfClaim, claimable.length],
+  );
+
   async function handleClaim(requestId: number) {
     setError(null);
     setBusyId(`claim-${requestId}`);
@@ -149,6 +212,8 @@ export function AdminMyTasks({
         throw key ? new Error(t(key)) : rpcErr;
       }
       await load();
+      setPanelTab('tasks');
+      setStatusTab('active');
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
     } finally {
@@ -165,6 +230,8 @@ export function AdminMyTasks({
       });
       if (rpcErr) throw rpcErr;
       await load();
+      setStatusTab('active');
+      setExpandedId(workOrderId);
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
     } finally {
@@ -204,12 +271,11 @@ export function AdminMyTasks({
       });
       if (rpcErr) throw rpcErr;
       const propertyId = Number(
-        (woMeta as { target_property_id?: number | null } | null)?.target_property_id ?? 0
+        (woMeta as { target_property_id?: number | null } | null)?.target_property_id ?? 0,
       );
       const internetAction = String(
-        (woMeta as { internet_action?: string | null } | null)?.internet_action ?? ''
+        (woMeta as { internet_action?: string | null } | null)?.internet_action ?? '',
       ).trim();
-      // Owner-scoped subscription change only (enable/disable WO). Not debt collection.
       if (propertyId > 0 && (internetAction === 'enable' || internetAction === 'disable')) {
         void import('@/lib/email/eventProducers')
           .then(({ notifyPropertyOwnersEvent }) =>
@@ -218,7 +284,7 @@ export function AdminMyTasks({
               propertyId,
               entityId: `inet_wo:${woId}:${internetAction}`,
               payload: { work_order_id: woId, internet_action: internetAction },
-            })
+            }),
           )
           .catch(() => undefined);
       }
@@ -232,9 +298,24 @@ export function AdminMyTasks({
     }
   }
 
+  function placeLine(row: Pick<MyWorkOrderRow, 'apartment_number' | 'location_description'>) {
+    const parts: string[] = [];
+    if (row.apartment_number) parts.push(`№ ${row.apartment_number}`);
+    if (row.location_description) parts.push(row.location_description);
+    return parts.length > 0 ? parts.join(' · ') : null;
+  }
+
+  function rowTimestamp(row: MyWorkOrderRow) {
+    if (row.status === 'completed' && row.completed_at) {
+      return formatOwnerDateTime(row.completed_at, locale);
+    }
+    if (row.scheduled_for) return formatOwnerDateTime(row.scheduled_for, locale);
+    return formatOwnerDateTime(row.created_at, locale);
+  }
+
   return (
-    <div className="min-w-0 space-y-6">
-      <AdminPageHeader title={t('admin.myTasks')} secondary={t('admin.myTasksLead')} />
+    <div className="min-w-0 space-y-4">
+      <p className="text-sm text-secondary">{t('admin.myTasksLead')}</p>
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
 
       {completeId ? (
@@ -268,185 +349,299 @@ export function AdminMyTasks({
         </AdminCard>
       ) : null}
 
-      <section className="space-y-3">
-        <div>
-          <h2 className="text-base font-semibold text-foreground">{t('admin.woSystemPool')}</h2>
-        </div>
-        {loading ? (
-          <p className="text-sm text-muted">{t('common.loading')}</p>
-        ) : systemPool.length === 0 ? (
-          <AdminEmptyState title={t('admin.woSystemEmpty')} />
-        ) : (
-          <div className="space-y-3">
-            {systemPool.map((row) => (
-              <AdminCard key={row.id} className="space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-foreground">{row.title}</p>
-                    {row.apartment_number ? (
-                      <p className="mt-1 text-sm text-secondary">№{row.apartment_number}</p>
-                    ) : null}
-                    {row.instructions ? (
-                      <p className="mt-2 text-sm text-secondary">{row.instructions}</p>
-                    ) : null}
-                  </div>
-                  <StatusBadge label={statusLabel(row.status)} tone={statusTone(row.status)} />
-                </div>
-                <AdminPrimaryButton
-                  type="button"
-                  disabled={busyId === `sys-${row.id}`}
-                  onClick={() => void handleClaimSystem(row.id)}
-                >
-                  {busyId === `sys-${row.id}` ? t('common.saving') : t('admin.woClaimSystem')}
-                </AdminPrimaryButton>
-              </AdminCard>
-            ))}
-          </div>
-        )}
-      </section>
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+        <SectionPanelTabs
+          aria-label={t('admin.myTasks')}
+          value={panelTab}
+          onChange={(id) => setPanelTab(id as PanelTab)}
+          items={panelTabs}
+        />
 
-      {canSelfClaim ? (
-        <section className="space-y-3">
-          <div>
-            <h2 className="text-base font-semibold text-foreground">{t('admin.availableRequests')}</h2>
-            <p className="mt-1 text-sm text-muted">{t('admin.availableRequestsLead')}</p>
-          </div>
-          {loading ? (
-            <p className="text-sm text-muted">{t('common.loading')}</p>
-          ) : claimable.length === 0 ? (
-            <AdminEmptyState title={t('admin.availableRequestsEmpty')} />
-          ) : (
-            <div className="space-y-3">
-              {claimable.map((row) => (
-                <AdminCard key={row.request_id} className="space-y-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-foreground">
-                        #{row.request_id}
-                        {row.subject ? ` · ${row.subject}` : ''}
-                      </p>
-                      <p className="mt-1 text-xs text-muted">
-                        {row.category ? labelCategory(row.category, t) : '—'}
-                        {row.priority ? ` · ${labelPriority(row.priority, t)}` : ''}
-                        {row.apartment_number ? ` · № ${row.apartment_number}` : ''}
-                      </p>
-                    </div>
-                    <p className="text-xs text-muted">{formatOwnerDateTime(row.created_at, locale)}</p>
-                  </div>
-                  {row.description ? (
-                    <p className="whitespace-pre-wrap text-sm text-secondary">{row.description}</p>
-                  ) : null}
-                  <dl className="grid gap-1 text-sm text-secondary sm:grid-cols-2">
-                    <div>
-                      <dt className="text-xs text-muted">{t('admin.woRequester')}</dt>
-                      <dd>{row.owner_name || '—'}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted">{t('admin.woPhone')}</dt>
-                      <dd>{row.owner_phone || '—'}</dd>
-                    </div>
-                  </dl>
-                  <AdminPrimaryButton
-                    type="button"
-                    disabled={busyId === `claim-${row.request_id}`}
-                    onClick={() => void handleClaim(row.request_id)}
-                  >
-                    {busyId === `claim-${row.request_id}`
-                      ? t('common.saving')
-                      : t('admin.woTakeIntoWork')}
-                  </AdminPrimaryButton>
-                </AdminCard>
-              ))}
-            </div>
-          )}
-        </section>
-      ) : null}
-
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-foreground">{t('admin.myTasks')}</h2>
-        {loading ? (
-          <p className="text-sm text-muted">{t('common.loading')}</p>
-        ) : rows.length === 0 ? (
-          <AdminEmptyState title={t('admin.woMyEmpty')} />
-        ) : (
-          <div className="space-y-3">
-            {rows.map((row) => (
-              <AdminCard key={row.id} className="space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-foreground">{row.title}</p>
-                    <p className="mt-1 text-xs text-muted">
-                      {priorityLabel(row.priority)}
-                      {row.apartment_number ? ` · № ${row.apartment_number}` : ''}
-                      {row.location_description ? ` · ${row.location_description}` : ''}
-                    </p>
-                  </div>
-                  <StatusBadge label={statusLabel(row.status)} tone={statusTone(row.status)} />
-                </div>
-                {row.instructions ? (
-                  <p className="whitespace-pre-wrap text-sm text-secondary">{row.instructions}</p>
-                ) : null}
-                {row.request_id != null ? (
-                  <div className="rounded-[12px] border border-border bg-surface-secondary/80 p-3 text-sm text-secondary">
-                    <p className="font-semibold text-foreground">{t('admin.woSourceContext')}</p>
-                    <dl className="mt-2 grid gap-1 sm:grid-cols-2">
-                      <div>
-                        <dt className="text-xs text-muted">{t('admin.woSourceRequestLabel')}</dt>
-                        <dd>
-                          #{row.request_id}
-                          {row.request_subject ? ` · ${row.request_subject}` : ''}
-                        </dd>
+        {panelTab === 'tasks' ? (
+          <div className="space-y-4">
+            {systemPool.length > 0 ? (
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {t('admin.woAvailableTasks')}
+                </h3>
+                <div className="space-y-2">
+                  {systemPool.map((row) => (
+                    <div
+                      key={row.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-border bg-surface-secondary/50 px-3 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-foreground">{row.title}</p>
+                        <p className="mt-0.5 text-xs text-muted">
+                          {priorityLabel(row.priority)}
+                          {row.apartment_number ? ` · № ${row.apartment_number}` : ''}
+                        </p>
+                        {instructionsLine(row.instructions) ? (
+                          <p className="mt-0.5 truncate text-xs text-secondary">
+                            {instructionsLine(row.instructions)}
+                          </p>
+                        ) : null}
                       </div>
+                      <AdminPrimaryButton
+                        type="button"
+                        disabled={busyId === `sys-${row.id}`}
+                        onClick={() => void handleClaimSystem(row.id)}
+                      >
+                        {busyId === `sys-${row.id}`
+                          ? t('common.saving')
+                          : t('admin.woClaimSystem')}
+                      </AdminPrimaryButton>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <div
+              role="tablist"
+              aria-label={t('admin.status')}
+              className="flex flex-wrap gap-2"
+            >
+              {statusTabs.map((tab) => {
+                const active = statusTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setStatusTab(tab.id)}
+                    className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                      active
+                        ? 'bg-accent text-white'
+                        : 'border border-border bg-surface text-secondary hover:bg-hover'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {loading ? (
+              <p className="text-sm text-muted">{t('common.loading')}</p>
+            ) : visibleTasks.length === 0 ? (
+              <AdminEmptyState
+                title={statusTab === 'all' ? t('admin.woMyEmpty') : t('admin.woEmptyFilter')}
+              />
+            ) : (
+              <div className="space-y-2">
+                {visibleTasks.map((row) => {
+                  const open = expandedId === row.id;
+                  const place = placeLine(row);
+                  return (
+                    <div
+                      key={row.id}
+                      className="overflow-hidden rounded-[12px] border border-border bg-surface"
+                    >
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        onClick={() => setExpandedId(open ? null : row.id)}
+                        className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-hover/40"
+                      >
+                        <TaskStatusIcon status={row.status} />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-foreground">
+                            {row.title}
+                          </p>
+                          <p className="mt-0.5 truncate text-xs text-muted">
+                            {priorityLabel(row.priority)}
+                            {place ? ` · ${place}` : ''}
+                          </p>
+                        </div>
+                        <StatusBadge
+                          label={statusLabel(row.status)}
+                          tone={statusTone(row.status)}
+                        />
+                        <span className="hidden shrink-0 text-xs text-muted sm:inline">
+                          {rowTimestamp(row)}
+                        </span>
+                        {open ? (
+                          <ChevronUp
+                            className="h-4 w-4 shrink-0 text-muted"
+                            aria-hidden
+                            strokeWidth={1.75}
+                          />
+                        ) : (
+                          <ChevronDown
+                            className="h-4 w-4 shrink-0 text-muted"
+                            aria-hidden
+                            strokeWidth={1.75}
+                          />
+                        )}
+                      </button>
+
+                      {open ? (
+                        <div className="space-y-3 border-t border-border px-3 py-3">
+                          <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                            <div className="sm:col-span-2">
+                              <dt className="text-xs text-muted">{t('admin.woInstructions')}</dt>
+                              <dd className="mt-0.5 whitespace-pre-wrap text-secondary">
+                                {row.instructions?.trim() || '—'}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs text-muted">{t('admin.aptGroupObject')}</dt>
+                              <dd className="mt-0.5 text-secondary">{place || '—'}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs text-muted">
+                                {t('admin.woSourceRequestLabel')}
+                              </dt>
+                              <dd className="mt-0.5 text-secondary">
+                                {row.request_id != null ? (
+                                  <span className="text-accent">
+                                    №{row.request_id}
+                                    {row.request_subject ? ` · ${row.request_subject}` : ''}
+                                  </span>
+                                ) : (
+                                  '—'
+                                )}
+                              </dd>
+                            </div>
+                            {row.requester_name || row.requester_phone ? (
+                              <>
+                                <div>
+                                  <dt className="text-xs text-muted">{t('admin.woRequester')}</dt>
+                                  <dd className="mt-0.5 text-secondary">
+                                    {row.requester_name || '—'}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt className="text-xs text-muted">{t('admin.woPhone')}</dt>
+                                  <dd className="mt-0.5 text-secondary">
+                                    {row.requester_phone || '—'}
+                                  </dd>
+                                </div>
+                              </>
+                            ) : null}
+                            {row.scheduled_for ? (
+                              <div>
+                                <dt className="text-xs text-muted">{t('admin.woSchedule')}</dt>
+                                <dd className="mt-0.5 text-secondary">
+                                  {formatOwnerDateTime(row.scheduled_for, locale)}
+                                </dd>
+                              </div>
+                            ) : null}
+                            {row.completed_at ? (
+                              <div>
+                                <dt className="text-xs text-muted">
+                                  {t('admin.woCompletedAt')}
+                                </dt>
+                                <dd className="mt-0.5 text-secondary">
+                                  {formatOwnerDateTime(row.completed_at, locale)}
+                                </dd>
+                              </div>
+                            ) : null}
+                            {row.completion_note ? (
+                              <div className="sm:col-span-2">
+                                <dt className="text-xs text-muted">
+                                  {t('admin.woCompletionNote')}
+                                </dt>
+                                <dd className="mt-0.5 whitespace-pre-wrap text-secondary">
+                                  {row.completion_note}
+                                </dd>
+                              </div>
+                            ) : null}
+                          </dl>
+
+                          {row.status === 'open' || row.status === 'in_progress' ? (
+                            <div className="flex flex-wrap gap-2">
+                              {row.status === 'open' ? (
+                                <AdminPrimaryButton
+                                  type="button"
+                                  disabled={busyId === row.id}
+                                  onClick={() => void handleStart(row.id)}
+                                >
+                                  {t('admin.woStart')}
+                                </AdminPrimaryButton>
+                              ) : null}
+                              {row.status === 'in_progress' ? (
+                                <AdminPrimaryButton
+                                  type="button"
+                                  disabled={busyId === row.id}
+                                  onClick={() => {
+                                    setCompleteId(row.id);
+                                    setCompletionNote('');
+                                  }}
+                                >
+                                  {t('admin.woComplete')}
+                                </AdminPrimaryButton>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">{t('admin.availableRequestsLead')}</p>
+            {loading ? (
+              <p className="text-sm text-muted">{t('common.loading')}</p>
+            ) : !canSelfClaim || claimable.length === 0 ? (
+              <AdminEmptyState title={t('admin.availableRequestsEmpty')} />
+            ) : (
+              <div className="space-y-2">
+                {claimable.map((row) => (
+                  <div
+                    key={row.request_id}
+                    className="space-y-3 rounded-[12px] border border-border bg-surface px-3 py-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground">
+                          #{row.request_id}
+                          {row.subject ? ` · ${row.subject}` : ''}
+                        </p>
+                        <p className="mt-1 text-xs text-muted">
+                          {row.category ? labelCategory(row.category, t) : '—'}
+                          {row.priority ? ` · ${labelPriority(row.priority, t)}` : ''}
+                          {row.apartment_number ? ` · № ${row.apartment_number}` : ''}
+                        </p>
+                      </div>
+                      <p className="text-xs text-muted">
+                        {formatOwnerDateTime(row.created_at, locale)}
+                      </p>
+                    </div>
+                    {row.description ? (
+                      <p className="whitespace-pre-wrap text-sm text-secondary">
+                        {row.description}
+                      </p>
+                    ) : null}
+                    <dl className="grid gap-1 text-sm text-secondary sm:grid-cols-2">
                       <div>
                         <dt className="text-xs text-muted">{t('admin.woRequester')}</dt>
-                        <dd>{row.requester_name || '—'}</dd>
+                        <dd>{row.owner_name || '—'}</dd>
                       </div>
                       <div>
                         <dt className="text-xs text-muted">{t('admin.woPhone')}</dt>
-                        <dd>{row.requester_phone || '—'}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-muted">{t('admin.woLocation')}</dt>
-                        <dd>{row.apartment_number ? `№ ${row.apartment_number}` : '—'}</dd>
+                        <dd>{row.owner_phone || '—'}</dd>
                       </div>
                     </dl>
+                    <AdminPrimaryButton
+                      type="button"
+                      disabled={busyId === `claim-${row.request_id}`}
+                      onClick={() => void handleClaim(row.request_id)}
+                    >
+                      {busyId === `claim-${row.request_id}`
+                        ? t('common.saving')
+                        : t('admin.woTakeIntoWork')}
+                    </AdminPrimaryButton>
                   </div>
-                ) : null}
-                {row.scheduled_for ? (
-                  <p className="text-xs text-muted">
-                    {t('admin.woSchedule')}: {formatOwnerDateTime(row.scheduled_for, locale)}
-                  </p>
-                ) : null}
-                {row.status === 'completed' && row.completion_note ? (
-                  <p className="text-sm text-secondary">
-                    {t('admin.woCompletionNote')}: {row.completion_note}
-                  </p>
-                ) : null}
-                <div className="flex flex-wrap gap-2">
-                  {row.status === 'open' ? (
-                    <AdminPrimaryButton
-                      type="button"
-                      disabled={busyId === row.id}
-                      onClick={() => void handleStart(row.id)}
-                    >
-                      {t('admin.woStart')}
-                    </AdminPrimaryButton>
-                  ) : null}
-                  {row.status === 'in_progress' ? (
-                    <AdminPrimaryButton
-                      type="button"
-                      disabled={busyId === row.id}
-                      onClick={() => {
-                        setCompleteId(row.id);
-                        setCompletionNote('');
-                      }}
-                    >
-                      {t('admin.woComplete')}
-                    </AdminPrimaryButton>
-                  ) : null}
-                </div>
-              </AdminCard>
-            ))}
+                ))}
+              </div>
+            )}
           </div>
         )}
       </section>

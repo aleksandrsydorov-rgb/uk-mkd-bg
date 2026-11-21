@@ -6,13 +6,48 @@
 export const TARIFF_KEYS = ['support_fee', 'capital_repair', 'water', 'electricity', 'internet'] as const;
 export type TariffKey = (typeof TARIFF_KEYS)[number];
 
-export const TARIFF_TABS = ['current', 'scheduled', 'history', 'annual_policy'] as const;
+/** Workplace tabs in «Тарифы» (one panel). Legacy aliases remain parseable for deep links. */
+export const TARIFF_PANEL_TABS = [
+  'support_fee',
+  'capital_repair',
+  'water',
+  'electricity',
+  'internet',
+  'history',
+] as const;
+export type TariffPanelTab = (typeof TARIFF_PANEL_TABS)[number];
+
+/** Includes legacy `current` / `scheduled` / `annual_policy` for URL compatibility. */
+export const TARIFF_TABS = [
+  ...TARIFF_PANEL_TABS,
+  'current',
+  'scheduled',
+  'annual_policy',
+] as const;
 export type TariffTab = (typeof TARIFF_TABS)[number];
 
 export function parseTariffTab(raw: string | null | undefined): TariffTab {
   return (TARIFF_TABS as readonly string[]).includes(String(raw ?? ''))
     ? (raw as TariffTab)
-    : 'current';
+    : 'support_fee';
+}
+
+/** Map URL tab (+ optional ?tariff=) onto a workplace panel tab. */
+export function resolveTariffPanelTab(
+  raw: string | null | undefined,
+  focusKey?: TariffKey | null,
+): TariffPanelTab {
+  const tab = parseTariffTab(raw);
+  if (tab === 'history') return 'history';
+  if (tab === 'annual_policy') return 'support_fee';
+  if (tab === 'current' || tab === 'scheduled') {
+    if (focusKey && (TARIFF_KEYS as readonly string[]).includes(focusKey)) return focusKey;
+    return 'support_fee';
+  }
+  if ((TARIFF_PANEL_TABS as readonly string[]).includes(tab as TariffPanelTab)) {
+    return tab as TariffPanelTab;
+  }
+  return 'support_fee';
 }
 
 export function parseTariffKey(raw: string | null | undefined): TariffKey | null {
@@ -30,8 +65,14 @@ export function buildTariffsHref(opts: {
   const pathname = opts.pathname ?? '/admin';
   const params = new URLSearchParams();
   params.set('section', 'тарифы');
-  const tab = parseTariffTab(opts.tab ?? 'current');
-  params.set('tab', tab);
+  if (opts.tab === 'annual_policy') {
+    params.set('tab', 'annual_policy');
+  } else {
+    params.set(
+      'tab',
+      resolveTariffPanelTab(opts.tab ?? opts.tariffKey ?? 'support_fee', opts.tariffKey ?? null),
+    );
+  }
   if (opts.tariffKey) params.set('tariff', opts.tariffKey);
   const ret = (opts.returnSearch ?? '').replace(/^\?/, '').trim();
   if (ret) params.set('return', ret);

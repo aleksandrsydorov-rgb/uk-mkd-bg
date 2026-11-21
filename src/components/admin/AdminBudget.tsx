@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -19,7 +19,6 @@ import {
   type BudgetYear,
 } from '@/lib/budget';
 import {
-  AdminPageHeader,
   AdminEmptyState,
   AdminInlineAlert,
   AdminPrimaryButton,
@@ -32,6 +31,15 @@ import {
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
 import { StatusBadge } from '@/components/account/ownerUi';
+import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import {
+  ArrowUpFromLine,
+  Coins,
+  Layers,
+  RefreshCw,
+} from 'lucide-react';
+
+type BudgetPanelTab = 'overview' | 'lines' | 'execution' | 'adjustments' | 'new';
 
 export function AdminBudget({
   supabase,
@@ -53,6 +61,7 @@ export function AdminBudget({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [panelTab, setPanelTab] = useState<BudgetPanelTab>('overview');
 
   const [newYear, setNewYear] = useState(String(new Date().getFullYear() + 1));
   const [decisionNote, setDecisionNote] = useState('');
@@ -205,8 +214,25 @@ export function AdminBudget({
   }, [execution]);
 
   const overspendCategories = useMemo(
-    () => execution.filter((row) => isBudgetOverspent(row.plan_remainder_eur ?? row.remaining_amount_eur)),
+    () =>
+      execution.filter((row) =>
+        isBudgetOverspent(row.plan_remainder_eur ?? row.remaining_amount_eur),
+      ),
     [execution],
+  );
+
+  const executionPct = useMemo(() => {
+    if (planTotals.planned <= 0) return 0;
+    return Math.min(100, Math.max(0, (planTotals.spent / planTotals.planned) * 100));
+  }, [planTotals.planned, planTotals.spent]);
+
+  const executionPctLabel = useMemo(
+    () =>
+      `${executionPct.toLocaleString(locale.startsWith('en') ? 'en-GB' : locale.startsWith('bg') ? 'bg-BG' : 'ru-RU', {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      })} %`,
+    [executionPct, locale],
   );
 
   async function createYear() {
@@ -223,7 +249,10 @@ export function AdminBudget({
       setSuccess(t('admin.budgetYearCreated'));
       const id = String((data as { id?: string })?.id ?? '');
       await loadYears();
-      if (id) setSelectedYearId(id);
+      if (id) {
+        setSelectedYearId(id);
+        setPanelTab('overview');
+      }
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
     } finally {
@@ -298,143 +327,252 @@ export function AdminBudget({
     }
   }
 
+  const canAdjust =
+    selectedYear?.status === 'published' || selectedYear?.status === 'adopted';
+
+  const tabItems = [
+    { id: 'overview', label: t('admin.budgetTabOverview') },
+    { id: 'lines', label: t('admin.budgetLines') },
+    { id: 'execution', label: t('admin.budgetTabExecution') },
+    { id: 'adjustments', label: t('admin.budgetAdjustments') },
+    { id: 'new', label: t('admin.budgetTabNew') },
+  ];
+
   if (!canSee) {
     return (
       <div className="space-y-4">
-        <AdminPageHeader title={t('admin.budget')} secondary={t('admin.budgetLead')} />
         <AdminInlineAlert tone="warning">{t('admin.errNoAccess')}</AdminInlineAlert>
       </div>
     );
   }
 
   return (
-    <div className="space-y-5">
-      <AdminPageHeader title={t('admin.budget')} secondary={t('admin.budgetLead')} />
+    <div className="space-y-4">
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
       {success ? <AdminInlineAlert tone="success">{success}</AdminInlineAlert> : null}
 
-      <section className={`${adminCardClass} space-y-3 p-4`}>
-        <h3 className="text-sm font-semibold">{t('admin.budgetYears')}</h3>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="grid gap-1 text-xs text-secondary">
-            {t('admin.budgetNewYear')}
-            <input
-              className={adminFieldClass}
-              type="number"
-              value={newYear}
-              onChange={(e) => setNewYear(e.target.value)}
-            />
-          </label>
-          <AdminPrimaryButton type="button" disabled={busy} onClick={() => void createYear()}>
-            {t('admin.budgetCreateYear')}
-          </AdminPrimaryButton>
-          <label className="grid gap-1 text-xs text-secondary">
-            {t('admin.budgetSelectYear')}
-            <select
-              className={adminFieldClass}
-              value={selectedYearId}
-              onChange={(e) => setSelectedYearId(e.target.value)}
-            >
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            className={`${adminFieldClass} min-w-[6.5rem]`}
+            value={selectedYearId}
+            aria-label={t('admin.budgetSelectYear')}
+            onChange={(e) => setSelectedYearId(e.target.value)}
+          >
+            {years.length === 0 ? (
               <option value="">{t('admin.budgetSelectYear')}</option>
-              {years.map((y) => (
-                <option key={y.id} value={y.id}>
-                  {y.calendar_year} · {statusLabel(y.status)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <AdminSecondaryButton type="button" disabled={busy || loading} onClick={() => void load()}>
+            ) : null}
+            {years.map((y) => (
+              <option key={y.id} value={y.id}>
+                {y.calendar_year}
+              </option>
+            ))}
+          </select>
+          {selectedYear ? (
+            <StatusBadge
+              label={statusLabel(selectedYear.status)}
+              tone={budgetStatusTone(selectedYear.status)}
+            />
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedYear?.status === 'draft' ? (
+            <AdminPrimaryButton type="button" disabled={busy} onClick={() => void setStatus('published')}>
+              {t('admin.budgetPublish')}
+            </AdminPrimaryButton>
+          ) : null}
+          {selectedYear?.status === 'published' ? (
+            <>
+              <AdminSecondaryButton type="button" disabled={busy} onClick={() => void setStatus('draft')}>
+                {t('admin.budgetReopen')}
+              </AdminSecondaryButton>
+              <label className="grid min-w-[10rem] flex-1 gap-1 text-xs text-secondary sm:min-w-[12rem]">
+                {t('admin.budgetDecisionNote')}
+                <input
+                  className={adminFieldClass}
+                  value={decisionNote}
+                  onChange={(e) => setDecisionNote(e.target.value)}
+                  placeholder={t('admin.budgetDecisionNotePh')}
+                />
+              </label>
+              <AdminPrimaryButton type="button" disabled={busy} onClick={() => void setStatus('adopted')}>
+                {t('admin.budgetAdopt')}
+              </AdminPrimaryButton>
+            </>
+          ) : null}
+          <AdminSecondaryButton
+            type="button"
+            disabled={busy || loading}
+            onClick={() => void load()}
+            className="inline-flex items-center gap-1.5"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden strokeWidth={2} />
             {t('admin.secRefresh')}
           </AdminSecondaryButton>
+          {selectedYear?.status === 'adopted' ? (
+            <AdminSecondaryButton type="button" disabled={busy} onClick={() => void setStatus('closed')}>
+              {t('admin.budgetClose')}
+            </AdminSecondaryButton>
+          ) : null}
         </div>
-      </section>
+      </div>
 
-      {loading ? (
-        <p className="text-sm text-muted">{t('common.loading')}</p>
-      ) : !selectedYear ? (
-        <AdminEmptyState title={t('admin.budgetEmpty')} />
-      ) : (
-        <>
-          <section className={`${adminCardClass} space-y-3 p-4`}>
-            <div className="flex flex-wrap items-center gap-3">
-              <h3 className="text-base font-semibold">
-                {t('admin.budgetYearTitle', { y: String(selectedYear.calendar_year) })}
-              </h3>
-              <StatusBadge
-                label={statusLabel(selectedYear.status)}
-                tone={budgetStatusTone(selectedYear.status)}
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-4`}>
+        <SectionPanelTabs
+          aria-label={t('admin.budget')}
+          value={panelTab}
+          onChange={(id) => setPanelTab(id as BudgetPanelTab)}
+          items={tabItems}
+        />
+
+        {loading ? (
+          <p className="text-sm text-muted">{t('common.loading')}</p>
+        ) : panelTab === 'new' ? (
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold text-foreground">{t('admin.budgetTabNew')}</h3>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="grid gap-1 text-xs text-secondary">
+                {t('admin.budgetNewYear')}
+                <input
+                  className={adminFieldClass}
+                  type="number"
+                  value={newYear}
+                  onChange={(e) => setNewYear(e.target.value)}
+                />
+              </label>
+              <AdminPrimaryButton type="button" disabled={busy} onClick={() => void createYear()}>
+                {t('admin.budgetCreateYear')}
+              </AdminPrimaryButton>
+            </div>
+          </div>
+        ) : !selectedYear ? (
+          <AdminEmptyState title={t('admin.budgetEmpty')} />
+        ) : panelTab === 'overview' ? (
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <OverviewKpi
+                icon={<Layers className="h-5 w-5" aria-hidden strokeWidth={2} />}
+                iconClass="bg-accent/15 text-accent"
+                label={t('admin.budgetPlanned')}
+                value={moneyEur(planTotals.planned)}
+              />
+              <OverviewKpi
+                icon={<ArrowUpFromLine className="h-5 w-5" aria-hidden strokeWidth={2} />}
+                iconClass="bg-accent/15 text-accent"
+                label={t('admin.budgetExpensesKpi')}
+                value={moneyEur(planTotals.spent)}
+              />
+              <OverviewKpi
+                icon={<Coins className="h-5 w-5" aria-hidden strokeWidth={2} />}
+                iconClass="bg-emerald-600/15 text-emerald-700"
+                label={t('admin.budgetPlanRemainder')}
+                value={moneyEur(planTotals.remainder)}
               />
             </div>
-            <div className="flex flex-wrap gap-2">
-              {selectedYear.status === 'draft' ? (
-                <AdminPrimaryButton type="button" disabled={busy} onClick={() => void setStatus('published')}>
-                  {t('admin.budgetPublish')}
-                </AdminPrimaryButton>
-              ) : null}
-              {selectedYear.status === 'published' ? (
-                <>
-                  <AdminSecondaryButton type="button" disabled={busy} onClick={() => void setStatus('draft')}>
-                    {t('admin.budgetReopen')}
-                  </AdminSecondaryButton>
-                  <label className="grid min-w-[12rem] flex-1 gap-1 text-xs text-secondary">
-                    {t('admin.budgetDecisionNote')}
-                    <input
-                      className={adminFieldClass}
-                      value={decisionNote}
-                      onChange={(e) => setDecisionNote(e.target.value)}
-                      placeholder={t('admin.budgetDecisionNotePh')}
-                    />
-                  </label>
-                  <AdminPrimaryButton type="button" disabled={busy} onClick={() => void setStatus('adopted')}>
-                    {t('admin.budgetAdopt')}
-                  </AdminPrimaryButton>
-                </>
-              ) : null}
-              {selectedYear.status === 'adopted' ? (
-                <AdminSecondaryButton type="button" disabled={busy} onClick={() => void setStatus('closed')}>
-                  {t('admin.budgetClose')}
-                </AdminSecondaryButton>
-              ) : null}
+            <p className="text-xs text-muted">{t('admin.budgetPlanRemainderHint')}</p>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {t('admin.budgetPlanExecution')}
+                </h3>
+                <span className="text-sm font-semibold tabular-nums text-foreground">
+                  {executionPctLabel}
+                </span>
+              </div>
+              <div
+                className="h-2.5 overflow-hidden rounded-full bg-border/70"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(executionPct)}
+                aria-label={t('admin.budgetPlanExecution')}
+              >
+                <div
+                  className="h-full rounded-full bg-accent transition-[width]"
+                  style={{ width: `${executionPct}%` }}
+                />
+              </div>
             </div>
-          </section>
 
-          <section className="space-y-3">
-            <h3 className="text-sm font-semibold">{t('admin.budgetLines')}</h3>
-            <AdminTableShell>
-              <table className="w-full min-w-[40rem] text-sm">
-                <thead>
-                  <tr className={adminTableHeadRowClass}>
-                    <th className={adminTableCellClass}>{t('admin.budgetCategory')}</th>
-                    <th className={adminTableCellClass}>{t('admin.budgetPlanned')}</th>
-                    <th className={adminTableCellClass} />
-                  </tr>
-                </thead>
-                <tbody>
-                  {lines.map((line) => (
-                    <BudgetLineEditor
-                      key={line.id}
-                      line={line}
-                      editable={selectedYear.status === 'draft'}
-                      busy={busy}
-                      onSave={(amount, note) => void saveLine(line.category_id, amount, note)}
-                      saveLabel={t('common.save')}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            </AdminTableShell>
-          </section>
-
-          <section className="space-y-3">
-            <h3 className="text-sm font-semibold">{t('admin.budgetExecution')}</h3>
-            <p className="text-xs text-secondary">
-              {t('admin.budgetExecutionTotals', {
-                p: moneyEur(planTotals.planned),
-                a: moneyEur(planTotals.spent),
-                r: moneyEur(planTotals.remainder),
-              })}
-            </p>
-            <p className="text-xs text-secondary">{t('admin.budgetPlanRemainderHint')}</p>
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold text-foreground">
+                {t('admin.budgetOverspendTitle')}
+              </h3>
+              {overspendCategories.length === 0 ? (
+                <AdminEmptyState title={t('admin.budgetOverspendEmpty')} />
+              ) : (
+                <AdminTableShell>
+                  <table className="w-full min-w-[36rem] text-sm">
+                    <thead>
+                      <tr className={adminTableHeadRowClass}>
+                        <th className={adminTableCellClass}>{t('admin.budgetCategory')}</th>
+                        <th className={adminTableCellClass}>{t('admin.budgetPlanned')}</th>
+                        <th className={adminTableCellClass}>{t('admin.budgetExpensesKpi')}</th>
+                        <th className={adminTableCellClass}>{t('admin.budgetDeviation')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {overspendCategories.map((row) => {
+                        const remainder = Number(
+                          row.plan_remainder_eur ?? row.remaining_amount_eur,
+                        );
+                        const spent = Number(row.total_expenses_eur ?? row.actual_amount_eur ?? 0);
+                        return (
+                          <tr key={row.category_id} className={adminTableRowClass}>
+                            <td className={adminTableCellClass}>{row.category_name_ru}</td>
+                            <td className={`${adminTableCellClass} tabular-nums`}>
+                              {moneyEur(row.planned_amount_eur)}
+                            </td>
+                            <td className={`${adminTableCellClass} tabular-nums`}>
+                              {moneyEur(spent)}
+                            </td>
+                            <td className={adminTableCellClass}>
+                              <span className="inline-flex rounded-full bg-warning-bg px-2.5 py-0.5 text-xs font-semibold tabular-nums text-warning">
+                                {moneyEur(remainder)}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </AdminTableShell>
+              )}
+            </div>
+          </div>
+        ) : panelTab === 'lines' ? (
+          <div className="space-y-3">
+            {lines.length === 0 ? (
+              <AdminEmptyState title={t('admin.budgetEmpty')} />
+            ) : (
+              <AdminTableShell>
+                <table className="w-full min-w-[40rem] text-sm">
+                  <thead>
+                    <tr className={adminTableHeadRowClass}>
+                      <th className={adminTableCellClass}>{t('admin.budgetCategory')}</th>
+                      <th className={adminTableCellClass}>{t('admin.budgetPlanned')}</th>
+                      <th className={adminTableCellClass} />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lines.map((line) => (
+                      <BudgetLineEditor
+                        key={line.id}
+                        line={line}
+                        editable={selectedYear.status === 'draft'}
+                        busy={busy}
+                        onSave={(amount, note) => void saveLine(line.category_id, amount, note)}
+                        saveLabel={t('common.save')}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </AdminTableShell>
+            )}
+          </div>
+        ) : panelTab === 'execution' ? (
+          <div className="space-y-3">
             {isBudgetOverspent(planTotals.remainder) ? (
               <AdminInlineAlert tone="warning">
                 {t('admin.budgetOverspendWarn', { r: moneyEur(planTotals.remainder) })}
@@ -465,80 +603,126 @@ export function AdminBudget({
                     return (
                       <tr key={row.category_id} className={adminTableRowClass}>
                         <td className={adminTableCellClass}>{row.category_name_ru}</td>
-                        <td className={adminTableCellClass}>{moneyEur(row.planned_amount_eur)}</td>
-                        <td className={adminTableCellClass}>{moneyEur(row.opening_amount_eur)}</td>
-                        <td className={adminTableCellClass}>{moneyEur(row.operational_amount_eur)}</td>
-                        <td className={adminTableCellClass}>{moneyEur(row.total_expenses_eur)}</td>
-                        <td className={`${adminTableCellClass}${over ? ' font-semibold text-warning' : ''}`}>
+                        <td className={`${adminTableCellClass} tabular-nums`}>
+                          {moneyEur(row.planned_amount_eur)}
+                        </td>
+                        <td className={`${adminTableCellClass} tabular-nums`}>
+                          {moneyEur(row.opening_amount_eur)}
+                        </td>
+                        <td className={`${adminTableCellClass} tabular-nums`}>
+                          {moneyEur(row.operational_amount_eur)}
+                        </td>
+                        <td className={`${adminTableCellClass} tabular-nums`}>
+                          {moneyEur(row.total_expenses_eur)}
+                        </td>
+                        <td
+                          className={`${adminTableCellClass} tabular-nums${
+                            over ? ' font-semibold text-warning' : ''
+                          }`}
+                        >
                           {moneyEur(remainder)}
                         </td>
-                        <td className={adminTableCellClass}>{moneyEur(row.adjustments_amount_eur)}</td>
+                        <td className={`${adminTableCellClass} tabular-nums`}>
+                          {moneyEur(row.adjustments_amount_eur)}
+                        </td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
             </AdminTableShell>
-          </section>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold text-foreground">{t('admin.budgetAdjTitle')}</h3>
+            {canAdjust ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="grid gap-1 text-xs text-secondary">
+                    {t('admin.budgetCategory')}
+                    <select
+                      className={adminFieldClass}
+                      value={adjCategoryId}
+                      onChange={(e) => setAdjCategoryId(e.target.value)}
+                    >
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {categoryLabel(c, locale)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-xs text-secondary">
+                    {t('admin.budgetAdjAmount')}
+                    <input
+                      className={adminFieldClass}
+                      type="number"
+                      step="0.01"
+                      value={adjAmount}
+                      onChange={(e) => setAdjAmount(e.target.value)}
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs text-secondary">
+                    {t('admin.budgetAdjReason')}
+                    <input
+                      className={adminFieldClass}
+                      value={adjReason}
+                      onChange={(e) => setAdjReason(e.target.value)}
+                    />
+                  </label>
+                </div>
+                <AdminPrimaryButton
+                  type="button"
+                  disabled={busy || !adjReason.trim() || !adjAmount}
+                  onClick={() => void createAdjustment()}
+                >
+                  {t('admin.budgetAdjCreate')}
+                </AdminPrimaryButton>
+              </>
+            ) : (
+              <p className="text-xs text-secondary">{t('admin.budgetAdjClosedHint')}</p>
+            )}
+            {adjustments.length > 0 ? (
+              <ul className="space-y-1 text-xs text-secondary">
+                {adjustments.slice(0, 20).map((a) => (
+                  <li key={a.id}>
+                    {moneyEur(a.amount_eur)} · {a.reason}
+                    {a.created_by_email ? ` · ${a.created_by_email}` : ''}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <AdminEmptyState title={t('admin.budgetAdjEmpty')} />
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
 
-          {(selectedYear.status === 'published' || selectedYear.status === 'adopted') && (
-            <section className={`${adminCardClass} space-y-3 p-4`}>
-              <h3 className="text-sm font-semibold">{t('admin.budgetAdjTitle')}</h3>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <label className="grid gap-1 text-xs text-secondary">
-                  {t('admin.budgetCategory')}
-                  <select
-                    className={adminFieldClass}
-                    value={adjCategoryId}
-                    onChange={(e) => setAdjCategoryId(e.target.value)}
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {categoryLabel(c, locale)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="grid gap-1 text-xs text-secondary">
-                  {t('admin.budgetAdjAmount')}
-                  <input
-                    className={adminFieldClass}
-                    type="number"
-                    step="0.01"
-                    value={adjAmount}
-                    onChange={(e) => setAdjAmount(e.target.value)}
-                  />
-                </label>
-                <label className="grid gap-1 text-xs text-secondary">
-                  {t('admin.budgetAdjReason')}
-                  <input
-                    className={adminFieldClass}
-                    value={adjReason}
-                    onChange={(e) => setAdjReason(e.target.value)}
-                  />
-                </label>
-              </div>
-              <AdminPrimaryButton
-                type="button"
-                disabled={busy || !adjReason.trim() || !adjAmount}
-                onClick={() => void createAdjustment()}
-              >
-                {t('admin.budgetAdjCreate')}
-              </AdminPrimaryButton>
-              {adjustments.length > 0 ? (
-                <ul className="space-y-1 text-xs text-secondary">
-                  {adjustments.slice(0, 20).map((a) => (
-                    <li key={a.id}>
-                      {moneyEur(a.amount_eur)} · {a.reason}
-                      {a.created_by_email ? ` · ${a.created_by_email}` : ''}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </section>
-          )}
-        </>
-      )}
+function OverviewKpi({
+  icon,
+  iconClass,
+  label,
+  value,
+}: {
+  icon: ReactNode;
+  iconClass: string;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className={`${adminCardClass} flex items-center gap-3 px-4 py-3 shadow-none`}>
+      <span
+        className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${iconClass}`}
+      >
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <div className="text-xs text-muted">{label}</div>
+        <div className="mt-1 text-xl font-semibold tabular-nums text-foreground">{value}</div>
+      </div>
     </div>
   );
 }

@@ -28,9 +28,13 @@ export function AdminUtilityRegisterFiltersBar({
   periodTo,
   extras,
   reset,
+  afterReset,
+  trailingActions,
   countLabel,
   primaryAction,
   hint,
+  /** No nested card chrome — for use inside a parent workplace panel. */
+  embedded = false,
 }: {
   search?: {
     value: string;
@@ -67,6 +71,10 @@ export function AdminUtilityRegisterFiltersBar({
     disabled?: boolean;
     onClick: () => void;
   };
+  /** Compact content after reset in the same filter group (e.g. shown count). */
+  afterReset?: ReactNode;
+  /** Icon/actions after reset, same filter row (e.g. add / export). */
+  trailingActions?: ReactNode;
   countLabel?: ReactNode;
   primaryAction?: ReactNode;
   /** Collapsible range / scope help — short summary, long detail. */
@@ -74,12 +82,19 @@ export function AdminUtilityRegisterFiltersBar({
     summary: string;
     detail: string;
   } | null;
+  embedded?: boolean;
 }) {
   const { t } = useI18n();
   const showToolbar = countLabel != null || primaryAction != null;
 
   return (
-    <div className="space-y-2 rounded-[14px] border border-border bg-surface-secondary/40 px-3 py-3">
+    <div
+      className={
+        embedded
+          ? 'space-y-2'
+          : 'space-y-2 rounded-[14px] border border-border bg-surface-secondary/40 px-3 py-3'
+      }
+    >
       {showToolbar ? (
         <div className="flex flex-wrap items-center justify-end gap-2">
           {countLabel != null ? (
@@ -89,87 +104,95 @@ export function AdminUtilityRegisterFiltersBar({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-        {search ? (
-          <label className={utilityRegisterFilterLabelClass}>
-            {search.label ?? t('admin.utilRegFilterSearch')}
-            <input
-              type="search"
-              value={search.value}
-              onChange={(e) => search.onChange(e.target.value)}
-              placeholder={search.placeholder}
-              className={utilityRegisterFilterSearchClass}
-            />
-          </label>
-        ) : null}
+      <div className={`flex items-end gap-x-3 gap-y-2 ${trailingActions ? 'flex-wrap sm:flex-nowrap' : 'flex-wrap'}`}>
+        <div className="flex min-w-0 flex-1 flex-wrap items-end gap-x-3 gap-y-2">
+          {search ? (
+            <label className={utilityRegisterFilterLabelClass}>
+              {search.label ?? t('admin.utilRegFilterSearch')}
+              <input
+                type="search"
+                value={search.value}
+                onChange={(e) => search.onChange(e.target.value)}
+                placeholder={search.placeholder}
+                className={utilityRegisterFilterSearchClass}
+              />
+            </label>
+          ) : null}
 
-        {section ? (
-          <label className={utilityRegisterFilterLabelClass}>
-            {section.label ?? t('admin.utilRegFilterSection')}
-            <select
-              value={section.value}
-              onChange={(e) => section.onChange(e.target.value)}
-              className={utilityRegisterFilterSelectClass}
-            >
-              <option value="">{t('admin.sfFilterAll')}</option>
-              {section.options.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
+          {section ? (
+            <label className={utilityRegisterFilterLabelClass}>
+              {section.label ?? t('admin.utilRegFilterSection')}
+              <select
+                value={section.value}
+                onChange={(e) => section.onChange(e.target.value)}
+                className={utilityRegisterFilterSelectClass}
+              >
+                <option value="">{t('admin.sfFilterAll')}</option>
+                {section.options.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
 
-        {block ? (
-          <label className={utilityRegisterFilterLabelClass}>
-            {block.label ?? t('admin.waterMetersFilterBlock')}
-            <select
-              value={block.value}
-              onChange={(e) => block.onChange(e.target.value)}
-              className={utilityRegisterFilterSelectClass}
-            >
-              <option value="">{t('admin.sfFilterAll')}</option>
-              {block.options.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
+          {block ? (
+            <label className={utilityRegisterFilterLabelClass}>
+              {block.label ?? t('admin.waterMetersFilterBlock')}
+              <select
+                value={block.value}
+                onChange={(e) => block.onChange(e.target.value)}
+                className={utilityRegisterFilterSelectClass}
+              >
+                <option value="">{t('admin.sfFilterAll')}</option>
+                {block.options.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
 
-        {periodFrom ? (
-          <label className={utilityRegisterFilterLabelClass}>
-            {periodFrom.label ?? t('admin.utilRegDateFrom')}
-            <input
-              type="date"
-              value={periodFrom.value}
-              onChange={(e) => periodFrom.onChange(e.target.value)}
-              className={utilityRegisterFilterDateClass}
-            />
-          </label>
-        ) : null}
+          {periodFrom ? (
+            <label className={utilityRegisterFilterLabelClass}>
+              {periodFrom.label ?? t('admin.utilRegDateFrom')}
+              <input
+                type="date"
+                value={periodFrom.value}
+                onChange={(e) => periodFrom.onChange(e.target.value)}
+                className={utilityRegisterFilterDateClass}
+              />
+            </label>
+          ) : null}
 
-        {periodTo ? (
-          <label className={utilityRegisterFilterLabelClass}>
-            {periodTo.label ?? t('admin.utilRegDateTo')}
-            <input
-              type="date"
-              value={periodTo.value}
-              min={periodTo.min}
-              onChange={(e) => periodTo.onChange(e.target.value)}
-              className={utilityRegisterFilterDateClass}
-            />
-          </label>
-        ) : null}
+          {periodTo ? (
+            <label className={utilityRegisterFilterLabelClass}>
+              {periodTo.label ?? t('admin.utilRegDateTo')}
+              <input
+                type="date"
+                value={periodTo.value}
+                min={periodTo.min}
+                onChange={(e) => periodTo.onChange(e.target.value)}
+                className={utilityRegisterFilterDateClass}
+              />
+            </label>
+          ) : null}
 
-        {extras}
+          {extras}
 
-        {reset ? (
-          <AdminSecondaryButton type="button" disabled={reset.disabled} onClick={reset.onClick}>
-            {t('admin.sfFilterReset')}
-          </AdminSecondaryButton>
+          {reset ? (
+            <AdminSecondaryButton type="button" disabled={reset.disabled} onClick={reset.onClick}>
+              {t('admin.sfFilterReset')}
+            </AdminSecondaryButton>
+          ) : null}
+
+          {afterReset}
+        </div>
+
+        {trailingActions ? (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 self-end">{trailingActions}</div>
         ) : null}
       </div>
 

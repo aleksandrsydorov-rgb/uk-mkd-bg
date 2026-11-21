@@ -37,7 +37,10 @@ import {
   type TariffListRow,
   parseTariffKey,
   parseTariffTab,
+  resolveTariffPanelTab,
+  type TariffPanelTab,
   type TariffTab,
+  TARIFF_KEYS,
 } from '@/lib/tariffs';
 import { tariffKeysForModules, type FirstRunTariffKey } from '@/lib/firstRun';
 import {
@@ -47,11 +50,13 @@ import {
   AdminInlineAlert,
   AdminPrimaryButton,
   AdminSecondaryButton,
-  AdminTabBar,
+  adminCardClass,
   adminFieldClass,
 } from '@/components/admin/AdminUi';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { AdminSupportFeePolicyEditor } from '@/components/admin/AdminSupportFeePolicyEditor';
+import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import { Pencil, Settings } from 'lucide-react';
 
 type DecisionOption = {
   id: string;
@@ -74,33 +79,43 @@ function RatesDisplay({
   locale,
   t,
   empty = false,
+  size = 'compact',
+  unitLabel,
 }: {
   rates: Record<string, number> | null;
   componentKeys: string[];
   locale: string;
   t: (key: string) => string;
   empty?: boolean;
+  size?: 'compact' | 'large';
+  /** Optional unit shown after a single-rate value (e.g. €/м² в год). */
+  unitLabel?: string;
 }) {
+  const valueClass =
+    size === 'large'
+      ? 'text-2xl font-semibold tabular-nums tracking-tight text-foreground'
+      : 'text-base font-semibold tabular-nums tracking-tight text-foreground';
+  const emptyClass =
+    size === 'large'
+      ? 'text-2xl font-semibold tabular-nums text-foreground'
+      : 'text-base font-semibold tabular-nums text-foreground';
+
   if (empty || !rates) {
-    return <p className="text-3xl font-semibold tabular-nums text-foreground">—</p>;
+    return <p className={emptyClass}>—</p>;
   }
 
   if (componentKeys.includes('package_30') && componentKeys.includes('day')) {
     return (
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl border border-border bg-surface-secondary/40 px-3 py-3">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted">{t('admin.internetTariffPackage30')}</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-foreground">
-            {formatTariffRate(rates.package_30, locale)}
-          </p>
-          <p className="mt-1 text-xs text-muted">{t('admin.internetTariffCalendarHint')}</p>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="rounded-lg border border-border bg-surface-secondary/40 px-3 py-2.5">
+          <p className="text-xs text-muted">{t('admin.internetTariffPackage30')}</p>
+          <p className={`mt-1 ${valueClass}`}>{formatTariffRate(rates.package_30, locale)}</p>
+          <p className="mt-0.5 text-xs text-muted">{t('admin.internetTariffCalendarHint')}</p>
         </div>
-        <div className="rounded-xl border border-border bg-surface-secondary/40 px-3 py-3">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted">{t('admin.internetTariffDay24')}</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-foreground">
-            {formatTariffRate(rates.day, locale)}
-          </p>
-          <p className="mt-1 text-xs text-muted">{t('admin.internetTariffCalendarHint')}</p>
+        <div className="rounded-lg border border-border bg-surface-secondary/40 px-3 py-2.5">
+          <p className="text-xs text-muted">{t('admin.internetTariffDay24')}</p>
+          <p className={`mt-1 ${valueClass}`}>{formatTariffRate(rates.day, locale)}</p>
+          <p className="mt-0.5 text-xs text-muted">{t('admin.internetTariffCalendarHint')}</p>
         </div>
       </div>
     );
@@ -108,18 +123,14 @@ function RatesDisplay({
 
   if (componentKeys.includes('day') && componentKeys.includes('month')) {
     return (
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl border border-border bg-surface-secondary/40 px-3 py-3">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted">{t('admin.tcCompDay')}</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-foreground">
-            {formatTariffRate(rates.day, locale)}
-          </p>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="rounded-lg border border-border bg-surface-secondary/40 px-3 py-2.5">
+          <p className="text-xs text-muted">{t('admin.tcCompDay')}</p>
+          <p className={`mt-1 ${valueClass}`}>{formatTariffRate(rates.day, locale)}</p>
         </div>
-        <div className="rounded-xl border border-border bg-surface-secondary/40 px-3 py-3">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted">{t('admin.tcCompMonth')}</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-foreground">
-            {formatTariffRate(rates.month, locale)}
-          </p>
+        <div className="rounded-lg border border-border bg-surface-secondary/40 px-3 py-2.5">
+          <p className="text-xs text-muted">{t('admin.tcCompMonth')}</p>
+          <p className={`mt-1 ${valueClass}`}>{formatTariffRate(rates.month, locale)}</p>
         </div>
       </div>
     );
@@ -127,9 +138,9 @@ function RatesDisplay({
 
   if (componentKeys.includes('month') && !componentKeys.includes('day') && !componentKeys.includes('night')) {
     return (
-      <p className="text-3xl font-semibold tabular-nums tracking-tight text-foreground">
+      <p className={valueClass}>
         {formatTariffRate(rates.month, locale)}
-        <span className="ml-2 text-sm font-normal text-muted">/ {t('admin.tcCompMonth')}</span>
+        <span className="ml-1.5 text-sm font-normal text-muted">/ {t('admin.tcCompMonth')}</span>
       </p>
     );
   }
@@ -137,18 +148,14 @@ function RatesDisplay({
   const isDual = componentKeys.includes('day') || componentKeys.includes('night');
   if (isDual) {
     return (
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl border border-border bg-surface-secondary/40 px-3 py-3">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted">{t('admin.tcCompDay')}</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-foreground">
-            {formatTariffRate(rates.day, locale)}
-          </p>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="rounded-lg border border-border bg-surface-secondary/40 px-3 py-2.5">
+          <p className="text-xs text-muted">{t('admin.tcCompDay')}</p>
+          <p className={`mt-1 ${valueClass}`}>{formatTariffRate(rates.day, locale)}</p>
         </div>
-        <div className="rounded-xl border border-border bg-surface-secondary/40 px-3 py-3">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted">{t('admin.tcCompNight')}</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-foreground">
-            {formatTariffRate(rates.night, locale)}
-          </p>
+        <div className="rounded-lg border border-border bg-surface-secondary/40 px-3 py-2.5">
+          <p className="text-xs text-muted">{t('admin.tcCompNight')}</p>
+          <p className={`mt-1 ${valueClass}`}>{formatTariffRate(rates.night, locale)}</p>
         </div>
       </div>
     );
@@ -156,8 +163,9 @@ function RatesDisplay({
 
   const key = componentKeys[0] ?? 'base';
   return (
-    <p className="text-3xl font-semibold tabular-nums tracking-tight text-foreground">
+    <p className={valueClass}>
       {formatTariffRate(rates[key], locale)}
+      {unitLabel ? <span className="ml-1.5 text-sm font-normal text-muted">{unitLabel}</span> : null}
     </p>
   );
 }
@@ -218,11 +226,21 @@ export function AdminTariffs({
   const supportFeeModuleOn = enabledModules?.support_fee !== false;
   const [localTab, setLocalTab] = useState<TariffTab>(() => parseTariffTab(tabRaw));
   const requestedTab = tabRaw != null ? parseTariffTab(tabRaw) : localTab;
-  const tab: TariffTab =
-    requestedTab === 'annual_policy' && !supportFeeModuleOn ? 'current' : requestedTab;
-  function selectTab(next: TariffTab) {
-    if (onTabChange) onTabChange(next);
-    else setLocalTab(next);
+  const panelTab: TariffPanelTab = resolveTariffPanelTab(
+    requestedTab === 'annual_policy' && !supportFeeModuleOn ? 'support_fee' : requestedTab,
+    focusTariffKey,
+  );
+  /** Legacy URL `annual_policy` (or Configure) opens the existing policy editor in the SF tab. */
+  const [policyEditorOpen, setPolicyEditorOpen] = useState(
+    () => parseTariffTab(tabRaw) === 'annual_policy',
+  );
+  useEffect(() => {
+    if (parseTariffTab(tabRaw) === 'annual_policy') setPolicyEditorOpen(true);
+  }, [tabRaw]);
+  function selectTab(next: TariffPanelTab | TariffTab) {
+    if (next !== 'support_fee' && next !== 'annual_policy') setPolicyEditorOpen(false);
+    if (onTabChange) onTabChange(next as TariffTab);
+    else setLocalTab(next as TariffTab);
   }
   const [rows, setRows] = useState<TariffListRow[]>([]);
   const [historyTariffId, setHistoryTariffId] = useState<string | null>(null);
@@ -351,9 +369,9 @@ export function AdminTariffs({
   }, [canSupport, supabase]);
 
   useEffect(() => {
-    if (tab !== 'history' || !historyTariffId) return;
+    if (panelTab !== 'history' || !historyTariffId) return;
     void loadHistory(historyTariffId);
-  }, [tab, historyTariffId, loadHistory]);
+  }, [panelTab, historyTariffId, loadHistory]);
 
   const allowedTariffKeys = useMemo(() => {
     // Explicit map from admin page: only installed modules. Omitted prop → show all known keys.
@@ -386,23 +404,18 @@ export function AdminTariffs({
   }, [rows, allowedTariffKeys, focusTariffKey]);
 
   useEffect(() => {
-    if (!focusTariffKey || loading || tab !== 'current') return;
+    if (!focusTariffKey || loading || panelTab !== focusTariffKey) return;
     const el = document.getElementById(`tariff-card-${focusTariffKey}`);
     if (!el) return;
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     if (typeof el.focus === 'function') el.focus({ preventScroll: true });
-  }, [focusTariffKey, loading, tab, visibleRows]);
+  }, [focusTariffKey, loading, panelTab, visibleRows]);
 
   const byKey = useMemo(() => {
     const m = new Map<string, TariffListRow>();
     for (const r of visibleRows) m.set(r.tariff_key, r);
     return m;
   }, [visibleRows]);
-
-  const scheduled = useMemo(
-    () => visibleRows.filter((r) => r.nearest_future_version_id != null),
-    [visibleRows],
-  );
 
   async function publishSupport(e: React.FormEvent) {
     e.preventDefault();
@@ -1312,147 +1325,205 @@ export function AdminTariffs({
     return null;
   }
 
-  function renderCurrentCard(row: TariffListRow) {
-    const hasCurrent = row.current_version_id != null;
+  function appliesFromLabel(row: TariffListRow): string | null {
     const appYear = applicationYearFromValidFrom(row.current_valid_from);
+    if (row.application_basis === 'billing_year' && appYear != null) {
+      return t('admin.tcAppliesFromYear', { year: String(appYear) });
+    }
+    if (row.current_valid_from) return formatOwnerDate(row.current_valid_from, locale);
+    return null;
+  }
+
+  function scheduledHint(row: TariffListRow): ReactNode {
+    if (row.nearest_future_version_id == null) return null;
     const when =
-      row.application_basis === 'billing_year' && appYear != null
-        ? String(appYear)
-        : row.current_valid_from
-          ? formatOwnerDate(row.current_valid_from, locale)
-          : null;
+      row.application_basis === 'billing_year' &&
+      applicationYearFromValidFrom(row.nearest_future_valid_from) != null
+        ? applicationYearFromValidFrom(row.nearest_future_valid_from)
+        : row.nearest_future_valid_from
+          ? formatOwnerDate(row.nearest_future_valid_from, locale)
+          : '—';
+    return (
+      <p className="text-xs text-accent">
+        {t('admin.tcHasScheduled')}: {when}
+      </p>
+    );
+  }
+
+  function renderServicePanel(row: TariffListRow) {
+    const hasCurrent = row.current_version_id != null;
+    const when = appliesFromLabel(row);
     const publishable = canPublishRow(row, canSupport, canUtility);
     const editing = publishKey === row.tariff_key;
-    const future = row.nearest_future_version_id != null;
-
     const focused = focusTariffKey != null && row.tariff_key === focusTariffKey;
+    const changeLabel =
+      row.tariff_key === 'capital_repair' ? t('admin.tcSetCapitalRate') : t('admin.tcChangeRate');
+
     return (
-      <AdminCard
-        key={row.tariff_id}
-        className={`flex flex-col gap-4 ${
-          editing ? 'sm:col-span-2 xl:col-span-3 border-accent/30' : 'h-full'
-        } ${focused ? 'border-accent ring-2 ring-accent/35' : ''}`}
+      <div
+        id={`tariff-card-${row.tariff_key}`}
+        tabIndex={focused ? -1 : undefined}
+        className={`space-y-4 ${focused ? 'rounded-lg outline-none ring-2 ring-accent/35' : ''}`}
       >
-        <div
-          id={`tariff-card-${row.tariff_key}`}
-          tabIndex={focused ? -1 : undefined}
-          className={focused ? 'rounded-lg outline-none' : undefined}
-        >
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-foreground">{row.default_name}</p>
-            <p className="mt-0.5 text-xs text-muted">{unitSuffix(row, t)}</p>
-          </div>
+          <h3 className="text-sm font-semibold text-foreground">{t('admin.tcCurrentTariff')}</h3>
           <StatusBadge
             label={hasCurrent ? t('admin.tcStatusCurrent') : t('admin.tcStatusMissing')}
             tone={hasCurrent ? 'success' : 'warning'}
           />
         </div>
 
-        <RatesDisplay
-          rates={row.current_rates}
-          componentKeys={row.component_keys}
-          locale={locale}
-          t={t}
-          empty={!hasCurrent}
-        />
-
-        <div className="space-y-1 text-sm text-secondary">
-          {when ? (
-            <p>
-              <span className="text-muted">{t('admin.tcAppliesFrom')}: </span>
-              {when}
-              {row.application_basis === 'billing_year' ? (
-                <span className="text-muted"> · {t('admin.tcYearBasis')}</span>
-              ) : null}
-            </p>
-          ) : (
-            <p className="text-muted">{t('admin.tcNoCurrentVersion')}</p>
-          )}
-          {future ? (
-            <p className="text-xs text-accent">
-              {t('admin.tcHasScheduled')}:{' '}
-              {row.application_basis === 'billing_year' &&
-              applicationYearFromValidFrom(row.nearest_future_valid_from) != null
-                ? applicationYearFromValidFrom(row.nearest_future_valid_from)
-                : row.nearest_future_valid_from
-                  ? formatOwnerDate(row.nearest_future_valid_from, locale)
-                  : '—'}
-            </p>
-          ) : null}
+        <div className="space-y-3">
+          <div className="flex items-baseline justify-between gap-3 border-b border-border pb-2.5">
+            <span className="text-sm text-secondary">{t('admin.tcRateLabel')}</span>
+            <div className="min-w-0 text-right">
+              <RatesDisplay
+                rates={row.current_rates}
+                componentKeys={row.component_keys}
+                locale={locale}
+                t={t}
+                empty={!hasCurrent}
+                unitLabel={
+                  hasCurrent &&
+                  !row.component_keys.includes('day') &&
+                  !row.component_keys.includes('night') &&
+                  !row.component_keys.includes('package_30')
+                    ? unitSuffix(row, t)
+                    : undefined
+                }
+              />
+            </div>
+          </div>
+          <div className="flex items-baseline justify-between gap-3 border-b border-border pb-2.5">
+            <span className="text-sm text-secondary">{t('admin.tcAppliesFrom')}</span>
+            <span className="text-sm font-semibold text-foreground">
+              {when ?? t('admin.tcNoCurrentVersion')}
+            </span>
+          </div>
+          {scheduledHint(row)}
         </div>
 
         {!editing ? (
-          <div className="mt-auto flex flex-wrap gap-2 border-t border-border pt-3">
+          <div className="flex flex-wrap gap-2 pt-1">
             {publishable ? (
-              <AdminPrimaryButton type="button" onClick={() => openPublish(row.tariff_key)}>
-                {row.tariff_key === 'capital_repair' ? t('admin.tcSetCapitalRate') : t('admin.tcChangeRate')}
-              </AdminPrimaryButton>
+              <AdminSecondaryButton
+                type="button"
+                onClick={() => openPublish(row.tariff_key)}
+                className="inline-flex items-center gap-1.5"
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden strokeWidth={2} />
+                {changeLabel}
+              </AdminSecondaryButton>
             ) : null}
             <AdminSecondaryButton type="button" onClick={() => openHistory(row.tariff_id)}>
               {t('admin.tcOpenHistory')}
             </AdminSecondaryButton>
           </div>
-        ) : null}
-
-        {editing ? renderPublishForm(row.tariff_key) : null}
-        </div>
-      </AdminCard>
+        ) : (
+          renderPublishForm(row.tariff_key)
+        )}
+      </div>
     );
   }
 
-  function renderScheduledCard(row: TariffListRow) {
-    const versionId = row.nearest_future_version_id;
-    const validFrom = row.nearest_future_valid_from;
-    const appYear = applicationYearFromValidFrom(validFrom);
-    const when =
-      row.application_basis === 'billing_year' && appYear != null
-        ? String(appYear)
-        : validFrom
-          ? formatOwnerDate(validFrom, locale)
-          : '—';
+  function renderSupportFeeWorkplace(row: TariffListRow) {
+    const hasCurrent = row.current_version_id != null;
+    const when = appliesFromLabel(row);
+    const publishable = canPublishRow(row, canSupport, canUtility);
+    const editing = publishKey === row.tariff_key;
+    const policyYear = policyYearFocus ?? currentYear;
 
     return (
-      <AdminCard key={`${row.tariff_id}-future`} className="flex h-full flex-col gap-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-foreground">{row.default_name}</p>
-            <p className="mt-0.5 text-xs text-muted">{unitSuffix(row, t)}</p>
+      <div id={`tariff-card-support_fee`} className="space-y-4">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-8">
+          <div className="flex min-h-0 flex-col">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-foreground">{t('admin.tcCurrentTariff')}</h3>
+              <StatusBadge
+                label={hasCurrent ? t('admin.tcStatusCurrent') : t('admin.tcStatusMissing')}
+                tone={hasCurrent ? 'success' : 'warning'}
+              />
+            </div>
+            <div className="flex flex-1 flex-col">
+              <div className="space-y-0">
+                <div className="flex items-baseline justify-between gap-3 border-b border-border py-2.5">
+                  <span className="text-sm text-secondary">{t('admin.tcRateLabel')}</span>
+                  <div className="min-w-0 text-right">
+                    <RatesDisplay
+                      rates={row.current_rates}
+                      componentKeys={row.component_keys}
+                      locale={locale}
+                      t={t}
+                      empty={!hasCurrent}
+                      unitLabel={hasCurrent ? unitSuffix(row, t) : undefined}
+                    />
+                  </div>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-b border-border py-2.5">
+                  <span className="text-sm text-secondary">{t('admin.tcAppliesFrom')}</span>
+                  <span className="text-sm font-semibold text-foreground">
+                    {when ?? t('admin.tcNoCurrentVersion')}
+                  </span>
+                </div>
+              </div>
+              {scheduledHint(row)}
+              <div className="mt-auto flex flex-wrap gap-2 pt-4">
+                {publishable && !editing ? (
+                  <AdminSecondaryButton
+                    type="button"
+                    onClick={() => openPublish(row.tariff_key)}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden strokeWidth={2} />
+                    {t('admin.tcChangeRate')}
+                  </AdminSecondaryButton>
+                ) : null}
+              </div>
+            </div>
           </div>
-          <StatusBadge label={t('admin.tcStatusScheduled')} tone="info" />
+
+          <div className="flex min-h-0 flex-col">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-foreground">{t('admin.tcTabAnnualPolicy')}</h3>
+              <span className="h-5" aria-hidden />
+            </div>
+            <div className="flex flex-1 flex-col">
+              <div className="space-y-0">
+                <div className="flex items-baseline justify-between gap-3 border-b border-border py-2.5">
+                  <span className="text-sm text-secondary">{t('admin.tcBillingPeriod')}</span>
+                  <span className="text-sm font-semibold text-foreground">
+                    {t('admin.tcBillingPeriodCalendar')}
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-b border-border py-2.5">
+                  <span className="text-sm text-secondary">{t('admin.tcPolicyYear')}</span>
+                  <span className="text-sm font-semibold text-foreground">{policyYear}</span>
+                </div>
+              </div>
+              <div className="mt-auto flex flex-wrap gap-2 pt-4">
+                <AdminSecondaryButton
+                  type="button"
+                  onClick={() => setPolicyEditorOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5"
+                >
+                  <Settings className="h-3.5 w-3.5" aria-hidden strokeWidth={2} />
+                  {t('admin.tcConfigurePolicy')}
+                </AdminSecondaryButton>
+              </div>
+            </div>
+          </div>
         </div>
-        <RatesDisplay
-          rates={row.nearest_future_rates}
-          componentKeys={row.component_keys}
-          locale={locale}
-          t={t}
-        />
-        <p className="mt-auto text-sm text-secondary">
-          <span className="text-muted">{t('admin.tcAppliesFrom')}: </span>
-          {when}
-        </p>
-        <div className="flex flex-wrap gap-2 border-t border-border pt-3">
-          {versionId &&
-          canCancelTariffVersionInUi(
-            { module_key: row.module_key, status: 'published', valid_from: validFrom ?? '' },
-            today,
-          ) ? (
-            <AdminSecondaryButton
-              type="button"
-              onClick={() => {
-                setCancelId(versionId);
-                setCancelReason('');
-                setPublishKey(null);
-              }}
-            >
-              {t('admin.tcCancel')}
-            </AdminSecondaryButton>
-          ) : null}
-          <AdminSecondaryButton type="button" onClick={() => openHistory(row.tariff_id)}>
-            {t('admin.tcOpenHistory')}
-          </AdminSecondaryButton>
-        </div>
-      </AdminCard>
+
+        {editing ? renderPublishForm(row.tariff_key) : null}
+        {policyEditorOpen ? (
+          <AdminSupportFeePolicyEditor
+            supabase={supabase}
+            canRate={canSupport}
+            onError={setError}
+            initialYear={policyYearFocus}
+          />
+        ) : null}
+      </div>
     );
   }
 
@@ -1461,6 +1532,26 @@ export function AdminTariffs({
     returnHref.includes('section=%D0%B2%D0%BE%D0%B4%D0%B0') ||
     returnHref.includes('section=вода') ||
     /(^|&)section=вода(&|$)/.test(returnHref);
+
+  const panelTabItems = useMemo(() => {
+    const labels: Record<Exclude<TariffPanelTab, 'history'>, string> = {
+      support_fee: t('admin.supportFee'),
+      capital_repair: t('admin.tcTabCapital'),
+      water: t('admin.tcTabWater'),
+      electricity: t('admin.tcTabElectricity'),
+      internet: t('admin.tcTabInternet'),
+    };
+    const items: { id: string; label: string }[] = [];
+    for (const key of TARIFF_KEYS) {
+      if (!allowedTariffKeys.has(key)) continue;
+      items.push({ id: key, label: labels[key] });
+    }
+    items.push({ id: 'history', label: t('admin.tcTabHistory') });
+    return items;
+  }, [allowedTariffKeys, t]);
+
+  const activeServiceRow =
+    panelTab !== 'history' ? byKey.get(panelTab) ?? null : null;
 
   return (
     <div className="min-w-0 space-y-4">
@@ -1478,159 +1569,140 @@ export function AdminTariffs({
       ) : null}
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
 
-      <AdminTabBar
-        tabs={[
-          { id: 'current', label: t('admin.tcTabCurrent') },
-          { id: 'scheduled', label: t('admin.tcTabScheduled') },
-          { id: 'history', label: t('admin.tcTabHistory') },
-          ...(supportFeeModuleOn
-            ? [{ id: 'annual_policy' as const, label: t('admin.tcTabAnnualPolicy') }]
-            : []),
-        ]}
-        active={tab}
-        onChange={(id) => {
-          selectTab(id as TariffTab);
-          setPublishKey(null);
-        }}
-      />
-
-      {cancelId ? (
-        <AdminCard className="space-y-3 border-accent/20">
-          <h3 className="text-sm font-semibold text-foreground">{t('admin.tcCancelTitle')}</h3>
-          <form onSubmit={handleCancel} className="space-y-3">
-            <label className="grid gap-1 text-sm text-secondary">
-              {t('admin.tcCancelReason')}
-              <textarea
-                className={adminFieldClass}
-                rows={2}
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-                required
-              />
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <AdminPrimaryButton type="submit" disabled={busy || !cancelReason.trim()}>
-                {busy ? t('common.saving') : t('admin.tcCancel')}
-              </AdminPrimaryButton>
-              <AdminSecondaryButton
-                type="button"
-                onClick={() => {
-                  setCancelId(null);
-                  setCancelReason('');
-                }}
-              >
-                {t('common.cancel')}
-              </AdminSecondaryButton>
-            </div>
-          </form>
-        </AdminCard>
-      ) : null}
-
-      {loading ? (
-        <p className="text-sm text-muted">{t('common.loading')}</p>
-      ) : tab === 'current' ? (
-        visibleRows.length === 0 ? (
-          <AdminEmptyState title={t('admin.tcEmpty')} />
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {visibleRows.map((row) => renderCurrentCard(row))}
-          </div>
-        )
-      ) : tab === 'scheduled' ? (
-        scheduled.length === 0 ? (
-          <AdminEmptyState title={t('admin.tcScheduledEmpty')} />
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {scheduled.map((row) => renderScheduledCard(row))}
-          </div>
-        )
-      ) : tab === 'annual_policy' ? (
-        <AdminSupportFeePolicyEditor
-          supabase={supabase}
-          canRate={canSupport}
-          onError={setError}
-          initialYear={policyYearFocus}
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-4`}>
+        <SectionPanelTabs
+          aria-label={t('admin.tcTitle')}
+          value={panelTab}
+          onChange={(id) => {
+            selectTab(id as TariffPanelTab);
+            setPublishKey(null);
+          }}
+          items={panelTabItems}
         />
-      ) : (
-        <div className="space-y-3">
-          <label className="grid max-w-md gap-1 text-sm text-secondary">
-            {t('admin.tcHistoryPick')}
-            <select
-              className={adminFieldClass}
-              value={historyTariffId ?? ''}
-              onChange={(e) => setHistoryTariffId(e.target.value || null)}
-            >
-              <option value="">{t('admin.tcHistoryPick')}</option>
-              {visibleRows.map((r) => (
-                <option key={r.tariff_id} value={r.tariff_id}>
-                  {r.default_name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {!historyTariffId ? (
-            <AdminEmptyState title={t('admin.tcHistoryPick')} />
-          ) : history.length === 0 ? (
-            <AdminEmptyState title={t('admin.tcHistoryEmpty')} />
-          ) : (
-            <div className="space-y-2">
-              {history.map((h) => {
-                const tariff = visibleRows.find((r) => r.tariff_id === h.tariff_id);
-                const keys = tariff?.component_keys ?? Object.keys(h.rates ?? {});
-                const cancellable =
-                  tariff != null &&
-                  canCancelTariffVersionInUi(
-                    {
-                      module_key: tariff.module_key,
-                      status: h.status,
-                      valid_from: h.valid_from,
-                    },
-                    today,
-                  );
-                return (
-                  <AdminCard key={h.version_id} className="space-y-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <RatesDisplay rates={h.rates} componentKeys={keys} locale={locale} t={t} />
-                        <p className="mt-2 text-sm text-secondary">
-                          {formatOwnerDate(h.valid_from, locale)}
-                          {' · '}
-                          {basisLabel(h.basis_type, t)}
-                        </p>
+
+        {cancelId ? (
+          <div className="space-y-3 rounded-xl border border-accent/20 bg-surface-secondary/30 p-3">
+            <h3 className="text-sm font-semibold text-foreground">{t('admin.tcCancelTitle')}</h3>
+            <form onSubmit={handleCancel} className="space-y-3">
+              <label className="grid gap-1 text-sm text-secondary">
+                {t('admin.tcCancelReason')}
+                <textarea
+                  className={adminFieldClass}
+                  rows={2}
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  required
+                />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <AdminPrimaryButton type="submit" disabled={busy || !cancelReason.trim()}>
+                  {busy ? t('common.saving') : t('admin.tcCancel')}
+                </AdminPrimaryButton>
+                <AdminSecondaryButton
+                  type="button"
+                  onClick={() => {
+                    setCancelId(null);
+                    setCancelReason('');
+                  }}
+                >
+                  {t('common.cancel')}
+                </AdminSecondaryButton>
+              </div>
+            </form>
+          </div>
+        ) : null}
+
+        {loading ? (
+          <p className="text-sm text-muted">{t('common.loading')}</p>
+        ) : panelTab === 'history' ? (
+          <div className="space-y-3">
+            <label className="grid max-w-md gap-1 text-sm text-secondary">
+              {t('admin.tcHistoryPick')}
+              <select
+                className={adminFieldClass}
+                value={historyTariffId ?? ''}
+                onChange={(e) => setHistoryTariffId(e.target.value || null)}
+              >
+                <option value="">{t('admin.tcHistoryPick')}</option>
+                {visibleRows.map((r) => (
+                  <option key={r.tariff_id} value={r.tariff_id}>
+                    {r.default_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {!historyTariffId ? (
+              <AdminEmptyState title={t('admin.tcHistoryPick')} />
+            ) : history.length === 0 ? (
+              <AdminEmptyState title={t('admin.tcHistoryEmpty')} />
+            ) : (
+              <div className="space-y-2">
+                {history.map((h) => {
+                  const tariff = visibleRows.find((r) => r.tariff_id === h.tariff_id);
+                  const keys = tariff?.component_keys ?? Object.keys(h.rates ?? {});
+                  const cancellable =
+                    tariff != null &&
+                    canCancelTariffVersionInUi(
+                      {
+                        module_key: tariff.module_key,
+                        status: h.status,
+                        valid_from: h.valid_from,
+                      },
+                      today,
+                    );
+                  return (
+                    <AdminCard key={h.version_id} className="space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <RatesDisplay rates={h.rates} componentKeys={keys} locale={locale} t={t} />
+                          <p className="mt-2 text-sm text-secondary">
+                            {formatOwnerDate(h.valid_from, locale)}
+                            {' · '}
+                            {basisLabel(h.basis_type, t)}
+                          </p>
+                        </div>
+                        <StatusBadge
+                          label={
+                            h.status === 'cancelled'
+                              ? t('admin.tcStatusCancelled')
+                              : t('admin.tcStatusPublished')
+                          }
+                          tone={h.status === 'cancelled' ? 'danger' : 'success'}
+                        />
                       </div>
-                      <StatusBadge
-                        label={
-                          h.status === 'cancelled'
-                            ? t('admin.tcStatusCancelled')
-                            : t('admin.tcStatusPublished')
-                        }
-                        tone={h.status === 'cancelled' ? 'danger' : 'success'}
-                      />
-                    </div>
-                    {h.published_at ? (
-                      <p className="text-xs text-muted">{formatOwnerDateTime(h.published_at, locale)}</p>
-                    ) : null}
-                    {h.status === 'cancelled' && h.cancellation_reason ? (
-                      <p className="text-sm text-danger">{h.cancellation_reason}</p>
-                    ) : null}
-                    {cancellable ? (
-                      <AdminSecondaryButton
-                        type="button"
-                        onClick={() => {
-                          setCancelId(h.version_id);
-                          setCancelReason('');
-                        }}
-                      >
-                        {t('admin.tcCancel')}
-                      </AdminSecondaryButton>
-                    ) : null}
-                  </AdminCard>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
+                      {h.published_at ? (
+                        <p className="text-xs text-muted">
+                          {formatOwnerDateTime(h.published_at, locale)}
+                        </p>
+                      ) : null}
+                      {h.status === 'cancelled' && h.cancellation_reason ? (
+                        <p className="text-sm text-danger">{h.cancellation_reason}</p>
+                      ) : null}
+                      {cancellable ? (
+                        <AdminSecondaryButton
+                          type="button"
+                          onClick={() => {
+                            setCancelId(h.version_id);
+                            setCancelReason('');
+                          }}
+                        >
+                          {t('admin.tcCancel')}
+                        </AdminSecondaryButton>
+                      ) : null}
+                    </AdminCard>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : !activeServiceRow ? (
+          <AdminEmptyState title={t('admin.tcEmpty')} />
+        ) : panelTab === 'support_fee' ? (
+          renderSupportFeeWorkplace(activeServiceRow)
+        ) : (
+          renderServicePanel(activeServiceRow)
+        )}
+      </section>
     </div>
   );
 }

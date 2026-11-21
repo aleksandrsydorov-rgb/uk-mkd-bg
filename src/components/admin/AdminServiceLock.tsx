@@ -21,7 +21,6 @@ import {
 } from '@/lib/serviceLock';
 import { mapAdminRpcError } from '@/lib/utilities';
 import {
-  AdminPageHeader,
   AdminEmptyState,
   AdminInlineAlert,
   AdminPrimaryButton,
@@ -33,51 +32,60 @@ import {
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
-import { ApartmentCombobox } from '@/components/admin/ApartmentCombobox';
+import { ApartmentCombobox, type ApartmentOption } from '@/components/admin/ApartmentCombobox';
 import { StatusBadge } from '@/components/account/ownerUi';
+import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
+import { Building2 } from 'lucide-react';
 
-type PropertyOption = {
-  id: number;
-  apartment_number: string | number | null;
-  owner_name: string | null;
-};
+type PanelTab = 'by_apt' | 'active' | 'history';
 
 function aptNumber(value: string | number | null | undefined) {
   return String(value ?? '');
 }
 
-function ServiceCard({
+function ScopeTile({
   label,
-  statusLabel,
-  tone,
   selected,
+  includedInAll,
   disabled,
-  hint,
+  soon,
+  statusLabel,
+  statusTone,
   onClick,
 }: {
   label: string;
-  statusLabel: string;
-  tone: 'success' | 'danger' | 'warning' | 'info' | 'neutral';
   selected?: boolean;
+  includedInAll?: boolean;
   disabled?: boolean;
-  hint?: string;
+  soon?: boolean;
+  statusLabel?: string;
+  statusTone?: 'success' | 'danger' | 'warning' | 'info' | 'neutral';
   onClick?: () => void;
 }) {
   const interactive = Boolean(onClick) && !disabled;
-  const className = `${adminCardClass} w-full px-3 py-3 text-left transition ${
-    selected ? 'border-accent/40 ring-1 ring-accent/20 bg-accent-bg/40' : ''
-  } ${interactive ? 'cursor-pointer hover:border-accent/30' : ''} ${
-    disabled ? 'opacity-60' : ''
-  }`;
+  const className = [
+    'flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition',
+    selected
+      ? 'border-warning/45 bg-warning-bg/70 ring-1 ring-warning/25'
+      : 'border-border bg-surface',
+    interactive ? 'cursor-pointer hover:border-accent/30' : '',
+    disabled && !includedInAll ? 'opacity-55' : '',
+    includedInAll ? 'bg-surface-secondary/40' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   const body = (
     <>
-      <div className="flex items-start justify-between gap-2">
+      <div className="min-w-0">
         <p className="text-sm font-semibold text-foreground">{label}</p>
-        <StatusBadge label={statusLabel} tone={tone} />
+        {soon ? <p className="mt-0.5 text-[11px] text-muted">{soon}</p> : null}
       </div>
-      {hint ? <p className="mt-1 text-[11px] text-muted">{hint}</p> : null}
+      {statusLabel ? <StatusBadge label={statusLabel} tone={statusTone ?? 'neutral'} /> : null}
+      {includedInAll ? (
+        <span className="shrink-0 text-xs text-muted">{includedInAll}</span>
+      ) : null}
     </>
   );
 
@@ -97,7 +105,7 @@ export function AdminServiceLock({
   staffRole,
 }: {
   supabase: SupabaseClient<Database>;
-  properties: PropertyOption[];
+  properties: ApartmentOption[];
   staffRole: string;
 }) {
   const { t, locale } = useI18n();
@@ -107,11 +115,14 @@ export function AdminServiceLock({
   const sorted = useMemo(
     () =>
       [...properties].sort((a, b) =>
-        aptNumber(a.apartment_number).localeCompare(aptNumber(b.apartment_number), undefined, { numeric: true }),
+        aptNumber(a.apartment_number).localeCompare(aptNumber(b.apartment_number), undefined, {
+          numeric: true,
+        }),
       ),
     [properties],
   );
 
+  const [panelTab, setPanelTab] = useState<PanelTab>('by_apt');
   const [propertyId, setPropertyId] = useState<number | ''>('');
   const [lock, setLock] = useState<PropertyServiceLockView>({
     active: false,
@@ -298,49 +309,105 @@ export function AdminServiceLock({
     }
   }
 
-  function renderScopeCards(mode: 'select' | 'status') {
+  function renderSelectScopes() {
     const allOn = selectedScopes.includes('all');
-    const renderOne = (key: ServiceLockScope, future: boolean) => {
-      if (mode === 'status') {
-        const blocked = lock.active && isScopeLocked(lock.scopes, key);
-        return (
-          <ServiceCard
-            key={key}
-            label={scopeLabel(key)}
-            statusLabel={
-              blocked ? t('admin.serviceStatusBlocked') : t('admin.serviceStatusActive')
-            }
-            tone={blocked ? 'danger' : 'success'}
-            hint={future ? t('admin.serviceLockScopeSoon') : undefined}
-          />
-        );
-      }
-      const selected = key === 'all' ? allOn : allOn || selectedScopes.includes(key);
-      const disabledByAll = allOn && key !== 'all';
-      return (
-        <ServiceCard
-          key={key}
-          label={scopeLabel(key)}
-          statusLabel={
-            selected ? t('admin.serviceStatusSelected') : t('admin.serviceStatusActive')
-          }
-          tone={selected ? 'warning' : 'success'}
-          selected={selected}
-          disabled={disabledByAll || busy}
-          hint={future ? t('admin.serviceLockScopeSoon') : undefined}
-          onClick={() => toggleScope(key)}
-        />
-      );
-    };
+    const liveWithoutAll = SERVICE_LOCK_LIVE_SCOPES.filter((k) => k !== 'all');
 
     return (
-      <div className="space-y-3">
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {SERVICE_LOCK_LIVE_SCOPES.map((key) => renderOne(key, false))}
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <ScopeTile
+            label={scopeLabel('all')}
+            selected={allOn}
+            statusLabel={allOn ? t('admin.serviceStatusChosen') : undefined}
+            statusTone="warning"
+            disabled={busy}
+            onClick={() => toggleScope('all')}
+          />
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {liveWithoutAll.map((key) => {
+              const selected = !allOn && selectedScopes.includes(key);
+              return (
+                <ScopeTile
+                  key={key}
+                  label={scopeLabel(key)}
+                  selected={selected}
+                  includedInAll={allOn ? t('admin.serviceLockIncludedInAll') : undefined}
+                  statusLabel={
+                    !allOn && selected ? t('admin.serviceStatusChosen') : undefined
+                  }
+                  statusTone="warning"
+                  disabled={allOn || busy}
+                  onClick={allOn ? undefined : () => toggleScope(key)}
+                />
+              );
+            })}
+          </div>
         </div>
-        <p className="text-xs font-medium text-muted">{t('admin.serviceLockScopesFuture')}</p>
+
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-muted">{t('admin.serviceLockScopesFuture')}</p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {SERVICE_LOCK_FUTURE_SCOPES.map((key) => {
+              const selected = !allOn && selectedScopes.includes(key);
+              return (
+                <ScopeTile
+                  key={key}
+                  label={scopeLabel(key)}
+                  selected={selected}
+                  includedInAll={allOn ? t('admin.serviceLockIncludedInAll') : undefined}
+                  statusLabel={
+                    !allOn && selected ? t('admin.serviceStatusChosen') : undefined
+                  }
+                  statusTone="warning"
+                  soon={t('admin.serviceLockScopeSoon')}
+                  disabled={allOn || busy}
+                  onClick={allOn ? undefined : () => toggleScope(key)}
+                />
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  function renderStatusScopes() {
+    return (
+      <div className="space-y-4">
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {SERVICE_LOCK_FUTURE_SCOPES.map((key) => renderOne(key, true))}
+          {SERVICE_LOCK_LIVE_SCOPES.map((key) => {
+            const blocked = lock.active && isScopeLocked(lock.scopes, key);
+            return (
+              <ScopeTile
+                key={key}
+                label={scopeLabel(key)}
+                statusLabel={
+                  blocked ? t('admin.serviceStatusBlocked') : t('admin.serviceStatusActive')
+                }
+                statusTone={blocked ? 'danger' : 'success'}
+              />
+            );
+          })}
+        </div>
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-muted">{t('admin.serviceLockScopesFuture')}</p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {SERVICE_LOCK_FUTURE_SCOPES.map((key) => {
+              const blocked = lock.active && isScopeLocked(lock.scopes, key);
+              return (
+                <ScopeTile
+                  key={key}
+                  label={scopeLabel(key)}
+                  soon={t('admin.serviceLockScopeSoon')}
+                  statusLabel={
+                    blocked ? t('admin.serviceStatusBlocked') : t('admin.serviceStatusActive')
+                  }
+                  statusTone={blocked ? 'danger' : 'success'}
+                />
+              );
+            })}
+          </div>
         </div>
       </div>
     );
@@ -349,220 +416,237 @@ export function AdminServiceLock({
   if (!canSee) {
     return (
       <div className="space-y-4">
-        <AdminPageHeader title={t('admin.serviceLock')} secondary={t('admin.serviceLockLead')} />
         <AdminInlineAlert tone="warning">{t('admin.errNoAccess')}</AdminInlineAlert>
       </div>
     );
   }
 
   const selectedApt = sorted.find((p) => p.id === propertyId);
+  const activeCount = activeLocks.length;
+
+  const tabItems = [
+    { id: 'by_apt', label: t('admin.serviceLockTabByApt') },
+    {
+      id: 'active',
+      label: t('admin.serviceLockActiveList'),
+      count: activeCount,
+    },
+    { id: 'history', label: t('admin.serviceLockTabHistory') },
+  ];
 
   return (
     <div className="space-y-4">
       {dialog}
-      <AdminPageHeader title={t('admin.serviceLock')} secondary={t('admin.serviceLockLead')} />
-
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
       {success ? <AdminInlineAlert tone="success">{success}</AdminInlineAlert> : null}
 
-      <section className={`${adminCardClass} space-y-4 p-4 md:p-5`}>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">{t('admin.serviceLockManage')}</h3>
-            <p className="mt-0.5 text-xs text-muted">{t('admin.serviceLockSelectAptHint')}</p>
-          </div>
-          {propertyId ? (
-            <StatusBadge
-              label={lock.active ? t('admin.serviceLockActive') : t('admin.serviceLockInactive')}
-              tone={lock.active ? 'danger' : 'success'}
-            />
-          ) : null}
-        </div>
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-4`}>
+        <SectionPanelTabs
+          aria-label={t('admin.serviceLock')}
+          value={panelTab}
+          onChange={(id) => setPanelTab(id as PanelTab)}
+          items={tabItems}
+        />
 
-        <label className="grid gap-1 text-sm text-secondary">
-          {t('admin.serviceLockPick')}
-          <ApartmentCombobox
-            properties={sorted}
-            value={propertyId}
-            onChange={(id) => {
-              setPropertyId(id);
-              setSelectedScopes(['all']);
-              setNote('');
-              setSuccess(null);
-              setError(null);
-            }}
-          />
-        </label>
+        {panelTab === 'by_apt' ? (
+          <div className="space-y-4">
+            <label className="grid gap-1 text-sm text-secondary">
+              {t('admin.serviceLockPick')}
+              <ApartmentCombobox
+                properties={sorted}
+                value={propertyId}
+                onChange={(id) => {
+                  setPropertyId(id);
+                  setSelectedScopes(['all']);
+                  setNote('');
+                  setSuccess(null);
+                  setError(null);
+                }}
+              />
+            </label>
 
-        {!propertyId ? (
-          <AdminEmptyState title={t('admin.serviceLockSelectAptHint')} />
-        ) : loading ? (
-          <p className="text-sm text-muted">{t('common.loading')}</p>
-        ) : (
-          <div className="space-y-4 border-t border-border pt-4">
-            <div className="rounded-xl border border-border bg-background px-3 py-2.5">
-              <p className="text-sm font-semibold text-foreground">
-                № {aptNumber(selectedApt?.apartment_number)}
-              </p>
-              <p className="text-xs text-muted">{selectedApt?.owner_name || '—'}</p>
-              {lock.active && lock.locked_at ? (
-                <p className="mt-1 text-xs text-secondary">
-                  {formatOwnerDate(lock.locked_at, locale)}
-                  {lock.admin_note ? ` · ${lock.admin_note}` : ''}
+            {!propertyId ? (
+              <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
+                <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-accent/10 text-accent">
+                  <Building2 className="h-6 w-6" aria-hidden strokeWidth={1.75} />
+                </span>
+                <p className="text-sm font-semibold text-foreground">
+                  {t('admin.serviceLockNoAptTitle')}
                 </p>
-              ) : null}
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-sm font-medium text-foreground">{t('admin.serviceLockScopes')}</p>
-              {!lock.active ? (
-                <p className="text-xs text-muted">{t('admin.serviceLockScopesHint')}</p>
-              ) : null}
-              {renderScopeCards(lock.active ? 'status' : 'select')}
-            </div>
-
-            {!lock.active ? (
-              <>
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('admin.serviceLockNote')}
-                  <input
-                    className={adminFieldClass}
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder={t('admin.noteOptional')}
-                  />
-                </label>
-                <AdminPrimaryButton
-                  type="button"
-                  disabled={busy || selectedScopes.length === 0}
-                  onClick={() => void handleLock()}
-                >
-                  {busy ? t('common.saving') : t('admin.serviceLockAction')}
-                </AdminPrimaryButton>
-              </>
+                <p className="max-w-md text-xs text-muted">{t('admin.serviceLockNoAptText')}</p>
+              </div>
+            ) : loading ? (
+              <p className="text-sm text-muted">{t('common.loading')}</p>
             ) : (
-              <AdminSecondaryButton
-                type="button"
-                disabled={busy}
-                onClick={() => void handleUnlock()}
-              >
-                {busy ? t('common.saving') : t('admin.serviceUnlockAction')}
-              </AdminSecondaryButton>
+              <div className="space-y-4">
+                {lock.active ? (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
+                    <StatusBadge label={t('admin.serviceLockActive')} tone="danger" />
+                    {lock.locked_at ? (
+                      <span>
+                        {formatOwnerDate(lock.locked_at, locale)}
+                        {lock.admin_note ? ` · ${lock.admin_note}` : ''}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="space-y-2">
+                  <p className="text-sm font-medium text-foreground">
+                    {t('admin.serviceLockScopes')}
+                  </p>
+                  {!lock.active ? (
+                    <p className="text-xs text-muted">{t('admin.serviceLockScopesHint')}</p>
+                  ) : null}
+                  {lock.active ? renderStatusScopes() : renderSelectScopes()}
+                </div>
+
+                {!lock.active ? (
+                  <>
+                    <label className="grid gap-1 text-sm text-secondary">
+                      {t('admin.serviceLockNote')}
+                      <input
+                        className={adminFieldClass}
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                        placeholder={t('admin.noteOptional')}
+                      />
+                    </label>
+                    <AdminPrimaryButton
+                      type="button"
+                      disabled={busy || selectedScopes.length === 0}
+                      onClick={() => void handleLock()}
+                    >
+                      {busy ? t('common.saving') : t('admin.serviceLockAction')}
+                    </AdminPrimaryButton>
+                  </>
+                ) : (
+                  <AdminSecondaryButton
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleUnlock()}
+                  >
+                    {busy ? t('common.saving') : t('admin.serviceUnlockAction')}
+                  </AdminSecondaryButton>
+                )}
+              </div>
             )}
           </div>
-        )}
-      </section>
+        ) : null}
 
-      <section className={`${adminCardClass} space-y-3 p-4 md:p-5`}>
-        <h3 className="text-sm font-semibold text-foreground">{t('admin.serviceLockActiveList')}</h3>
-        {listLoading ? (
-          <p className="text-sm text-muted">{t('common.loading')}</p>
-        ) : activeLocks.length === 0 ? (
-          <AdminEmptyState title={t('admin.serviceLockEmpty')} />
-        ) : (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {activeLocks.map((row) => (
-              <div key={row.lock_id} className="rounded-xl border border-border bg-background px-3 py-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-foreground">
-                      № {row.apartment_number}
+        {panelTab === 'active' ? (
+          <div className="space-y-3">
+            {listLoading ? (
+              <p className="text-sm text-muted">{t('common.loading')}</p>
+            ) : activeLocks.length === 0 ? (
+              <AdminEmptyState title={t('admin.serviceLockEmpty')} />
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {activeLocks.map((row) => (
+                  <div
+                    key={row.lock_id}
+                    className="rounded-xl border border-border bg-background px-3 py-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground">
+                          № {row.apartment_number}
+                        </p>
+                        <p className="truncate text-xs text-muted">{row.owner_name || '—'}</p>
+                      </div>
+                      <StatusBadge label={t('admin.serviceLockActive')} tone="danger" />
+                    </div>
+                    <p className="mt-2 text-xs text-secondary">
+                      {formatServiceLockScopes(row.scopes, scopeLabel) || '—'}
                     </p>
-                    <p className="truncate text-xs text-muted">{row.owner_name || '—'}</p>
+                    <p className="mt-1 text-[11px] text-muted">
+                      {formatOwnerDate(row.locked_at, locale)}
+                      {row.admin_note ? ` · ${row.admin_note}` : ''}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-accent hover:underline"
+                        disabled={busy}
+                        onClick={() => {
+                          setPropertyId(row.property_id);
+                          setPanelTab('by_apt');
+                          setSuccess(null);
+                          setError(null);
+                        }}
+                      >
+                        {t('admin.serviceLockManage')}
+                      </button>
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-danger hover:underline disabled:opacity-50"
+                        disabled={busy}
+                        onClick={() => void handleUnlock(row.property_id)}
+                      >
+                        {t('admin.serviceUnlockAction')}
+                      </button>
+                    </div>
                   </div>
-                  <StatusBadge label={t('admin.serviceLockActive')} tone="danger" />
-                </div>
-                <p className="mt-2 text-xs text-secondary">
-                  {formatServiceLockScopes(row.scopes, scopeLabel) || '—'}
-                </p>
-                <p className="mt-1 text-[11px] text-muted">
-                  {formatOwnerDate(row.locked_at, locale)}
-                  {row.admin_note ? ` · ${row.admin_note}` : ''}
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="text-xs font-medium text-accent hover:underline"
-                    disabled={busy}
-                    onClick={() => {
-                      setPropertyId(row.property_id);
-                      setSuccess(null);
-                      setError(null);
-                    }}
-                  >
-                    {t('admin.serviceLockManage')}
-                  </button>
-                  <button
-                    type="button"
-                    className="text-xs font-medium text-danger hover:underline disabled:opacity-50"
-                    disabled={busy}
-                    onClick={() => void handleUnlock(row.property_id)}
-                  >
-                    {t('admin.serviceUnlockAction')}
-                  </button>
-                </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
-        )}
-      </section>
+        ) : null}
 
-      <section className={`${adminCardClass} p-4 md:p-5`}>
-        <h3 className="text-sm font-semibold text-foreground">
-          {t('admin.serviceLockHistory')}
-          {typeof propertyId === 'number' ? (
-            <span className="ml-2 text-xs font-normal text-muted">
-              · № {aptNumber(selectedApt?.apartment_number)}
-            </span>
-          ) : null}
-        </h3>
-        {historyLoading ? (
-          <p className="mt-3 text-sm text-muted">{t('common.loading')}</p>
-        ) : history.length === 0 ? (
-          <div className="mt-3">
-            <AdminEmptyState title={t('admin.serviceLockHistoryEmpty')} />
-          </div>
-        ) : (
-          <div className="mt-3">
-            <AdminTableShell>
-              <table className="w-full min-w-[32rem] text-sm">
-                <thead>
-                  <tr className={adminTableHeadRowClass}>
-                    <th className={adminTableCellClass}>{t('admin.date')}</th>
-                    <th className={adminTableCellClass}>{t('admin.apartments')}</th>
-                    <th className={adminTableCellClass}>{t('admin.serviceLockEvent')}</th>
-                    <th className={adminTableCellClass}>{t('admin.serviceLockScopes')}</th>
-                    <th className={adminTableCellClass}>{t('admin.note')}</th>
-                    <th className={adminTableCellClass}>{t('admin.serviceLockActor')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.map((row) => (
-                    <tr key={row.event_id} className={adminTableRowClass}>
-                      <td className={adminTableCellClass}>{formatOwnerDate(row.created_at, locale)}</td>
-                      <td className={adminTableCellClass}>{row.apartment_number}</td>
-                      <td className={adminTableCellClass}>
-                        <StatusBadge
-                          label={
-                            row.event_type === 'unlock'
-                              ? t('admin.serviceLockEventUnlock')
-                              : t('admin.serviceLockEventLock')
-                          }
-                          tone={row.event_type === 'unlock' ? 'success' : 'danger'}
-                        />
-                      </td>
-                      <td className={adminTableCellClass}>
-                        {formatServiceLockScopes(row.scopes, scopeLabel) || '—'}
-                      </td>
-                      <td className={adminTableCellClass}>{row.admin_note || '—'}</td>
-                      <td className={adminTableCellClass}>{row.actor_email || '—'}</td>
+        {panelTab === 'history' ? (
+          <div className="space-y-3">
+            {typeof propertyId === 'number' && selectedApt ? (
+              <p className="text-xs text-muted">
+                № {aptNumber(selectedApt.apartment_number)}
+              </p>
+            ) : null}
+            {historyLoading ? (
+              <p className="text-sm text-muted">{t('common.loading')}</p>
+            ) : history.length === 0 ? (
+              <AdminEmptyState title={t('admin.serviceLockHistoryEmpty')} />
+            ) : (
+              <AdminTableShell>
+                <table className="w-full min-w-[32rem] text-sm">
+                  <thead>
+                    <tr className={adminTableHeadRowClass}>
+                      <th className={adminTableCellClass}>{t('admin.date')}</th>
+                      <th className={adminTableCellClass}>{t('admin.apartments')}</th>
+                      <th className={adminTableCellClass}>{t('admin.serviceLockEvent')}</th>
+                      <th className={adminTableCellClass}>{t('admin.serviceLockScopes')}</th>
+                      <th className={adminTableCellClass}>{t('admin.note')}</th>
+                      <th className={adminTableCellClass}>{t('admin.serviceLockActor')}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </AdminTableShell>
+                  </thead>
+                  <tbody>
+                    {history.map((row) => (
+                      <tr key={row.event_id} className={adminTableRowClass}>
+                        <td className={adminTableCellClass}>
+                          {formatOwnerDate(row.created_at, locale)}
+                        </td>
+                        <td className={adminTableCellClass}>{row.apartment_number}</td>
+                        <td className={adminTableCellClass}>
+                          <StatusBadge
+                            label={
+                              row.event_type === 'unlock'
+                                ? t('admin.serviceLockEventUnlock')
+                                : t('admin.serviceLockEventLock')
+                            }
+                            tone={row.event_type === 'unlock' ? 'success' : 'danger'}
+                          />
+                        </td>
+                        <td className={adminTableCellClass}>
+                          {formatServiceLockScopes(row.scopes, scopeLabel) || '—'}
+                        </td>
+                        <td className={adminTableCellClass}>{row.admin_note || '—'}</td>
+                        <td className={adminTableCellClass}>{row.actor_email || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </AdminTableShell>
+            )}
           </div>
-        )}
+        ) : null}
       </section>
     </div>
   );

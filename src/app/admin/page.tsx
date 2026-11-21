@@ -1938,7 +1938,8 @@ function AdminPortal() {
     q = guestAccessId
       ? q.eq('guest_access_id', guestAccessId)
       : q.is('guest_access_id', null);
-    void q;
+    // Thenable must be observed or the PostgREST update never runs.
+    void q.then(() => undefined);
   }
 
   async function loadChatList() {
@@ -7335,24 +7336,55 @@ function AdminPortal() {
       // =============================================================
       // ЧАТ
       // =============================================================
-      case 'чат':
+      case 'чат': {
+        const chatThreadDisplayName = (item: ChatThreadItem) =>
+          item.guestAccessId
+            ? item.guestLabel ?? t('account.guestChatSender')
+            : item.property.owner_name?.trim() || t('account.ownerChatSender');
+        const chatThreadMeta = (item: {
+          property: Property;
+          guestAccessId: string | null;
+        }) =>
+          `${t('account.overviewAptTitle', { n: item.property.apartment_number })} · ${
+            item.guestAccessId ? t('account.guestChatSender') : t('account.ownerChatSender')
+          }`;
+        const chatThreadTime = (iso: string | null | undefined) => {
+          if (!iso) return '';
+          const dt = new Date(iso);
+          if (Number.isNaN(dt.getTime()) || dt.getTime() === 0) return '';
+          const now = new Date();
+          if (dt.toDateString() === now.toDateString()) {
+            return dt.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+          }
+          return formatOwnerDate(iso, locale);
+        };
+        /** Hide verify/seed marker bodies from list previews; keep raw text in stored messages. */
+        const chatListPreview = (m: ChatMessage) => {
+          const raw = chatPreviewText(m.message, m.file_name, m.photo_url);
+          if (/^(uk-card-reply|verify-unread)-/i.test(raw.trim())) return '…';
+          return raw;
+        };
         return (
           <div
-            className={`flex overflow-hidden bg-surface md:rounded-2xl md:border md:border-border ${
+            className={`${adminCardClass} flex overflow-hidden p-0 ${
               selectedChatProperty
                 ? 'h-[calc(100dvh-3.4rem)] md:h-[calc(100vh-10rem)]'
                 : 'h-[calc(100dvh-8.1rem-env(safe-area-inset-bottom))] md:h-[calc(100vh-10rem)]'
             }`}
           >
             <div
-              className={`w-full flex-col md:w-72 md:flex-shrink-0 md:border-r md:border-border ${
+              className={`w-full flex-col md:w-[min(22rem,32%)] md:flex-shrink-0 md:border-r md:border-border ${
                 selectedChatProperty ? 'hidden md:flex' : 'flex'
               }`}
             >
-              <div className="px-4 py-3 border-b border-border bg-surface">
+              <div className="border-b border-border bg-surface px-4 py-3">
                 <h2 className="text-sm font-semibold text-foreground">
-                  {t('admin.dialogs')}{' '}
-                  {totalUnreadChats > 0 && t('admin.dialogsNew', { n: totalUnreadChats })}
+                  {t('admin.dialogs')}
+                  {totalUnreadChats > 0 ? (
+                    <span className="ml-1 font-normal text-muted">
+                      {t('admin.dialogsNew', { n: totalUnreadChats })}
+                    </span>
+                  ) : null}
                 </h2>
               </div>
               <div className="flex-1 overflow-y-auto">
@@ -7361,53 +7393,57 @@ function AdminPortal() {
                     <AdminEmptyState title={t('admin.noDialogs')} />
                   </div>
                 ) : (
-                  chatThreads.map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => setSelectedChatThread(item)}
-                      className={`w-full text-left px-4 py-3 border-b border-border hover:bg-surface transition-colors ${
-                        selectedChatThread?.key === item.key
-                          ? 'bg-accent-bg border-l-2 border-l-accent'
-                          : ''
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm text-foreground font-medium truncate">
-                            {t('common.apt')} {item.property.apartment_number}
-                            {item.guestAccessId
-                              ? ` · ${t('account.guestChatSender')}`
-                              : ` · ${t('book.owner')}`}
-                          </div>
-                          <div className="text-xs text-muted truncate">
-                            {item.guestAccessId
-                              ? item.guestLabel ?? t('account.guestChatSender')
-                              : item.property.owner_name}
-                          </div>
-                          {item.lastMessage && (
-                            <div className="text-xs text-muted truncate mt-1">
-                              {item.lastMessage.sender === 'owner' || item.lastMessage.sender === 'guest'
-                                ? item.lastMessage.sender === 'guest'
-                                  ? `${t('account.guestChatSender')}: `
-                                  : ''
-                                : `${t('common.uk')}: `}
-                              {chatPreviewText(
-                                item.lastMessage.message,
-                                item.lastMessage.file_name,
-                                item.lastMessage.photo_url,
-                              )}
+                  chatThreads.map((item) => {
+                    const selected = selectedChatThread?.key === item.key;
+                    const preview = item.lastMessage ? chatListPreview(item.lastMessage) : '';
+                    const previewPrefix =
+                      item.lastMessage?.sender === 'uk'
+                        ? `${t('common.uk')}: `
+                        : item.lastMessage?.sender === 'guest'
+                          ? `${t('account.guestChatSender')}: `
+                          : '';
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => setSelectedChatThread(item)}
+                        className={`w-full border-b border-border px-4 py-3 text-left transition-colors hover:bg-hover/60 ${
+                          selected ? 'border-l-[3px] border-l-accent bg-accent-bg' : 'border-l-[3px] border-l-transparent'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="truncate text-sm font-semibold text-foreground">
+                                {chatThreadDisplayName(item)}
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                {item.lastMessage ? (
+                                  <span className="text-[11px] tabular-nums text-muted">
+                                    {chatThreadTime(item.lastMessage.created_at)}
+                                  </span>
+                                ) : null}
+                                {item.unread > 0 ? (
+                                  <span className="min-w-[1.25rem] rounded-full bg-danger px-1.5 py-0.5 text-center text-[10px] font-medium text-white">
+                                    {item.unread}
+                                  </span>
+                                ) : null}
+                              </div>
                             </div>
-                          )}
+                            <div className="mt-0.5 truncate text-xs text-muted">
+                              {chatThreadMeta(item)}
+                            </div>
+                            {preview ? (
+                              <div className="mt-1 truncate text-xs text-foreground/80">
+                                {previewPrefix}
+                                {preview}
+                              </div>
+                            ) : null}
+                          </div>
                         </div>
-                        {item.unread > 0 && (
-                          <span className="ml-2 flex-shrink-0 bg-danger text-white text-xs rounded-full px-1.5 py-0.5 min-w-[20px] text-center">
-                            {item.unread}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  ))
+                      </button>
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -7416,7 +7452,7 @@ function AdminPortal() {
                 selectedChatProperty ? 'flex' : 'hidden md:flex'
               }`}
             >
-              {selectedChatProperty ? (
+              {selectedChatProperty && selectedChatThread ? (
                 <>
                   <div className="flex items-start gap-2 border-b border-border bg-surface px-3 py-3 md:px-5">
                     <button
@@ -7427,34 +7463,18 @@ function AdminPortal() {
                       ← {t('common.back')}
                     </button>
                     <div className="min-w-0 flex-1">
-                      <h2 className="truncate text-sm font-semibold text-accent">
-                        {formatPropertyIdentity(selectedChatProperty, t)}
-                        {selectedChatThread?.guestAccessId
-                          ? ` — ${t('account.guestChatSender')}`
-                          : ` — ${selectedChatProperty.owner_name}`}
+                      <h2 className="truncate text-sm font-semibold text-foreground">
+                        {chatThreadDisplayName(selectedChatThread)}
                       </h2>
                       <div className="truncate text-xs text-muted">
-                        {selectedChatThread?.guestAccessId
-                          ? t('admin.chatGuestThreadHint')
-                          : selectedChatProperty.owner_email}
-                        {!selectedChatThread?.guestAccessId &&
-                          selectedChatProperty.owner_phone &&
-                          ` · ${selectedChatProperty.owner_phone}`}
-                        {' · '}
-                        <span className={occupancyColor(selectedChatProperty.occupancy_status)}>
-                          {occupancyLabel(selectedChatProperty.occupancy_status)}
-                        </span>
+                        {chatThreadMeta(selectedChatThread)}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedChatThread(null)}
-                      className="hidden shrink-0 text-sm text-secondary hover:text-foreground md:inline"
-                    >
-                      ✕ {t('common.close')}
-                    </button>
                   </div>
-                  <div ref={chatScrollRef} className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3 md:p-4">
+                  <div
+                    ref={chatScrollRef}
+                    className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3 md:p-4"
+                  >
                     {chatMessages.length === 0 ? (
                       <div className="flex h-full items-center justify-center p-4">
                         <AdminEmptyState title={t('admin.noChatMessages')} />
@@ -7462,25 +7482,44 @@ function AdminPortal() {
                     ) : (
                       chatMessages.map((m) => {
                         const isUk = m.sender === 'uk';
+                        const isGuestMsg = m.sender === 'guest';
+                        const author = isGuestMsg
+                          ? t('account.guestChatSender')
+                          : isUk
+                            ? t('common.uk')
+                            : t('account.ownerChatSender');
                         return (
-                          <div key={m.id} className={`flex ${isUk ? 'justify-end' : 'justify-start'}`}>
-                            <div className={`w-fit max-w-[85%] rounded-2xl px-4 py-2.5 text-sm md:max-w-[75%] ${
-                              isUk ? 'bg-accent-bg text-foreground rounded-br-sm'
-                                   : 'bg-hover text-foreground rounded-bl-sm border border-border'
-                            }`}>
-                              {m.photo_url && (
+                          <div
+                            key={m.id}
+                            className={`flex ${isUk ? 'justify-end' : 'justify-start'}`}
+                          >
+                            <div
+                              className={`w-fit max-w-[85%] rounded-2xl px-3.5 py-2 text-sm md:max-w-[70%] ${
+                                isUk
+                                  ? 'rounded-br-sm bg-accent-bg text-foreground'
+                                  : isGuestMsg
+                                    ? 'rounded-bl-sm border border-accent/30 bg-accent-bg/70 text-foreground'
+                                    : 'rounded-bl-sm border border-border bg-hover text-foreground'
+                              }`}
+                            >
+                              <div className="mb-0.5 text-[11px] font-medium text-secondary">
+                                {author}
+                              </div>
+                              {m.photo_url ? (
                                 <div className={m.message.trim() ? 'mb-2' : ''}>
                                   <ChatMedia url={m.photo_url} fileName={m.file_name} />
                                 </div>
-                              )}
+                              ) : null}
                               {m.message.trim() ? (
                                 <div className="whitespace-pre-wrap break-words">{m.message}</div>
                               ) : null}
-                              <div className={`mt-1 text-[10px] ${isUk ? 'text-secondary' : 'text-secondary'}`}>
+                              <div className="mt-1 text-[10px] text-muted">
                                 {formatOwnerDateTime(m.created_at, locale)}
                                 {isUk ? (
                                   <span className="ml-2">
-                                    {m.read_by_owner ? t('admin.chatMsgRead') : t('admin.chatMsgSent')}
+                                    {m.read_by_owner
+                                      ? t('admin.chatMsgRead')
+                                      : t('admin.chatMsgSent')}
                                   </span>
                                 ) : null}
                                 {!isUk &&
@@ -7488,13 +7527,15 @@ function AdminPortal() {
                                     m,
                                     chatMessages,
                                     ukChatSeen[
-                                      selectedChatThread?.guestAccessId
+                                      selectedChatThread.guestAccessId
                                         ? `${selectedChatProperty.id}:${selectedChatThread.guestAccessId}`
                                         : String(selectedChatProperty.id)
                                     ],
                                   ) && (
-                                  <span className="ml-2 text-danger">● {t('account.newMsg')}</span>
-                                )}
+                                    <span className="ml-2 text-danger">
+                                      ● {t('account.newMsg')}
+                                    </span>
+                                  )}
                               </div>
                             </div>
                           </div>
@@ -7502,35 +7543,45 @@ function AdminPortal() {
                       })
                     )}
                   </div>
-                  <form onSubmit={handleSendChat}
-                    className="border-t border-border bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-3">
+                  <form
+                    onSubmit={handleSendChat}
+                    className="border-t border-border bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-3"
+                  >
                     <div className="flex items-center gap-2">
-                    <AppFilePicker
-                      variant="icon"
-                      accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
-                      disabled={chatSending}
-                      files={chatFile ? [chatFile] : []}
-                      aria-label={t('account.attachFile')}
-                      onChange={(picked) => setChatFile(picked[0] ?? null)}
-                    />
-                    <input className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-4 py-2.5 text-base text-foreground placeholder:text-placeholder focus:outline-none focus:border-accent md:text-sm"
-                      value={chatInput} onChange={(e) => setChatInput(e.target.value)}
-                      placeholder={t('account.chatPlaceholder')} disabled={chatSending} />
-                    <button type="submit" disabled={chatSending || (!chatInput.trim() && !chatFile)}
-                      className="shrink-0 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed">
-                      {chatSending ? '...' : t('common.send')}
-                    </button>
+                      <AppFilePicker
+                        variant="icon"
+                        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+                        disabled={chatSending}
+                        files={chatFile ? [chatFile] : []}
+                        aria-label={t('account.attachFile')}
+                        onChange={(picked) => setChatFile(picked[0] ?? null)}
+                      />
+                      <input
+                        className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-4 py-2.5 text-base text-foreground placeholder:text-placeholder focus:border-accent focus:outline-none md:text-sm"
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                        placeholder={t('admin.platformMessagePh')}
+                        disabled={chatSending}
+                      />
+                      <button
+                        type="submit"
+                        disabled={chatSending || (!chatInput.trim() && !chatFile)}
+                        className="shrink-0 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {chatSending ? '…' : t('common.send')}
+                      </button>
                     </div>
                   </form>
                 </>
               ) : (
-                <div className="flex h-full items-center justify-center text-sm text-muted">
+                <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted">
                   {t('admin.pickDialog')}
                 </div>
               )}
             </div>
           </div>
         );
+      }
 
       // =============================================================
       // ТАКСА ПОДДЕРЖКИ

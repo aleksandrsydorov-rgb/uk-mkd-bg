@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { FileText } from 'lucide-react';
 import { useI18n } from '@/i18n/I18nProvider';
 import { legalAdminCall } from '@/lib/portalLegal/adminClient';
+import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 import {
-  AdminCard,
-  AdminPageHeader,
   adminBtnPrimaryClass,
   adminBtnSecondaryClass,
+  adminCardClass,
   adminFieldClass,
   adminTableCellClass,
   adminTableHeadRowClass,
@@ -97,7 +98,9 @@ type CoverageRow = {
   document_locale: string | null;
 };
 
+/** Full kind set from product code; display order follows the approved workplace mockup. */
 const KINDS = ['portal_terms', 'privacy', 'cookies', 'house_rules', 'operator_contacts'] as const;
+const KIND_TAB_ORDER = ['cookies', 'house_rules', 'operator_contacts', 'portal_terms', 'privacy'] as const;
 const LOCALES = ['bg', 'ru', 'en'] as const;
 
 function kindKey(kind: string) {
@@ -119,6 +122,7 @@ async function fileBase64(file: File) {
 export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<'documents' | 'registry'>('documents');
+  const [selectedKind, setSelectedKind] = useState<string>(KIND_TAB_ORDER[0]);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -162,6 +166,11 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
     const data = result.data as Catalog;
     setCatalog(data);
     setEffective((current) => current || data.today);
+    setSelectedKind((current) => {
+      if (data.kinds.some((k) => k.document_kind === current)) return current;
+      const ordered = KIND_TAB_ORDER.find((id) => data.kinds.some((k) => k.document_kind === id));
+      return ordered ?? data.kinds[0]?.document_kind ?? current;
+    });
   }, [explain, supabase]);
 
   useEffect(() => {
@@ -186,6 +195,7 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
     }
     const next = result.data as RevisionDetail;
     setDetail(next);
+    setSelectedKind(next.document_kind);
     setRequireAcceptance(next.acceptance_required);
     setOfferRead(next.offer_acknowledgement);
     setApprovalRef(next.approval_act_ref ?? '');
@@ -306,6 +316,36 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
     setCoverage(coverageData.rows ?? []);
   }
 
+  const kindTabs = useMemo(() => {
+    const fromCatalog = catalog?.kinds.map((k) => k.document_kind) ?? [...KINDS];
+    const ordered = [
+      ...KIND_TAB_ORDER.filter((id) => fromCatalog.includes(id)),
+      ...fromCatalog.filter((id) => !(KIND_TAB_ORDER as readonly string[]).includes(id)),
+    ];
+    return ordered.map((id) => ({ id, label: t(kindKey(id)) }));
+  }, [catalog, t]);
+
+  const activeKind =
+    catalog?.kinds.find((k) => k.document_kind === selectedKind) ??
+    catalog?.kinds[0] ??
+    null;
+
+  const groups = useMemo(() => {
+    const revisions = activeKind?.revisions ?? [];
+    return {
+      visitor: revisions.filter((row) => row.visitor_current),
+      owner: revisions.filter((row) => row.owner_obligation),
+      scheduled: revisions.filter((row) => row.scheduled),
+      drafts: revisions.filter((row) => row.status === 'draft'),
+      archive: revisions.filter(
+        (row) => row.status === 'superseded' && !row.visitor_current && !row.owner_obligation,
+      ),
+    };
+  }, [activeKind]);
+
+  const previous =
+    activeKind?.revisions.find((row) => row.status !== 'draft') ?? activeKind?.revisions[0];
+
   const selectedText = detail?.texts.find((item) => item.locale === locale);
   const publishScheduled = Boolean(detail?.effective_on && catalog?.today && detail.effective_on > catalog.today);
   const consequence = !detail
@@ -323,75 +363,115 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
 
   return (
     <div className="space-y-4">
-      <AdminPageHeader
-        title={t('legal.admin.title')}
-        secondary={catalog ? t('legal.admin.effectiveOn', { date: catalog.today }) : undefined}
-        action={
-          <div className="flex gap-2">
-            <button type="button" className={tab === 'documents' ? adminBtnPrimaryClass : adminBtnSecondaryClass} onClick={() => setTab('documents')}>
-              {t('legal.admin.documents')}
-            </button>
-            <button type="button" className={tab === 'registry' ? adminBtnPrimaryClass : adminBtnSecondaryClass} onClick={() => setTab('registry')}>
-              {t('legal.admin.registry')}
-            </button>
-          </div>
-        }
-      />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <label className="grid max-w-xs gap-1 text-sm text-secondary">
+          {t('legal.admin.effectiveLabel')}
+          <input
+            className={adminFieldClass}
+            type="date"
+            value={effective}
+            onChange={(event) => setEffective(event.target.value)}
+          />
+        </label>
+        <div className="inline-flex rounded-[14px] border border-border bg-surface p-1 shadow-[0_1px_0_rgba(15,23,42,0.03)]">
+          <button
+            type="button"
+            className={`rounded-[10px] px-3.5 py-2 text-sm font-medium transition-colors ${
+              tab === 'documents' ? 'bg-accent text-white' : 'text-foreground hover:bg-accent-bg'
+            }`}
+            onClick={() => setTab('documents')}
+          >
+            {t('legal.admin.documents')}
+          </button>
+          <button
+            type="button"
+            className={`rounded-[10px] px-3.5 py-2 text-sm font-medium transition-colors ${
+              tab === 'registry' ? 'bg-accent text-white' : 'text-foreground hover:bg-accent-bg'
+            }`}
+            onClick={() => setTab('registry')}
+          >
+            {t('legal.admin.registry')}
+          </button>
+        </div>
+      </div>
+
       {notice ? <p className="text-sm text-secondary">{notice}</p> : null}
 
-      {tab === 'documents' ? (
-        <div className="space-y-4">
-          <label className="grid max-w-xs gap-1 text-sm text-secondary">
-            {t('legal.admin.effectiveOn', { date: '' }).replace(/\s+$/, '')}
-            <input className={adminFieldClass} type="date" value={effective} onChange={(event) => setEffective(event.target.value)} />
-          </label>
-          {(catalog?.kinds ?? []).map((kind) => {
-            const groups = {
-              visitor: kind.revisions.filter((row) => row.visitor_current),
-              scheduled: kind.revisions.filter((row) => row.scheduled),
-              drafts: kind.revisions.filter((row) => row.status === 'draft'),
-              archive: kind.revisions.filter((row) => row.status === 'superseded' && !row.visitor_current && !row.owner_obligation),
-            };
-            const previous = kind.revisions.find((row) => row.status !== 'draft') ?? kind.revisions[0];
-            return (
-              <AdminCard key={kind.document_kind}>
-                <div className="space-y-3 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-base font-semibold">{t(kindKey(kind.document_kind))}</h2>
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" className={adminBtnSecondaryClass} disabled={busy || !effective} onClick={() => void createDraft(kind.document_kind, null)}>
-                        {t('legal.admin.newDraft')}
-                      </button>
-                      <button type="button" className={adminBtnSecondaryClass} disabled={busy || !effective || !previous} onClick={() => void createDraft(kind.document_kind, previous?.id ?? null)}>
-                        {t('legal.admin.fromPrevious')}
-                      </button>
-                    </div>
-                  </div>
-                  {kind.document_kind === 'house_rules' ? <p className="text-sm text-secondary">{t('legal.admin.rulesStayDraft')}</p> : null}
-                  <RevisionList label={t('legal.admin.visitorNow')} rows={groups.visitor} onOpen={openRevision} />
-                  {kind.document_kind === 'portal_terms' ? (
-                    <RevisionList
-                      label={t('legal.admin.ownerMustAccept')}
-                      rows={kind.revisions.filter((row) => row.owner_obligation)}
-                      onOpen={openRevision}
-                    />
-                  ) : null}
-                  <RevisionList label={t('legal.admin.scheduled')} rows={groups.scheduled} onOpen={openRevision} />
-                  <RevisionList label={t('legal.admin.drafts')} rows={groups.drafts} onOpen={openRevision} />
-                  <RevisionList label={t('legal.admin.archive')} rows={groups.archive} onOpen={openRevision} />
-                </div>
-              </AdminCard>
-            );
-          })}
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+        {tab === 'documents' ? (
+          <>
+            <SectionPanelTabs
+              aria-label={t('legal.admin.documents')}
+              items={kindTabs}
+              value={activeKind?.document_kind ?? selectedKind}
+              onChange={(id) => {
+                setSelectedKind(id);
+                if (detail && detail.document_kind !== id) setDetail(null);
+              }}
+            />
 
-          {detail ? (
-            <AdminCard>
-              <div className="space-y-3 p-4">
+            {activeKind ? (
+              <div className="space-y-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <h2 className="text-base font-semibold text-foreground">
+                    {t(kindKey(activeKind.document_kind))}
+                  </h2>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className={adminBtnSecondaryClass}
+                      disabled={busy || !effective}
+                      onClick={() => void createDraft(activeKind.document_kind, null)}
+                    >
+                      {t('legal.admin.newDraft')}
+                    </button>
+                    <button
+                      type="button"
+                      className={adminBtnSecondaryClass}
+                      disabled={busy || !effective || !previous}
+                      onClick={() => void createDraft(activeKind.document_kind, previous?.id ?? null)}
+                    >
+                      {t('legal.admin.fromPrevious')}
+                    </button>
+                  </div>
+                </div>
+
+                {activeKind.document_kind === 'house_rules' ? (
+                  <p className="text-sm text-secondary">{t('legal.admin.rulesStayDraft')}</p>
+                ) : null}
+
+                <div className="divide-y divide-border rounded-[14px] border border-border">
+                  <RevisionRoleRow
+                    label={t('legal.admin.visitorNow')}
+                    empty={t('legal.admin.emptyVisitor')}
+                    rows={groups.visitor}
+                    onOpen={openRevision}
+                  />
+                  <RevisionRoleRow
+                    label={t('legal.admin.ownerMustAccept')}
+                    empty={t('legal.admin.emptyOwner')}
+                    rows={groups.owner}
+                    onOpen={openRevision}
+                  />
+                </div>
+
+                <RevisionList label={t('legal.admin.scheduled')} rows={groups.scheduled} onOpen={openRevision} />
+                <RevisionList label={t('legal.admin.drafts')} rows={groups.drafts} onOpen={openRevision} />
+                <RevisionList label={t('legal.admin.archive')} rows={groups.archive} onOpen={openRevision} />
+              </div>
+            ) : (
+              <p className="py-8 text-center text-sm text-muted">{t('legal.admin.empty')}</p>
+            )}
+
+            {detail ? (
+              <div className="space-y-3 border-t border-border pt-4">
                 <h2 className="text-base font-semibold">
                   {t(kindKey(detail.document_kind))} · {t('legal.revision', { number: detail.revision_number })}
                 </h2>
                 <p className="text-sm text-secondary">
-                  {detail.published_at ? t('legal.admin.publishedOn', { date: detail.published_at.slice(0, 10) }) : t('legal.admin.drafts')}
+                  {detail.published_at
+                    ? t('legal.admin.publishedOn', { date: detail.published_at.slice(0, 10) })
+                    : t('legal.admin.drafts')}
                   {detail.effective_on ? ` · ${t('legal.admin.effectiveOn', { date: detail.effective_on })}` : ''}
                   {detail.visitor_current ? ` · ${t('legal.admin.visitorNow')}` : ''}
                   {detail.owner_obligation ? ` · ${t('legal.admin.ownerMustAccept')}` : ''}
@@ -399,18 +479,33 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
                 </p>
                 <div className="flex gap-2">
                   {LOCALES.map((item) => (
-                    <button key={item} type="button" className={locale === item ? adminBtnPrimaryClass : adminBtnSecondaryClass} onClick={() => openText(detail, item)}>
+                    <button
+                      key={item}
+                      type="button"
+                      className={locale === item ? adminBtnPrimaryClass : adminBtnSecondaryClass}
+                      onClick={() => openText(detail, item)}
+                    >
                       {item.toUpperCase()}
                     </button>
                   ))}
                 </div>
                 <label className="grid gap-1 text-sm text-secondary">
                   {t('legal.admin.titleField')}
-                  <input className={adminFieldClass} value={title} disabled={detail.status !== 'draft'} onChange={(event) => setTitle(event.target.value)} />
+                  <input
+                    className={adminFieldClass}
+                    value={title}
+                    disabled={detail.status !== 'draft'}
+                    onChange={(event) => setTitle(event.target.value)}
+                  />
                 </label>
                 <label className="grid gap-1 text-sm text-secondary">
                   {t('legal.admin.bodyField')}
-                  <textarea className={`${adminFieldClass} min-h-40`} value={body} disabled={detail.status !== 'draft'} onChange={(event) => setBody(event.target.value)} />
+                  <textarea
+                    className={`${adminFieldClass} min-h-40`}
+                    value={body}
+                    disabled={detail.status !== 'draft'}
+                    onChange={(event) => setBody(event.target.value)}
+                  />
                 </label>
                 {detail.status === 'draft' ? (
                   <button type="button" className={adminBtnPrimaryClass} disabled={busy} onClick={() => void saveText()}>
@@ -427,13 +522,23 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
                 ) : null}
                 {detail.document_kind === 'portal_terms' ? (
                   <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={requireAcceptance} disabled={detail.status !== 'draft'} onChange={(event) => setRequireAcceptance(event.target.checked)} />
+                    <input
+                      type="checkbox"
+                      checked={requireAcceptance}
+                      disabled={detail.status !== 'draft'}
+                      onChange={(event) => setRequireAcceptance(event.target.checked)}
+                    />
                     {t('legal.admin.requireAcceptance')}
                   </label>
                 ) : null}
                 {detail.document_kind === 'privacy' || detail.document_kind === 'house_rules' ? (
                   <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={offerRead} disabled={detail.status !== 'draft'} onChange={(event) => setOfferRead(event.target.checked)} />
+                    <input
+                      type="checkbox"
+                      checked={offerRead}
+                      disabled={detail.status !== 'draft'}
+                      onChange={(event) => setOfferRead(event.target.checked)}
+                    />
                     {t('legal.admin.offerRead')}
                   </label>
                 ) : null}
@@ -441,11 +546,22 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
                   <div className="grid gap-2 sm:grid-cols-2">
                     <label className="grid gap-1 text-sm text-secondary">
                       {t('legal.admin.approvalRef')}
-                      <input className={adminFieldClass} value={approvalRef} disabled={detail.status !== 'draft'} onChange={(event) => setApprovalRef(event.target.value)} />
+                      <input
+                        className={adminFieldClass}
+                        value={approvalRef}
+                        disabled={detail.status !== 'draft'}
+                        onChange={(event) => setApprovalRef(event.target.value)}
+                      />
                     </label>
                     <label className="grid gap-1 text-sm text-secondary">
                       {t('legal.admin.approvalDate')}
-                      <input className={adminFieldClass} type="date" value={approvalDate} disabled={detail.status !== 'draft'} onChange={(event) => setApprovalDate(event.target.value)} />
+                      <input
+                        className={adminFieldClass}
+                        type="date"
+                        value={approvalDate}
+                        disabled={detail.status !== 'draft'}
+                        onChange={(event) => setApprovalDate(event.target.value)}
+                      />
                     </label>
                     <p className="text-sm text-secondary sm:col-span-2">{t('legal.admin.approvalRequired')}</p>
                   </div>
@@ -453,7 +569,11 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
                 {detail.status === 'draft' ? (
                   <div className="space-y-2">
                     <label className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" checked={attachmentPublic} onChange={(event) => setAttachmentPublic(event.target.checked)} />
+                      <input
+                        type="checkbox"
+                        checked={attachmentPublic}
+                        onChange={(event) => setAttachmentPublic(event.target.checked)}
+                      />
                       {attachmentPublic ? t('legal.admin.attachmentPublic') : t('legal.admin.attachmentClosed')}
                     </label>
                     <input
@@ -472,7 +592,10 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
                       <a className="text-accent hover:underline" href={`/api/admin/legal-attachment/${item.id}`}>
                         {item.file_name}
                       </a>
-                      <span className="text-muted"> · {item.public_access ? t('legal.admin.attachmentPublic') : t('legal.admin.attachmentClosed')}</span>
+                      <span className="text-muted">
+                        {' '}
+                        · {item.public_access ? t('legal.admin.attachmentPublic') : t('legal.admin.attachmentClosed')}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -494,29 +617,53 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
                   </button>
                 ) : null}
               </div>
-            </AdminCard>
-          ) : null}
-        </div>
-      ) : (
-        <AdminCard>
-          <div className="space-y-3 p-4">
+            ) : null}
+          </>
+        ) : (
+          <div className="space-y-3">
             <div className="grid gap-2 md:grid-cols-3">
-              <input className={adminFieldClass} placeholder={t('legal.admin.search')} value={query} onChange={(event) => setQuery(event.target.value)} />
+              <input
+                className={adminFieldClass}
+                placeholder={t('legal.admin.search')}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
               <select className={adminFieldClass} value={filterKind} onChange={(event) => setFilterKind(event.target.value)}>
                 <option value="">{t('legal.admin.all')}</option>
                 {KINDS.map((kind) => (
-                  <option key={kind} value={kind}>{t(kindKey(kind))}</option>
+                  <option key={kind} value={kind}>
+                    {t(kindKey(kind))}
+                  </option>
                 ))}
               </select>
-              <select className={adminFieldClass} value={filterAction} onChange={(event) => setFilterAction(event.target.value)}>
+              <select
+                className={adminFieldClass}
+                value={filterAction}
+                onChange={(event) => setFilterAction(event.target.value)}
+              >
                 <option value="">{t('legal.admin.all')}</option>
                 <option value="accept_terms">{t('legal.actionAccept')}</option>
                 <option value="ack_privacy">{t('legal.actionPrivacy')}</option>
                 <option value="ack_house_rules">{t('legal.actionRules')}</option>
               </select>
-              <input className={adminFieldClass} placeholder={t('legal.admin.filterRevision')} value={filterRevision} onChange={(event) => setFilterRevision(event.target.value)} />
-              <input className={adminFieldClass} type="date" value={filterFrom} onChange={(event) => setFilterFrom(event.target.value)} />
-              <input className={adminFieldClass} type="date" value={filterTo} onChange={(event) => setFilterTo(event.target.value)} />
+              <input
+                className={adminFieldClass}
+                placeholder={t('legal.admin.filterRevision')}
+                value={filterRevision}
+                onChange={(event) => setFilterRevision(event.target.value)}
+              />
+              <input
+                className={adminFieldClass}
+                type="date"
+                value={filterFrom}
+                onChange={(event) => setFilterFrom(event.target.value)}
+              />
+              <input
+                className={adminFieldClass}
+                type="date"
+                value={filterTo}
+                onChange={(event) => setFilterTo(event.target.value)}
+              />
             </div>
             <div className="flex gap-2">
               <button type="button" className={adminBtnPrimaryClass} disabled={busy} onClick={() => void loadRegistry()}>
@@ -545,7 +692,9 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
                         {row.name || row.email} {row.apartments?.length ? `(${row.apartments.join(', ')})` : ''}
                       </td>
                       <td className={adminTableCellClass}>{t('legal.admin.kindTerms')}</td>
-                      <td className={adminTableCellClass}>{row.accepted ? t('legal.admin.accepted') : t('legal.admin.pending')}</td>
+                      <td className={adminTableCellClass}>
+                        {row.accepted ? t('legal.admin.accepted') : t('legal.admin.pending')}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -583,14 +732,16 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
               </table>
             </div>
           </div>
-        </AdminCard>
-      )}
+        )}
+      </section>
 
       {publishOpen && detail ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
           <div className="w-full max-w-lg space-y-3 rounded-2xl bg-surface p-5">
             <h2 className="text-base font-semibold">{t('legal.admin.publishTitle')}</h2>
-            <p className="text-sm">{t('legal.admin.audience')}: {t('legal.admin.audienceOwners')}</p>
+            <p className="text-sm">
+              {t('legal.admin.audience')}: {t('legal.admin.audienceOwners')}
+            </p>
             <p className="text-sm">{t('legal.admin.effectiveOn', { date: detail.effective_on ?? effective })}</p>
             <p className="text-sm">{consequence}</p>
             <div className="flex gap-2">
@@ -610,9 +761,15 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
           <div className="w-full max-w-lg space-y-2 rounded-2xl bg-surface p-5">
             <h2 className="text-base font-semibold">{t('legal.admin.openSnapshot')}</h2>
             <p className="text-sm">{snapshot.owner_email}</p>
-            <p className="text-sm">{t('legal.admin.statement')}: {snapshot.statement_text}</p>
-            <p className="text-sm">{t('legal.admin.language')}: {snapshot.document_locale} / {snapshot.ui_locale}</p>
-            <p className="break-all text-xs text-muted">{t('legal.admin.checksum')}: {snapshot.body_sha256}</p>
+            <p className="text-sm">
+              {t('legal.admin.statement')}: {snapshot.statement_text}
+            </p>
+            <p className="text-sm">
+              {t('legal.admin.language')}: {snapshot.document_locale} / {snapshot.ui_locale}
+            </p>
+            <p className="break-all text-xs text-muted">
+              {t('legal.admin.checksum')}: {snapshot.body_sha256}
+            </p>
             <div className="flex gap-2">
               <a className={adminBtnPrimaryClass} href={`/api/admin/legal-snapshot/${snapshot.acknowledgement_id}`}>
                 {t('legal.admin.download')}
@@ -624,6 +781,53 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function revisionLinkLabel(row: RevisionRow) {
+  return row.title || `${row.revision_number}. ${row.status}`;
+}
+
+function RevisionRoleRow({
+  label,
+  empty,
+  rows,
+  onOpen,
+}: {
+  label: string;
+  empty: string;
+  rows: RevisionRow[];
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:gap-4">
+      <p className="shrink-0 text-sm text-secondary sm:w-[min(18rem,40%)]">{label}</p>
+      <div className="min-w-0 flex-1">
+        {rows.length === 0 ? (
+          <p className="text-sm text-muted">{empty}</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {rows.map((row) => (
+              <li key={`${label}-${row.id}`} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                <FileText className="h-4 w-4 shrink-0 text-accent" aria-hidden />
+                <button
+                  type="button"
+                  className="min-w-0 truncate text-left font-medium text-accent hover:underline"
+                  onClick={() => onOpen(row.id)}
+                >
+                  {revisionLinkLabel(row)}
+                </button>
+                {row.published_at || row.effective_on ? (
+                  <span className="text-muted">
+                    · {(row.published_at ?? row.effective_on ?? '').slice(0, 10)}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

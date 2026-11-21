@@ -17,7 +17,7 @@ import { listingStatus, type OwnerTransfer } from '@/lib/ownership';
 import { AdminOwnershipTransfers } from '@/components/admin/AdminOwnershipTransfers';
 import { AdminLegalDocuments } from '@/components/admin/AdminLegalDocuments';
 import { normalizePriority, priorityClass } from '@/lib/requests';
-import { CheckCircle2, Clock, FileSpreadsheet, FileText, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, Clock, FileSpreadsheet, FileText, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { BrandMark } from '@/components/BrandMark';
 import { AppFilePicker, formatAcceptHint } from '@/components/ui/AppFilePicker';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
@@ -4748,54 +4748,90 @@ function AdminPortal() {
           if (status === 'cancelled') return t('admin.woStatusCancelledShort');
           return t('admin.woStatusOpenShort');
         };
+        const requestListPreview = (subject: string | null | undefined, description: string | null | undefined) => {
+          const preview = String(description ?? '').replace(/\s+/g, ' ').trim();
+          if (!preview) return null;
+          const subj = String(subject ?? '').replace(/\s+/g, ' ').trim();
+          if (subj && preview.toLowerCase() === subj.toLowerCase()) return null;
+          return preview;
+        };
         return (
-          <div className="space-y-4 md:rounded-2xl md:border md:border-border md:bg-surface md:p-6">
-            <AdminPageHeader
-              title={t('admin.requests')}
-              secondary={`${t('admin.requestsLead')} ${t('admin.shownOf', { n: filteredRequests.length, total: requests.length })}`}
-              action={
-                reqActiveFiltersCount > 0 ? (
+          <div className="space-y-4">
+            <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {reqActiveFiltersCount > 0 ? (
                   <AdminSecondaryButton type="button" onClick={clearReqFilters}>
                     {t('admin.resetN', { n: reqActiveFiltersCount })}
                   </AdminSecondaryButton>
-                ) : undefined
-              }
-            />
+                ) : null}
+                <p className="text-sm text-secondary">
+                  {t('admin.shownOf', { n: filteredRequests.length, total: requests.length })}
+                </p>
+              </div>
 
-            <div className="mb-3 flex gap-2 md:hidden">
-              <input className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 py-2.5 text-base text-foreground placeholder:text-placeholder"
-                placeholder={t('common.search')}
-                value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
-              <button
-                type="button"
-                onClick={() => setReqFiltersOpen((v) => !v)}
-                className={`shrink-0 rounded-lg border px-3 py-2 text-sm ${
-                  reqFiltersOpen || reqActiveFiltersCount > 0
-                    ? 'border-accent/30 bg-accent-bg text-accent'
-                    : 'border-border bg-surface text-secondary'
+              <div className="flex gap-2 md:hidden">
+                <div className="relative min-w-0 flex-1">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+                    aria-hidden
+                    strokeWidth={1.75}
+                  />
+                  <input
+                    className={`${adminFieldClass} pl-9`}
+                    placeholder={t('common.search')}
+                    value={reqSearch}
+                    onChange={(e) => setReqSearch(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReqFiltersOpen((v) => !v)}
+                  className={`shrink-0 rounded-lg border px-3 py-2 text-sm ${
+                    reqFiltersOpen || reqActiveFiltersCount > 0
+                      ? 'border-accent/30 bg-accent-bg text-accent'
+                      : 'border-border bg-surface text-secondary'
+                  }`}
+                >
+                  {t('common.filters')}
+                  {reqActiveFiltersCount > 0 ? ` ${reqActiveFiltersCount}` : ''}
+                </button>
+              </div>
+
+              <div className="relative hidden md:block">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+                  aria-hidden
+                  strokeWidth={1.75}
+                />
+                <input
+                  className={`${adminFieldClass} pl-9`}
+                  placeholder={t('common.search')}
+                  value={reqSearch}
+                  onChange={(e) => setReqSearch(e.target.value)}
+                />
+              </div>
+
+              <div
+                className={`grid gap-3 sm:grid-cols-2 lg:grid-cols-4 ${
+                  reqFiltersOpen ? 'grid' : 'hidden md:grid'
                 }`}
               >
-                {t('common.filters')}
-                {reqActiveFiltersCount > 0 ? ` ${reqActiveFiltersCount}` : ''}
-              </button>
-            </div>
-
-            {/* ПАНЕЛЬ ФИЛЬТРОВ ЗАЯВОК */}
-            <AdminFilterBar className={`mb-4 ${reqFiltersOpen ? 'block' : 'hidden'} md:block`}>
-              <input className={`${adminFieldClass} hidden md:block`}
-                placeholder={t('common.search')}
-                value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <select value={reqStatusFilter} onChange={(e) => setReqStatusFilter(e.target.value)}
-                  className={adminFieldClass}>
+                <select
+                  value={reqStatusFilter}
+                  onChange={(e) => setReqStatusFilter(e.target.value)}
+                  className={adminFieldClass}
+                >
                   <option value="">{t('form.allStatuses')}</option>
                   <option value="новая">{t('status.reqNew')}</option>
                   <option value="в работе">{t('status.reqWork')}</option>
                   <option value="выполнена">{t('status.reqDone')}</option>
                   <option value="отклонена">{t('status.reqReject')}</option>
                 </select>
-                <select value={reqCategoryFilter} onChange={(e) => setReqCategoryFilter(e.target.value)}
-                  className={adminFieldClass}>
+                <select
+                  value={reqCategoryFilter}
+                  onChange={(e) => setReqCategoryFilter(e.target.value)}
+                  className={adminFieldClass}
+                >
                   <option value="">{t('form.allCategories')}</option>
                   <option value="сантехника">{t('cat.plumbing')}</option>
                   <option value="электрика">{t('cat.electric')}</option>
@@ -4803,8 +4839,11 @@ function AdminPortal() {
                   <option value="отопление">{t('cat.heating')}</option>
                   <option value="другое">{t('cat.other')}</option>
                 </select>
-                <select value={reqPriorityFilter} onChange={(e) => setReqPriorityFilter(e.target.value)}
-                  className={adminFieldClass}>
+                <select
+                  value={reqPriorityFilter}
+                  onChange={(e) => setReqPriorityFilter(e.target.value)}
+                  className={adminFieldClass}
+                >
                   <option value="">{t('form.anyPriority')}</option>
                   <option value="низкий">{t('status.prioLow')}</option>
                   <option value="средний">{t('status.prioMid')}</option>
@@ -4816,96 +4855,131 @@ function AdminPortal() {
                   onChange={(id) => setReqAptFilter(id === '' ? '' : String(id))}
                 />
               </div>
-            </AdminFilterBar>
 
-            {requests.length === 0 ? (
-              <AdminEmptyState title={t('account.noRequestsYet')} />
-            ) : filteredRequests.length === 0 ? (
-              <AdminEmptyState title={t('admin.noAptsFilter')} />
-            ) : (
-              <>
-                <div className="space-y-2 md:hidden">
-                  {filteredRequests.map((r) => {
-                    const preview = String(r.description ?? '').replace(/\s+/g, ' ').trim();
-                    return (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => setRequestDetailId(r.id)}
-                        className="w-full rounded-[14px] border border-border bg-surface p-3 text-left shadow-card"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="text-xs text-muted">{formatOwnerDateTime(r.created_at, locale)}</span>
-                          <StatusBadge label={labelRequestStatus(r.status, t)} tone={requestStatusTone(r.status)} />
-                        </div>
-                        <div className="mt-1 truncate text-sm font-medium text-foreground">{r.subject || '—'}</div>
-                        {preview ? <div className="truncate text-xs text-secondary">{preview}</div> : null}
-                        <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted">
-                          {(() => {
-                            const prop = properties.find((p) => p.id === r.property_id);
-                            return prop ? (
-                              <PropertyIdentityLink property={prop} module="requests" compact className="truncate text-xs" />
-                            ) : (
-                              <span className="truncate">{propertyFullById(r.property_id ?? 0)}</span>
-                            );
-                          })()}
-                          {r.photo_url ? <span className="shrink-0">{t('admin.reqPhoto')}</span> : null}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-                <AdminTableShell className="hidden md:block">
-                  <table className="w-full min-w-[720px] text-sm">
-                    <thead>
-                      <tr className={adminTableHeadRowClass}>
-                        <th className={adminTableCellClass}>{t('admin.date')}</th>
-                        <th className={adminTableCellClass}>{t('admin.aptLabel')}</th>
-                        <th className={adminTableCellClass}>{t('account.subject')}</th>
-                        <th className={adminTableCellClass}>{t('admin.status')}</th>
-                        <th className={adminTableCellClass}>{t('admin.reqPhoto')}</th>
-                        <th className={adminTableCellClass}></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredRequests.map((r) => {
-                        const preview = String(r.description ?? '').replace(/\s+/g, ' ').trim();
-                        return (
-                          <tr key={r.id} className={adminTableRowClass}>
-                            <td className={`${adminTableCellClass} whitespace-nowrap text-xs text-muted`}>
+              {requests.length === 0 ? (
+                <AdminEmptyState title={t('account.noRequestsYet')} />
+              ) : filteredRequests.length === 0 ? (
+                <AdminEmptyState title={t('admin.noAptsFilter')} />
+              ) : (
+                <>
+                  <div className="space-y-2 md:hidden">
+                    {filteredRequests.map((r) => {
+                      const preview = requestListPreview(r.subject, r.description);
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => setRequestDetailId(r.id)}
+                          className="w-full rounded-[14px] border border-border bg-surface p-3 text-left"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-xs text-muted">
                               {formatOwnerDateTime(r.created_at, locale)}
-                            </td>
-                            <td className={adminTableCellClass}>
-                              {(() => {
-                                const prop = properties.find((p) => p.id === r.property_id);
-                                return prop ? (
-                                  <PropertyIdentityLink property={prop} module="requests" />
-                                ) : (
-                                  propertyFullById(r.property_id ?? 0)
-                                );
-                              })()}
-                            </td>
-                            <td className={adminTableCellClass}>
-                              <div className="max-w-md truncate font-medium text-foreground">{r.subject || '—'}</div>
-                              {preview ? <div className="max-w-md truncate text-xs text-secondary">{preview}</div> : null}
-                            </td>
-                            <td className={adminTableCellClass}>
-                              <StatusBadge label={labelRequestStatus(r.status, t)} tone={requestStatusTone(r.status)} />
-                            </td>
-                            <td className={`${adminTableCellClass} text-xs text-muted`}>{r.photo_url ? t('admin.reqPhoto') : '—'}</td>
-                            <td className={adminTableCellClass}>
-                              <button type="button" onClick={() => setRequestDetailId(r.id)} className={adminBtnTertiaryClass}>
-                                {t('admin.reqDetails')}
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </AdminTableShell>
-              </>
-            )}
+                            </span>
+                            <StatusBadge
+                              label={labelRequestStatus(r.status, t)}
+                              tone={requestStatusTone(r.status)}
+                            />
+                          </div>
+                          <div className="mt-1 truncate text-sm font-medium text-foreground">
+                            {r.subject || '—'}
+                          </div>
+                          {preview ? (
+                            <div className="truncate text-xs text-secondary">{preview}</div>
+                          ) : null}
+                          <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted">
+                            {(() => {
+                              const prop = properties.find((p) => p.id === r.property_id);
+                              return prop ? (
+                                <PropertyIdentityLink
+                                  property={prop}
+                                  module="requests"
+                                  compact
+                                  className="truncate text-xs"
+                                />
+                              ) : (
+                                <span className="truncate">{propertyFullById(r.property_id ?? 0)}</span>
+                              );
+                            })()}
+                            {r.photo_url ? (
+                              <span className="shrink-0">{t('admin.reqPhoto')}</span>
+                            ) : null}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full min-w-[720px] text-sm">
+                      <thead>
+                        <tr className={adminTableHeadRowClass}>
+                          <th className={adminTableCellClass}>{t('admin.date')}</th>
+                          <th className={adminTableCellClass}>{t('admin.aptLabel')}</th>
+                          <th className={adminTableCellClass}>{t('account.subject')}</th>
+                          <th className={adminTableCellClass}>{t('admin.status')}</th>
+                          <th className={adminTableCellClass}>{t('admin.reqPhoto')}</th>
+                          <th className={adminTableCellClass}>{t('admin.reqActionCol')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredRequests.map((r) => {
+                          const preview = requestListPreview(r.subject, r.description);
+                          return (
+                            <tr key={r.id} className={adminTableRowClass}>
+                              <td
+                                className={`${adminTableCellClass} whitespace-nowrap text-xs text-muted`}
+                              >
+                                {formatOwnerDateTime(r.created_at, locale)}
+                              </td>
+                              <td className={`${adminTableCellClass} max-w-[14rem]`}>
+                                <div className="truncate">
+                                  {(() => {
+                                    const prop = properties.find((p) => p.id === r.property_id);
+                                    return prop ? (
+                                      <PropertyIdentityLink property={prop} module="requests" />
+                                    ) : (
+                                      propertyFullById(r.property_id ?? 0)
+                                    );
+                                  })()}
+                                </div>
+                              </td>
+                              <td className={adminTableCellClass}>
+                                <div className="max-w-md truncate font-medium text-foreground">
+                                  {r.subject || '—'}
+                                </div>
+                                {preview ? (
+                                  <div className="max-w-md truncate text-xs text-secondary">
+                                    {preview}
+                                  </div>
+                                ) : null}
+                              </td>
+                              <td className={adminTableCellClass}>
+                                <StatusBadge
+                                  label={labelRequestStatus(r.status, t)}
+                                  tone={requestStatusTone(r.status)}
+                                />
+                              </td>
+                              <td className={`${adminTableCellClass} text-xs text-muted`}>
+                                {r.photo_url ? t('admin.reqPhoto') : '—'}
+                              </td>
+                              <td className={adminTableCellClass}>
+                                <button
+                                  type="button"
+                                  onClick={() => setRequestDetailId(r.id)}
+                                  className={adminBtnTertiaryClass}
+                                >
+                                  {t('admin.reqDetails')}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </section>
             {requestDetail ? (
               <div className={adminModalOverlayClass} onClick={() => setRequestDetailId(null)}>
                 <div className={`${adminModalPanelClass} max-w-lg`} onClick={(e) => e.stopPropagation()}>

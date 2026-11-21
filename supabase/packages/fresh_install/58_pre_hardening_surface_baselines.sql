@@ -136,9 +136,16 @@ create table if not exists public.apartment_pets (
   id bigint generated always as identity primary key,
   created_at timestamptz not null default now(),
   property_id bigint not null references public.properties (id) on delete cascade,
+  -- Legacy baseline used kind/note; live registry uses species/chip/passport/notes.
   kind text null,
   name text null,
-  note text null
+  note text null,
+  species text not null default 'dog',
+  chip_no text null,
+  passport_no text null,
+  notes text null,
+  is_taken_to_public_places boolean not null default false,
+  updated_at timestamptz not null default now()
 );
 
 alter table public.apartment_pets enable row level security;

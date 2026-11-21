@@ -17,15 +17,13 @@ import {
   type WorkOrderPriority,
 } from '@/lib/workOrders';
 import {
-  AdminPageHeader,
   AdminCard,
   AdminEmptyState,
-  AdminFilterBar,
   AdminInlineAlert,
   AdminPrimaryButton,
   AdminSecondaryButton,
-  AdminTableShell,
   adminBtnTertiaryClass,
+  adminCardClass,
   adminFieldClass,
   adminFormPanelClass,
   adminTableCellClass,
@@ -129,7 +127,8 @@ export function AdminWorkOrders({
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(Boolean(fromRequestId));
-  const [statusFilter, setStatusFilter] = useState('');
+  /** all | active (open+in_progress) | completed | cancelled */
+  const [statusTab, setStatusTab] = useState<'all' | 'active' | 'completed' | 'cancelled'>('all');
   const [sourceCtx, setSourceCtx] = useState<RequestWorkOrderContext | null>(null);
   const [form, setForm] = useState({
     title: '',
@@ -225,9 +224,23 @@ export function AdminWorkOrders({
   }, [fromRequestId, supabase, t]);
 
   const visible = useMemo(() => {
-    if (!statusFilter) return rows;
-    return rows.filter((r) => r.status === statusFilter);
-  }, [rows, statusFilter]);
+    if (statusTab === 'all') return rows;
+    if (statusTab === 'active') {
+      return rows.filter((r) => r.status === 'open' || r.status === 'in_progress');
+    }
+    return rows.filter((r) => r.status === statusTab);
+  }, [rows, statusTab]);
+
+  const statusTabs = useMemo(
+    () =>
+      [
+        { id: 'all' as const, label: t('admin.woTabAll') },
+        { id: 'active' as const, label: t('admin.woTabActive') },
+        { id: 'completed' as const, label: t('admin.woTabCompleted') },
+        { id: 'cancelled' as const, label: t('admin.woTabCancelled') },
+      ] as const,
+    [t],
+  );
 
   function statusLabel(status: string) {
     if (status === 'open') return t('admin.woStatusOpen');
@@ -395,13 +408,20 @@ export function AdminWorkOrders({
     }
   }
 
+  function instructionsLine(text: string | null | undefined) {
+    const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+    if (!value) return null;
+    return t('admin.woInstructionsLine', { text: value });
+  }
+
   return (
     <div className="min-w-0 space-y-4">
       {dialog}
-      <AdminPageHeader
-        title={t('admin.workOrders')}
-        secondary={t('admin.workOrdersLead')}
-        action={
+      {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
+
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <p className="max-w-2xl text-sm text-secondary">{t('admin.workOrdersLead')}</p>
           <AdminPrimaryButton
             type="button"
             onClick={() => {
@@ -419,283 +439,324 @@ export function AdminWorkOrders({
           >
             + {t('admin.woNew')}
           </AdminPrimaryButton>
-        }
-      />
+        </div>
 
-      {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
-
-      {showForm ? (
-        <AdminCard className={adminFormPanelClass}>
-          <h3 className="text-sm font-semibold text-foreground">
-            {form.request_id != null ? t('admin.woFromRequest', { n: String(form.request_id) }) : t('admin.woNew')}
-          </h3>
-          <form onSubmit={handleCreate} className="mt-3 grid gap-3 sm:grid-cols-2">
-            {sourceCtx ? (
-              <SourceContextBlock
-                locale={locale}
-                ctx={{
-                  request_id: sourceCtx.request_id,
-                  request_subject: sourceCtx.subject,
-                  requester_name: sourceCtx.owner_name,
-                  requester_phone: sourceCtx.owner_phone,
-                  apartment_number: sourceCtx.apartment_number,
-                  category: sourceCtx.category,
-                }}
-              />
-            ) : null}
-            <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
-              {t('admin.woTitle')}
-              <input
-                className={adminFieldClass}
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                placeholder={form.request_id != null ? t('admin.woTitleFromRequestHint') : undefined}
-                required={form.request_id == null}
-              />
-            </label>
-            <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
-              {t('admin.woInstructions')}
-              <textarea
-                className={adminFieldClass}
-                rows={3}
-                value={form.instructions}
-                onChange={(e) => setForm({ ...form, instructions: e.target.value })}
-              />
-            </label>
-            <label className="grid gap-1 text-sm text-secondary">
-              {t('admin.woPriority')}
-              <select
-                className={adminFieldClass}
-                value={form.priority}
-                onChange={(e) => setForm({ ...form, priority: e.target.value as WorkOrderPriority })}
-              >
-                <option value="low">{t('admin.woPriorityLow')}</option>
-                <option value="normal">{t('admin.woPriorityNormal')}</option>
-                <option value="high">{t('admin.woPriorityHigh')}</option>
-              </select>
-            </label>
-            <label className="grid gap-1 text-sm text-secondary">
-              {t('admin.woAssignee')}
-              <select
-                className={adminFieldClass}
-                value={form.assigned_staff_id === '' ? '' : String(form.assigned_staff_id)}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    assigned_staff_id: e.target.value ? Number(e.target.value) : '',
-                  })
-                }
-              >
-                <option value="">{t('admin.woUnassigned')}</option>
-                {assignableStaff.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} · {labelStaffRole(s.role, t)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="grid gap-1 text-sm text-secondary">
-              {t('admin.woSchedule')}
-              <input
-                type="datetime-local"
-                className={adminFieldClass}
-                value={form.scheduled_for}
-                onChange={(e) => setForm({ ...form, scheduled_for: e.target.value })}
-              />
-            </label>
-            {form.request_id == null ? (
-              <div className="grid gap-1 text-sm text-secondary">
-                <span>{t('admin.aptLabel')}</span>
-                <ApartmentCombobox
-                  properties={properties}
-                  value={form.target_property_id}
-                  onChange={(id) => setForm({ ...form, target_property_id: id === '' ? '' : Number(id) })}
+        {showForm ? (
+          <AdminCard className={adminFormPanelClass}>
+            <h3 className="text-sm font-semibold text-foreground">
+              {form.request_id != null
+                ? t('admin.woFromRequest', { n: String(form.request_id) })
+                : t('admin.woNew')}
+            </h3>
+            <form onSubmit={handleCreate} className="mt-3 grid gap-3 sm:grid-cols-2">
+              {sourceCtx ? (
+                <SourceContextBlock
+                  locale={locale}
+                  ctx={{
+                    request_id: sourceCtx.request_id,
+                    request_subject: sourceCtx.subject,
+                    requester_name: sourceCtx.owner_name,
+                    requester_phone: sourceCtx.owner_phone,
+                    apartment_number: sourceCtx.apartment_number,
+                    category: sourceCtx.category,
+                  }}
                 />
-              </div>
-            ) : (
-              <p className="self-end text-sm text-muted">{t('admin.woRequestKeepsOpen')}</p>
-            )}
-            <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
-              {t('admin.woLocation')}
-              <input
-                className={adminFieldClass}
-                value={form.location_description}
-                onChange={(e) => setForm({ ...form, location_description: e.target.value })}
-              />
-            </label>
-            <div className="flex flex-wrap gap-2 sm:col-span-2">
-              <AdminPrimaryButton type="submit" disabled={busyId === 'create'}>
-                {busyId === 'create' ? t('common.saving') : t('admin.woCreate')}
-              </AdminPrimaryButton>
-              <AdminSecondaryButton type="button" onClick={resetForm}>
-                {t('common.cancel')}
-              </AdminSecondaryButton>
-            </div>
-          </form>
-        </AdminCard>
-      ) : null}
-
-      <AdminFilterBar>
-        <select className={adminFieldClass} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-          <option value="">{t('form.allStatuses')}</option>
-          <option value="open">{t('admin.woStatusOpen')}</option>
-          <option value="in_progress">{t('admin.woStatusInProgress')}</option>
-          <option value="completed">{t('admin.woStatusCompleted')}</option>
-          <option value="cancelled">{t('admin.woStatusCancelled')}</option>
-        </select>
-      </AdminFilterBar>
-
-      {loading ? (
-        <p className="text-sm text-muted">{t('common.loading')}</p>
-      ) : visible.length === 0 ? (
-        <AdminEmptyState title={t('admin.woEmpty')} />
-      ) : (
-        <>
-          <div className="space-y-2 md:hidden">
-            {visible.map((row) => (
-              <div key={row.id} className="rounded-[14px] border border-border bg-surface p-3 shadow-card">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-medium text-foreground">{row.title}</p>
-                  <StatusBadge label={statusLabel(row.status)} tone={statusTone(row.status)} />
+              ) : null}
+              <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
+                {t('admin.woTitle')}
+                <input
+                  className={adminFieldClass}
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  placeholder={form.request_id != null ? t('admin.woTitleFromRequestHint') : undefined}
+                  required={form.request_id == null}
+                />
+              </label>
+              <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
+                {t('admin.woInstructions')}
+                <textarea
+                  className={adminFieldClass}
+                  rows={3}
+                  value={form.instructions}
+                  onChange={(e) => setForm({ ...form, instructions: e.target.value })}
+                />
+              </label>
+              <label className="grid gap-1 text-sm text-secondary">
+                {t('admin.woPriority')}
+                <select
+                  className={adminFieldClass}
+                  value={form.priority}
+                  onChange={(e) => setForm({ ...form, priority: e.target.value as WorkOrderPriority })}
+                >
+                  <option value="low">{t('admin.woPriorityLow')}</option>
+                  <option value="normal">{t('admin.woPriorityNormal')}</option>
+                  <option value="high">{t('admin.woPriorityHigh')}</option>
+                </select>
+              </label>
+              <label className="grid gap-1 text-sm text-secondary">
+                {t('admin.woAssignee')}
+                <select
+                  className={adminFieldClass}
+                  value={form.assigned_staff_id === '' ? '' : String(form.assigned_staff_id)}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      assigned_staff_id: e.target.value ? Number(e.target.value) : '',
+                    })
+                  }
+                >
+                  <option value="">{t('admin.woUnassigned')}</option>
+                  {assignableStaff.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} · {labelStaffRole(s.role, t)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-sm text-secondary">
+                {t('admin.woSchedule')}
+                <input
+                  type="datetime-local"
+                  className={adminFieldClass}
+                  value={form.scheduled_for}
+                  onChange={(e) => setForm({ ...form, scheduled_for: e.target.value })}
+                />
+              </label>
+              {form.request_id == null ? (
+                <div className="grid gap-1 text-sm text-secondary">
+                  <span>{t('admin.aptLabel')}</span>
+                  <ApartmentCombobox
+                    properties={properties}
+                    value={form.target_property_id}
+                    onChange={(id) =>
+                      setForm({ ...form, target_property_id: id === '' ? '' : Number(id) })
+                    }
+                  />
                 </div>
-                <p className="mt-1 text-xs text-muted">
-                  {priorityLabel(row.priority)} · {sourceLabel(row.source_type)}
-                  {row.request_id != null ? ` #${row.request_id}` : ''}
-                </p>
-                {row.request_id != null ? (
-                  <p className="mt-1 text-xs text-secondary">
-                    {t('admin.woRequester')}: {row.requester_name || '—'}
-                    {row.requester_phone ? ` · ${row.requester_phone}` : ''}
-                    {row.request_subject ? ` · ${row.request_subject}` : ''}
-                  </p>
-                ) : null}
-                <p className="mt-1 text-xs text-secondary">
-                  {row.assignee_name ?? t('admin.woUnassigned')}
-                  {row.apartment_number ? ` · № ${row.apartment_number}` : ''}
-                  {row.location_description ? ` · ${row.location_description}` : ''}
-                </p>
-                {row.scheduled_for ? (
-                  <p className="mt-1 text-xs text-muted">{formatOwnerDateTime(row.scheduled_for, locale)}</p>
-                ) : null}
-                {row.status === 'open' || row.status === 'in_progress' ? (
-                  <div className="mt-3 grid gap-2">
-                    <select
-                      className={adminFieldClass}
-                      value={row.assigned_staff_id ?? ''}
-                      disabled={busyId === row.id}
-                      onChange={(e) =>
-                        void handleAssign(row.id, e.target.value ? Number(e.target.value) : '')
-                      }
-                    >
-                      <option value="">{t('admin.woUnassigned')}</option>
-                      {assignableStaff.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      className="text-sm text-danger hover:underline"
-                      disabled={busyId === row.id}
-                      onClick={() => void handleCancel(row.id)}
-                    >
-                      {t('admin.woCancel')}
-                    </button>
-                  </div>
-                ) : null}
+              ) : (
+                <p className="self-end text-sm text-muted">{t('admin.woRequestKeepsOpen')}</p>
+              )}
+              <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
+                {t('admin.woLocation')}
+                <input
+                  className={adminFieldClass}
+                  value={form.location_description}
+                  onChange={(e) => setForm({ ...form, location_description: e.target.value })}
+                />
+              </label>
+              <div className="flex flex-wrap gap-2 sm:col-span-2">
+                <AdminPrimaryButton type="submit" disabled={busyId === 'create'}>
+                  {busyId === 'create' ? t('common.saving') : t('admin.woCreate')}
+                </AdminPrimaryButton>
+                <AdminSecondaryButton type="button" onClick={resetForm}>
+                  {t('common.cancel')}
+                </AdminSecondaryButton>
               </div>
-            ))}
-          </div>
-          <AdminTableShell className="hidden md:block">
-            <table className="w-full min-w-[880px] text-sm">
-              <thead>
-                <tr className={adminTableHeadRowClass}>
-                  <th className={adminTableCellClass}>{t('admin.woTitle')}</th>
-                  <th className={adminTableCellClass}>{t('admin.status')}</th>
-                  <th className={adminTableCellClass}>{t('admin.woAssignee')}</th>
-                  <th className={adminTableCellClass}>{t('admin.woPriority')}</th>
-                  <th className={adminTableCellClass}>{t('admin.woSchedule')}</th>
-                  <th className={adminTableCellClass}>{t('admin.woLocation')}</th>
-                  <th className={adminTableCellClass}>{t('admin.woSource')}</th>
-                  <th className={adminTableCellClass} />
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((row) => (
-                  <tr key={row.id} className={adminTableRowClass}>
-                    <td className={adminTableCellClass}>
-                      <div className="max-w-xs truncate font-medium text-foreground">{row.title}</div>
-                      {row.instructions ? (
-                        <div className="max-w-xs truncate text-xs text-secondary">{row.instructions}</div>
+            </form>
+          </AdminCard>
+        ) : null}
+
+        <div
+          role="tablist"
+          aria-label={t('admin.status')}
+          className="flex flex-wrap gap-2"
+        >
+          {statusTabs.map((tab) => {
+            const active = statusTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setStatusTab(tab.id)}
+                className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  active
+                    ? 'bg-accent text-white'
+                    : 'border border-border bg-surface text-secondary hover:bg-hover'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {loading ? (
+          <p className="text-sm text-muted">{t('common.loading')}</p>
+        ) : visible.length === 0 ? (
+          <AdminEmptyState
+            title={statusTab === 'all' ? t('admin.woEmpty') : t('admin.woEmptyFilter')}
+          />
+        ) : (
+          <>
+            <div className="space-y-2 md:hidden">
+              {visible.map((row) => (
+                <div
+                  key={row.id}
+                  className="rounded-[14px] border border-border bg-surface p-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">{row.title}</p>
+                      {instructionsLine(row.instructions) ? (
+                        <p className="mt-0.5 truncate text-xs text-secondary">
+                          {instructionsLine(row.instructions)}
+                        </p>
                       ) : null}
-                      {row.request_id != null ? (
-                        <div className="max-w-xs truncate text-xs text-muted">
-                          {t('admin.woRequester')}: {row.requester_name || '—'}
-                          {row.requester_phone ? ` · ${row.requester_phone}` : ''}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className={adminTableCellClass}>
-                      <StatusBadge label={statusLabel(row.status)} tone={statusTone(row.status)} />
-                    </td>
-                    <td className={adminTableCellClass}>
-                      {row.status === 'open' || row.status === 'in_progress' ? (
-                        <select
-                          className={adminFieldClass}
-                          value={row.assigned_staff_id ?? ''}
-                          disabled={busyId === row.id}
-                          onChange={(e) =>
-                            void handleAssign(row.id, e.target.value ? Number(e.target.value) : '')
-                          }
-                        >
-                          <option value="">{t('admin.woUnassigned')}</option>
-                          {assignableStaff.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        row.assignee_name ?? t('admin.woUnassigned')
-                      )}
-                    </td>
-                    <td className={adminTableCellClass}>{priorityLabel(row.priority)}</td>
-                    <td className={`${adminTableCellClass} whitespace-nowrap text-xs text-muted`}>
-                      {row.scheduled_for ? formatOwnerDateTime(row.scheduled_for, locale) : '—'}
-                    </td>
-                    <td className={adminTableCellClass}>
-                      {row.apartment_number ? `№ ${row.apartment_number}` : '—'}
-                      {row.location_description ? (
-                        <div className="text-xs text-secondary">{row.location_description}</div>
-                      ) : null}
-                    </td>
-                    <td className={adminTableCellClass}>
-                      {sourceLabel(row.source_type)}
-                      {row.request_id != null ? ` #${row.request_id}` : ''}
-                      {row.request_subject ? (
-                        <div className="text-xs text-secondary">{row.request_subject}</div>
-                      ) : null}
-                    </td>
-                    <td className={adminTableCellClass}>
-                      {row.status === 'open' || row.status === 'in_progress' ? (
-                        <button
-                          type="button"
-                          className={adminBtnTertiaryClass}
-                          disabled={busyId === row.id}
-                          onClick={() => void handleCancel(row.id)}
-                        >
-                          {t('admin.woCancel')}
-                        </button>
-                      ) : null}
-                    </td>
+                    </div>
+                    <StatusBadge label={statusLabel(row.status)} tone={statusTone(row.status)} />
+                  </div>
+                  <p className="mt-1 text-xs text-muted">
+                    {priorityLabel(row.priority)} · {sourceLabel(row.source_type)}
+                    {row.request_id != null ? ` #${row.request_id}` : ''}
+                  </p>
+                  {row.request_id != null ? (
+                    <p className="mt-1 text-xs text-secondary">
+                      {t('admin.woRequester')}: {row.requester_name || '—'}
+                      {row.requester_phone ? ` · ${row.requester_phone}` : ''}
+                      {row.request_subject ? ` · ${row.request_subject}` : ''}
+                    </p>
+                  ) : null}
+                  <p className="mt-1 text-xs text-secondary">
+                    {row.assignee_name ?? t('admin.woUnassigned')}
+                    {row.apartment_number ? ` · № ${row.apartment_number}` : ''}
+                    {row.location_description ? ` · ${row.location_description}` : ''}
+                  </p>
+                  {row.scheduled_for ? (
+                    <p className="mt-1 text-xs text-muted">
+                      {formatOwnerDateTime(row.scheduled_for, locale)}
+                    </p>
+                  ) : null}
+                  {row.status === 'open' || row.status === 'in_progress' ? (
+                    <div className="mt-3 grid gap-2">
+                      <select
+                        className={adminFieldClass}
+                        value={row.assigned_staff_id ?? ''}
+                        disabled={busyId === row.id}
+                        onChange={(e) =>
+                          void handleAssign(row.id, e.target.value ? Number(e.target.value) : '')
+                        }
+                      >
+                        <option value="">{t('admin.woUnassigned')}</option>
+                        {assignableStaff.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="text-sm text-danger hover:underline"
+                        disabled={busyId === row.id}
+                        onClick={() => void handleCancel(row.id)}
+                      >
+                        {t('admin.woCancel')}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[880px] text-sm">
+                <thead>
+                  <tr className={adminTableHeadRowClass}>
+                    <th className={adminTableCellClass}>{t('admin.woTitle')}</th>
+                    <th className={adminTableCellClass}>{t('admin.status')}</th>
+                    <th className={adminTableCellClass}>{t('admin.woAssignee')}</th>
+                    <th className={adminTableCellClass}>{t('admin.woPriority')}</th>
+                    <th className={adminTableCellClass}>{t('admin.woSchedule')}</th>
+                    <th className={adminTableCellClass}>{t('admin.woLocation')}</th>
+                    <th className={adminTableCellClass}>{t('admin.woSource')}</th>
+                    <th className={adminTableCellClass} />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </AdminTableShell>
-        </>
-      )}
+                </thead>
+                <tbody>
+                  {visible.map((row) => (
+                    <tr key={row.id} className={adminTableRowClass}>
+                      <td className={adminTableCellClass}>
+                        <div className="max-w-xs truncate font-medium text-foreground">
+                          {row.title}
+                        </div>
+                        {instructionsLine(row.instructions) ? (
+                          <div className="max-w-xs truncate text-xs text-secondary">
+                            {instructionsLine(row.instructions)}
+                          </div>
+                        ) : null}
+                        {row.request_id != null ? (
+                          <div className="max-w-xs truncate text-xs text-muted">
+                            {t('admin.woRequester')}: {row.requester_name || '—'}
+                            {row.requester_phone ? ` · ${row.requester_phone}` : ''}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className={adminTableCellClass}>
+                        <StatusBadge label={statusLabel(row.status)} tone={statusTone(row.status)} />
+                      </td>
+                      <td className={adminTableCellClass}>
+                        {row.status === 'open' || row.status === 'in_progress' ? (
+                          <select
+                            className={adminFieldClass}
+                            value={row.assigned_staff_id ?? ''}
+                            disabled={busyId === row.id}
+                            onChange={(e) =>
+                              void handleAssign(
+                                row.id,
+                                e.target.value ? Number(e.target.value) : '',
+                              )
+                            }
+                          >
+                            <option value="">{t('admin.woUnassigned')}</option>
+                            {assignableStaff.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          row.assignee_name ?? t('admin.woUnassigned')
+                        )}
+                      </td>
+                      <td className={adminTableCellClass}>{priorityLabel(row.priority)}</td>
+                      <td className={`${adminTableCellClass} whitespace-nowrap text-xs text-muted`}>
+                        {row.scheduled_for
+                          ? formatOwnerDateTime(row.scheduled_for, locale)
+                          : '—'}
+                      </td>
+                      <td className={adminTableCellClass}>
+                        {row.apartment_number ? `№ ${row.apartment_number}` : '—'}
+                        {row.location_description ? (
+                          <div className="text-xs text-secondary">{row.location_description}</div>
+                        ) : null}
+                      </td>
+                      <td className={adminTableCellClass}>
+                        {sourceLabel(row.source_type)}
+                        {row.request_id != null ? ` #${row.request_id}` : ''}
+                        {row.request_subject ? (
+                          <div className="text-xs text-secondary">{row.request_subject}</div>
+                        ) : null}
+                      </td>
+                      <td className={adminTableCellClass}>
+                        {row.status === 'open' || row.status === 'in_progress' ? (
+                          <button
+                            type="button"
+                            className={adminBtnTertiaryClass}
+                            disabled={busyId === row.id}
+                            onClick={() => void handleCancel(row.id)}
+                          >
+                            {t('admin.woCancel')}
+                          </button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
     </div>
   );
 }

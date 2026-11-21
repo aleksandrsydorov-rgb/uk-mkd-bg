@@ -101,14 +101,19 @@ async function adminAuth() {
   return anon;
 }
 
-function insertOpenDisableWo(propId, subId) {
+/** Track WO ids created by this verify run so leftovers can be removed. */
+const seededWoIds = [];
+const VERIFY_INSTRUCTIONS = 'verify-admin-wo-internet-cancel-sync';
+
+function insertOpenDisableWo(propId, subId, aptLabel = '№1') {
+  const title = `Отключить интернет · ${aptLabel}`.replace(/'/g, "''");
   const woId = psql(`
     insert into public.work_orders (
       title, instructions, status, priority, assigned_staff_id,
       target_property_id, source_type, created_by, internet_action, internet_subscription_id
     ) values (
-      'Отключить интернет · №1',
-      'verify',
+      '${title}',
+      '${VERIFY_INSTRUCTIONS}',
       'open',
       'normal',
       null,
@@ -121,6 +126,7 @@ function insertOpenDisableWo(propId, subId) {
     returning id::text;
   `).split(/\s+/)[0];
   if (!/^[0-9a-f-]{36}$/i.test(woId)) throw new Error(`bad wo id: ${woId}`);
+  seededWoIds.push(woId);
   psql(`
     update public.internet_subscriptions
        set status = 'pending_disable',
@@ -130,6 +136,35 @@ function insertOpenDisableWo(propId, subId) {
      where id = '${subId}'::uuid;
   `);
   return woId;
+}
+
+function cleanupSeededWorkOrders({ keepLinked = true } = {}) {
+  if (seededWoIds.length === 0) return { deleted: 0, kept: [] };
+  const idList = seededWoIds.map((id) => `'${id}'::uuid`).join(',');
+  // Detach cancelled/open leftovers; keep completed rows that still own disable_work_order_id.
+  const kept = keepLinked
+    ? psql(`
+        select string_agg(wo.id::text, ',')
+          from work_orders wo
+          join internet_subscriptions s on s.disable_work_order_id = wo.id
+         where wo.id in (${idList});
+      `)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+  const keepSet = new Set(kept);
+  const toDelete = seededWoIds.filter((id) => !keepSet.has(id));
+  if (toDelete.length === 0) return { deleted: 0, kept };
+  const delList = toDelete.map((id) => `'${id}'::uuid`).join(',');
+  psql(`
+    update internet_subscriptions
+       set disable_work_order_id = null
+     where disable_work_order_id in (${delList})
+       and status is distinct from 'inactive';
+  `);
+  psql(`delete from work_orders where id in (${delList});`);
+  return { deleted: toDelete.length, kept };
 }
 
 async function main() {
@@ -297,8 +332,8 @@ async function main() {
         // leave it
         checks.otherPendingPreserved = true;
       } else {
-        const otherWo = insertOpenDisableWo(prop2.id, sub2.id);
-        const apt1Wo = insertOpenDisableWo(propId, sub0.id);
+        const otherWo = insertOpenDisableWo(prop2.id, sub2.id, `№${prop2.apartment_number}`);
+        const apt1Wo = insertOpenDisableWo(propId, sub0.id, `№${prop.apartment_number}`);
         await client.rpc('cancel_work_order', { p_work_order_id: apt1Wo });
         const { data: otherSub } = await sb
           .from('internet_subscriptions')
@@ -403,6 +438,9 @@ async function main() {
   const { count: propCount2 } = await sb.from('properties').select('id', { count: 'exact', head: true });
   checks.propCount115Final = propCount2 === 115;
 
+  const cleanup = cleanupSeededWorkOrders({ keepLinked: true });
+  checks.seedCleanupRan = cleanup.deleted >= 0;
+
   const failed = Object.entries(checks)
     .filter(([, v]) => v !== true)
     .map(([k]) => k);
@@ -413,6 +451,7 @@ async function main() {
     base: BASE,
     checks,
     failed,
+    cleanup,
     screenshots: {
       beforeConnections: 'opt/cursor-artifacts/internet-wo-sync-before-connections-1440.png',
       beforeWo: 'opt/cursor-artifacts/internet-wo-sync-before-work-orders-1440.png',

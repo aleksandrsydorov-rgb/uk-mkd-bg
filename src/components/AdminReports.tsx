@@ -2,6 +2,20 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { LucideIcon } from 'lucide-react';
+import {
+  Building2,
+  ClipboardList,
+  Download,
+  Droplets,
+  FileSpreadsheet,
+  Hammer,
+  Info,
+  LayoutGrid,
+  Receipt,
+  Scale,
+  Wallet,
+} from 'lucide-react';
 import type { Database } from '@/lib/database.types';
 import { categoryLabel, type BudgetCategory } from '@/lib/budget';
 import { isExpensePublished } from '@/lib/expenses';
@@ -27,7 +41,6 @@ import {
   filterRowsByPropertyScope,
   parseReportPropertyScope,
   reportFilterFingerprint,
-  reportScopeMatchesGroup,
   type ReportExpenseCategoryScope,
   type ReportGroupScope,
   type ReportPropertyScope,
@@ -50,10 +63,58 @@ import {
   labelStaffRole,
 } from '@/i18n/labels';
 import type { Translate } from '@/i18n/translate';
-import { AdminPageHeader, AdminCard, AdminFilterBar, AdminInlineAlert, AdminPrimaryButton, adminFieldClass } from '@/components/admin/AdminUi';
+import {
+  AdminInlineAlert,
+  AdminSecondaryButton,
+  adminCardClass,
+  adminFieldClass,
+} from '@/components/admin/AdminUi';
 import { formatOwnerDateTime } from '@/lib/ownerFormat';
 import { emptyBalance, formatEur, type UtilityBalance } from '@/lib/utilities';
 import { toUserFacingMessage } from '@/lib/userFacingError';
+
+const REPORT_NAV_ORDER = [
+  'summary',
+  'apts',
+  'support-fee',
+  'debt',
+  'fee',
+  'capital',
+  'utilities',
+  'expenses',
+  'requests',
+] as const;
+
+type ReportId = (typeof REPORT_NAV_ORDER)[number];
+
+const REPORT_ICONS: Record<ReportId, LucideIcon> = {
+  summary: Building2,
+  apts: LayoutGrid,
+  'support-fee': Wallet,
+  debt: Scale,
+  fee: Receipt,
+  capital: Hammer,
+  utilities: Droplets,
+  expenses: FileSpreadsheet,
+  requests: ClipboardList,
+};
+
+function reportShowsApartmentFilter(id: ReportId) {
+  return id !== 'expenses';
+}
+
+function reportShowsExpenseCategoryFilter(id: ReportId) {
+  return id === 'expenses';
+}
+
+function reportShowsGroupFilter(id: ReportId) {
+  // Shared page filter from the previous workplace; keep value across switches.
+  return id === 'summary' || id === 'apts';
+}
+
+function reportShowsDebtSeparationNote(id: ReportId) {
+  return id === 'summary' || id === 'apts';
+}
 
 type Property = Database['public']['Tables']['properties']['Row'];
 type Request = Database['public']['Tables']['requests']['Row'];
@@ -166,9 +227,10 @@ function moneyOrDash(n: number | null | undefined, money: (v: number) => string,
 }
 
 type ReportCard = {
-  id: string;
+  id: ReportId;
   category: Exclude<ReportGroupScope, 'all'>;
   title: string;
+  navLabel: string;
   hint: string;
   preview: { label: string; value: string }[];
   build: () => string;
@@ -204,6 +266,7 @@ export function AdminReports({
   const { t, locale } = useI18n();
   const money = (n: number) => formatEur(n, locale);
   const dash = t('admin.reportUnavailable');
+  const [selectedReportId, setSelectedReportId] = useState<ReportId>('summary');
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [quarter, setQuarter] = useState(0);
   const [propertyScopeRaw, setPropertyScopeRaw] = useState('all');
@@ -608,7 +671,8 @@ export function AdminReports({
       id: 'summary',
       category: 'overview',
       title: t('admin.reportSummary'),
-      hint: t('admin.reportSummaryHint'),
+      navLabel: t('admin.reportSummary'),
+      hint: t('admin.reportSummaryDesc'),
       preview: [
         { label: t('admin.apts'), value: String(apts.length) },
         { label: t('admin.sfOutstandingLabel'), value: money(sfSnap.outstanding) },
@@ -672,6 +736,7 @@ export function AdminReports({
       id: 'support-fee',
       category: 'support_fee',
       title: t('admin.reportSupportFee'),
+      navLabel: t('admin.reportNavSupportFee'),
       hint: t('admin.reportSupportFeeHint'),
       preview: supportFeeKpis,
       build: () => {
@@ -703,6 +768,7 @@ export function AdminReports({
       id: 'debt',
       category: 'support_fee',
       title: t('admin.reportDebt'),
+      navLabel: t('admin.reportNavDebt'),
       hint: t('admin.reportDebtHint'),
       preview: [
         { label: t('admin.reportSfAptsWithDue'), value: String(periodDebtRows.length) },
@@ -741,6 +807,7 @@ export function AdminReports({
       id: 'fee',
       category: 'support_fee',
       title: t('admin.reportFee'),
+      navLabel: t('admin.reportFee'),
       hint: t('admin.reportFeeHint'),
       preview: feeMoveKpis,
       build: () => {
@@ -776,6 +843,7 @@ export function AdminReports({
       id: 'capital',
       category: 'capital',
       title: t('admin.reportCapital'),
+      navLabel: t('admin.reportCapital'),
       hint: t('admin.reportCapitalHint'),
       preview: capitalKpis,
       build: () => {
@@ -821,6 +889,7 @@ export function AdminReports({
       id: 'utilities',
       category: 'utilities',
       title: t('admin.reportUtilities'),
+      navLabel: t('admin.reportUtilities'),
       hint: t('admin.reportUtilitiesHint'),
       preview: utilityKpis,
       build: () => {
@@ -880,6 +949,7 @@ export function AdminReports({
       id: 'apts',
       category: 'overview',
       title: t('admin.reportApts'),
+      navLabel: t('admin.reportNavApts'),
       hint: t('admin.reportAptsHint'),
       preview: [
         { label: t('admin.apts'), value: String(apts.length) },
@@ -933,6 +1003,7 @@ export function AdminReports({
       id: 'expenses',
       category: 'ops',
       title: t('admin.reportExpenses'),
+      navLabel: t('admin.reportExpenses'),
       hint: t('admin.reportExpensesHint'),
       preview: [
         { label: t('admin.pdfRows'), value: String(periodExpenseRows.length) },
@@ -968,6 +1039,7 @@ export function AdminReports({
       id: 'requests',
       category: 'ops',
       title: t('admin.reportRequests'),
+      navLabel: t('admin.reportRequests'),
       hint: t('admin.reportRequestsHint'),
       preview: [{ label: t('admin.pdfRows'), value: String(periodRequestRows.length) }],
       build: () => {
@@ -999,7 +1071,9 @@ export function AdminReports({
     },
   ];
 
-  const categoryOrder: Array<{ key: ReportCard['category']; title: string }> = [
+  const cardsById = new Map(cards.map((c) => [c.id, c] as const));
+  const selectedCard = cardsById.get(selectedReportId) ?? cards[0]!;
+  const groupOptions: Array<{ key: Exclude<ReportGroupScope, 'all'>; title: string }> = [
     { key: 'overview', title: t('admin.reportGroupOverview') },
     { key: 'support_fee', title: t('admin.reportCatSupportFee') },
     { key: 'capital', title: t('admin.reportCatCapital') },
@@ -1007,138 +1081,198 @@ export function AdminReports({
     { key: 'ops', title: t('admin.reportGroupOps') },
   ];
 
-  const visibleCards = cards.filter((c) => reportScopeMatchesGroup(c.category, groupScope));
-
   return (
-    <div className="space-y-4">
-      <AdminPageHeader title={t('admin.reports')} secondary={t('admin.reportsLead')} />
-      <AdminFilterBar>
-        {pdfError && <AdminInlineAlert tone="danger">{pdfError}</AdminInlineAlert>}
-        {domainLoadNote ? <AdminInlineAlert tone="warning">{domainLoadNote}</AdminInlineAlert> : null}
-        <AdminInlineAlert tone="info">{t('admin.reportNoCombinedDebtNote')}</AdminInlineAlert>
-        <p className="text-xs text-muted">{t('admin.reportsFilterMirror')}</p>
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-          <label className="flex flex-col gap-1 text-sm text-secondary">
-            <span>{t('admin.reportsYear')}</span>
-            <select value={year} onChange={(e) => setYear(e.target.value)} className={adminFieldClass}>
-              {yearOptions.map((n) => (
-                <option key={n} value={String(n)}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-secondary">
-            <span>{t('admin.reportsApt')}</span>
-            <select
-              value={propertyScopeRaw}
-              onChange={(e) => setPropertyScopeRaw(e.target.value)}
-              className={adminFieldClass}
-            >
-              <option value="all">{t('admin.reportsAptAll')}</option>
-              {allApts.map((p) => (
-                <option key={p.id} value={String(p.id)}>
-                  {p.apartment_number}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-secondary">
-            <span>{t('admin.expBudgetCategory')}</span>
-            <select
-              value={expenseCategoryScope}
-              onChange={(e) => setExpenseCategoryScope(e.target.value as ReportExpenseCategoryScope)}
-              className={adminFieldClass}
-            >
-              <option value="all">{t('admin.expCategoryAll')}</option>
-              <option value="none">{t('admin.expBudgetCategoryNone')}</option>
-              {expenseCategoryOptions.map((id) => (
-                <option key={id} value={id}>
-                  {expenseCategoryName(id)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-secondary">
-            <span>{t('admin.reportsGroup')}</span>
-            <select
-              value={groupScope}
-              onChange={(e) => setGroupScope(e.target.value as ReportGroupScope)}
-              className={adminFieldClass}
-            >
-              <option value="all">{t('admin.reportsGroupAll')}</option>
-              {categoryOrder.map((g) => (
-                <option key={g.key} value={g.key}>
-                  {g.title}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="min-w-0 flex-1">
-            <div className="mb-1 text-sm text-secondary">{t('admin.reportsScope')}</div>
-            <div className="flex flex-wrap gap-1.5">
-              {[0, 1, 2, 3, 4].map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => setQuarter(q)}
-                  className={`rounded-full border px-3 py-1.5 text-xs font-medium ${
-                    quarter === q
-                      ? 'border-accent/30 bg-accent-bg text-accent'
-                      : 'border-border bg-surface-secondary text-secondary hover:bg-hover'
-                  }`}
-                >
-                  {q === 0 ? t('admin.reportsYearly') : t(`admin.reportsQ${q}` as 'admin.reportsQ1')}
-                </button>
-              ))}
+    <div className="space-y-3">
+      {pdfError ? <AdminInlineAlert tone="danger">{pdfError}</AdminInlineAlert> : null}
+      {domainLoadNote ? <AdminInlineAlert tone="warning">{domainLoadNote}</AdminInlineAlert> : null}
+
+      <section className={`${adminCardClass} overflow-hidden`}>
+        <div className="flex flex-col lg:flex-row lg:min-h-[36rem]">
+          <nav
+            className="shrink-0 border-b border-border lg:w-56 lg:border-b-0 lg:border-r"
+            aria-label={t('admin.reportsNavHeading')}
+          >
+            <p className="px-3 pb-1 pt-3 text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+              {t('admin.reportsNavHeading')}
+            </p>
+            <ul className="flex gap-1 overflow-x-auto px-2 pb-2 lg:flex-col lg:overflow-visible lg:px-2 lg:pb-3">
+              {REPORT_NAV_ORDER.map((id) => {
+                const card = cardsById.get(id);
+                if (!card) return null;
+                const Icon = REPORT_ICONS[id];
+                const active = selectedReportId === id;
+                return (
+                  <li key={id} className="shrink-0 lg:w-full">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedReportId(id)}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
+                        active
+                          ? 'bg-accent/10 font-medium text-accent ring-1 ring-inset ring-accent/20 lg:rounded-l-none lg:border-l-2 lg:border-accent lg:ring-0'
+                          : 'text-secondary hover:bg-hover/60 hover:text-foreground'
+                      }`}
+                      aria-current={active ? 'page' : undefined}
+                    >
+                      <Icon className="h-4 w-4 shrink-0 opacity-80" strokeWidth={1.75} aria-hidden />
+                      <span className="truncate">{card.navLabel}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
+          <div className="min-w-0 flex-1 p-4 md:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <h2 className="text-lg font-semibold text-foreground">{selectedCard.title}</h2>
+                <p className="mt-1 text-sm text-muted">{selectedCard.hint}</p>
+              </div>
+              <AdminSecondaryButton
+                type="button"
+                disabled={busy !== null}
+                className="!shrink-0 gap-1.5 self-start"
+                onClick={() =>
+                  void run(
+                    selectedCard.id,
+                    `mkd-${selectedCard.id}-${filterKey}.pdf`,
+                    selectedCard.build(),
+                  )
+                }
+              >
+                <Download className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                {busy === selectedCard.id ? t('common.preparingPdf') : t('common.downloadPdf')}
+              </AdminSecondaryButton>
             </div>
+
+            {reportShowsDebtSeparationNote(selectedCard.id) ? (
+              <div className="mt-3 flex items-start gap-2 rounded-lg border border-accent/15 bg-accent/5 px-3 py-2 text-xs text-secondary">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={1.75} aria-hidden />
+                <span>{t('admin.reportNoCombinedDebtNote')}</span>
+              </div>
+            ) : null}
+
+            <div className="mt-4 space-y-3">
+              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
+                {t('admin.reportsDisplaySettings')}
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="flex flex-col gap-1 text-sm text-secondary">
+                  <span>{t('admin.reportsYear')}</span>
+                  <select
+                    value={year}
+                    onChange={(e) => setYear(e.target.value)}
+                    className={adminFieldClass}
+                  >
+                    {yearOptions.map((n) => (
+                      <option key={n} value={String(n)}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="flex flex-col gap-1 text-sm text-secondary">
+                  <span>{t('admin.reportsScope')}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[0, 1, 2, 3, 4].map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => setQuarter(q)}
+                        className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                          quarter === q
+                            ? 'border-accent/30 bg-accent-bg text-accent'
+                            : 'border-border bg-surface text-secondary hover:bg-hover'
+                        }`}
+                      >
+                        {q === 0
+                          ? t('admin.reportsYearly')
+                          : t(`admin.reportsQ${q}` as 'admin.reportsQ1')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {reportShowsApartmentFilter(selectedCard.id) ? (
+                  <label className="flex flex-col gap-1 text-sm text-secondary sm:col-span-2">
+                    <span>{t('admin.reportsApt')}</span>
+                    <select
+                      value={propertyScopeRaw}
+                      onChange={(e) => setPropertyScopeRaw(e.target.value)}
+                      className={adminFieldClass}
+                    >
+                      <option value="all">{t('admin.reportsAptAll')}</option>
+                      {allApts.map((p) => (
+                        <option key={p.id} value={String(p.id)}>
+                          {p.apartment_number}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                {reportShowsGroupFilter(selectedCard.id) ? (
+                  <label className="flex flex-col gap-1 text-sm text-secondary sm:col-span-2">
+                    <span>{t('admin.reportsGroup')}</span>
+                    <select
+                      value={groupScope}
+                      onChange={(e) => setGroupScope(e.target.value as ReportGroupScope)}
+                      className={adminFieldClass}
+                    >
+                      <option value="all">{t('admin.reportsGroupAll')}</option>
+                      {groupOptions.map((g) => (
+                        <option key={g.key} value={g.key}>
+                          {g.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                {reportShowsExpenseCategoryFilter(selectedCard.id) ? (
+                  <label className="flex flex-col gap-1 text-sm text-secondary sm:col-span-2">
+                    <span>{t('admin.expBudgetCategory')}</span>
+                    <select
+                      value={expenseCategoryScope}
+                      onChange={(e) =>
+                        setExpenseCategoryScope(e.target.value as ReportExpenseCategoryScope)
+                      }
+                      className={adminFieldClass}
+                    >
+                      <option value="all">{t('admin.expCategoryAll')}</option>
+                      <option value="none">{t('admin.expBudgetCategoryNone')}</option>
+                      {expenseCategoryOptions.map((id) => (
+                        <option key={id} value={id}>
+                          {expenseCategoryName(id)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+              </div>
+              <p className="text-[11px] leading-snug text-muted">{cardFilterNote(selectedCard.id)}</p>
+            </div>
+
+            <div className="mt-5 space-y-2">
+              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
+                {t('admin.reportsIndicators')}
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {selectedCard.preview.map((item) => (
+                  <div
+                    key={`${selectedCard.id}-${item.label}`}
+                    className="rounded-xl border border-border bg-surface-secondary/40 px-3 py-2.5"
+                  >
+                    <div className="text-[11px] text-muted">{item.label}</div>
+                    <div className="mt-1 text-base font-semibold tabular-nums text-foreground">
+                      {item.value}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <p className="mt-4 text-[11px] text-muted">{t('admin.reportsPdfWithSettings')}</p>
           </div>
         </div>
-      </AdminFilterBar>
-
-      {categoryOrder.map((group) => {
-        const groupCards = visibleCards.filter((c) => c.category === group.key);
-        if (!groupCards.length) return null;
-        return (
-          <div key={group.key} className="space-y-3">
-            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{group.title}</p>
-            <div className="grid gap-3 lg:grid-cols-2">
-              {groupCards.map((card) => (
-                <AdminCard key={card.id}>
-                  <div className="flex flex-col gap-3">
-                    <div className="min-w-0">
-                      <h2 className="text-sm font-semibold text-foreground">{card.title}</h2>
-                      <p className="mt-1 text-sm text-muted">{card.hint}</p>
-                      <p className="mt-1 text-[11px] text-muted">{cardFilterNote(card.id)}</p>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {card.preview.map((item) => (
-                        <div
-                          key={`${card.id}-${item.label}`}
-                          className="rounded-lg border border-border bg-surface-secondary/60 px-3 py-2"
-                        >
-                          <div className="text-[10px] uppercase tracking-wide text-muted">{item.label}</div>
-                          <div className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
-                            {item.value}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    <AdminPrimaryButton
-                      type="button"
-                      disabled={busy !== null}
-                      className="self-start"
-                      onClick={() => void run(card.id, `mkd-${card.id}-${filterKey}.pdf`, card.build())}
-                    >
-                      {busy === card.id ? t('common.preparingPdf') : t('common.downloadPdf')}
-                    </AdminPrimaryButton>
-                  </div>
-                </AdminCard>
-              ))}
-            </div>
-          </div>
-        );
-      })}
+      </section>
     </div>
   );
 }

@@ -289,3 +289,57 @@ export function formatOwnerProperties(properties: UserActivationPropertyRef[]): 
     })
     .join(', ');
 }
+
+/** Why invite/resend is blocked in UI (mirrors Book + admin_create_property_invite). */
+export type UserActivationInviteBlockReason =
+  | 'card_not_approved'
+  | 'no_email'
+  | 'no_property';
+
+/**
+ * Row action for User Activation workplace.
+ * Unregistered → same create_reminder(resendInvite) path as before (invite create/resend).
+ * Registered → activation_nudge only. Label «Invite» only for NOT_INVITED; «Remind» elsewhere.
+ * Enablement mirrors Book invite gate + server card_not_approved check — display only.
+ */
+export function resolveUserActivationRowAction(
+  row: UserActivationRow,
+  approvedPropertyIds: ReadonlySet<number>,
+): {
+  kind: 'invite' | 'remind';
+  resendInvite: boolean;
+  enabled: boolean;
+  blockReason: UserActivationInviteBlockReason | null;
+  propertyId: number | null;
+} {
+  const emailOk = Boolean(row.email?.trim()) && row.email.includes('@');
+  const approvedProp =
+    row.properties.find((p) => approvedPropertyIds.has(p.property_id)) ?? null;
+  const anyProp = row.properties[0] ?? null;
+  const propertyId = approvedProp?.property_id ?? anyProp?.property_id ?? null;
+
+  if (row.is_registered) {
+    return {
+      kind: 'remind',
+      resendInvite: false,
+      enabled: true,
+      blockReason: null,
+      propertyId,
+    };
+  }
+
+  // Same handler as historical «Напомнить» for unregistered: invite create/resend.
+  const kind = row.activation_state === 'NOT_INVITED' ? 'invite' : 'remind';
+  let blockReason: UserActivationInviteBlockReason | null = null;
+  if (!emailOk) blockReason = 'no_email';
+  else if (!propertyId) blockReason = 'no_property';
+  else if (!approvedProp) blockReason = 'card_not_approved';
+
+  return {
+    kind,
+    resendInvite: true,
+    enabled: blockReason == null,
+    blockReason,
+    propertyId: approvedProp?.property_id ?? propertyId,
+  };
+}

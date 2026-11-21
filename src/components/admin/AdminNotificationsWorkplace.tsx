@@ -6,14 +6,16 @@ import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { toUserFacingMessage } from '@/lib/userFacingError';
 import {
-  AdminCard,
   AdminInlineAlert,
-  AdminPageHeader,
   AdminPrimaryButton,
   AdminDangerButton,
   AdminToggle,
   adminBtnSecondaryClass,
+  adminCardClass,
   adminFieldClass,
+  adminTableCellClass,
+  adminTableHeadRowClass,
+  adminTableRowClass,
 } from '@/components/admin/AdminUi';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 import { NotificationPreferencesPanel } from '@/components/notifications/NotificationPreferencesPanel';
@@ -45,7 +47,7 @@ import {
   type EmailHistoryRow,
 } from '@/lib/emailCore';
 import { isMissingRpcError } from '@/lib/ownershipChange';
-import { LayoutDashboard, Settings2, History, FileText } from 'lucide-react';
+import { LayoutDashboard, Settings2, History, FileText, Mail } from 'lucide-react';
 import { NotificationsTemplatesPanel } from '@/components/admin/NotificationsTemplatesPanel';
 
 export const NOTIFICATIONS_TABS = ['overview', 'settings', 'templates', 'history'] as const;
@@ -77,6 +79,29 @@ function connectionStatusLabel(
     error: t('admin.emailConnError'),
   };
   return map[status] ?? t('admin.emailConnNotConfigured');
+}
+
+function connectionStatusTone(
+  status: EmailConnectionStatus | string,
+): 'success' | 'warning' | 'danger' | 'neutral' {
+  if (status === 'accepted') return 'success';
+  if (status === 'enabled_untested') return 'warning';
+  if (status === 'error') return 'danger';
+  return 'neutral';
+}
+
+function connectionStatusBadgeClass(tone: ReturnType<typeof connectionStatusTone>) {
+  if (tone === 'success') return 'border-success/25 bg-success-bg text-success';
+  if (tone === 'warning') return 'border-warning/25 bg-warning-bg text-warning';
+  if (tone === 'danger') return 'border-danger/25 bg-danger-bg text-danger';
+  return 'border-border bg-surface-secondary text-secondary';
+}
+
+function connectionStatusDotClass(tone: ReturnType<typeof connectionStatusTone>) {
+  if (tone === 'success') return 'bg-success';
+  if (tone === 'warning') return 'bg-warning';
+  if (tone === 'danger') return 'bg-danger';
+  return 'bg-muted';
 }
 
 function eventSubjectLabel(
@@ -182,38 +207,43 @@ export function AdminNotificationsWorkplace({
 
   return (
     <div className="min-w-0 space-y-4">
-      <AdminPageHeader title={t('admin.notifySectionTitle')} secondary={t('admin.notifySectionLead')} />
-      <SectionPanelTabs
-        aria-label={t('admin.notifySectionTitle')}
-        value={activeTab}
-        onChange={(id) => requestTabChange(parseNotificationsTab(id))}
-        items={tabs}
-      />
-      {activeTab === 'overview' ? (
-        <NotificationsOverview
-          supabase={supabase}
-          canManage={canManage}
-          onOpenHistory={() => requestTabChange('history')}
+      <p className="text-sm text-secondary">{t('admin.notifySectionLead')}</p>
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+        <SectionPanelTabs
+          aria-label={t('admin.notifySectionTitle')}
+          value={activeTab}
+          onChange={(id) => requestTabChange(parseNotificationsTab(id))}
+          items={tabs}
+          className="border-0 bg-transparent p-0 shadow-none"
         />
-      ) : null}
-      {activeTab === 'settings' ? (
-        <NotificationsSettings
-          supabase={supabase}
-          canManage={canManage}
-          dirty={policyDirty}
-          onDirtyChange={markDirty}
-        />
-      ) : null}
-      {activeTab === 'templates' ? (
-        <NotificationsTemplatesPanel
-          canManage={canManage}
-          dirty={policyDirty}
-          onDirtyChange={markDirty}
-        />
-      ) : null}
-      {activeTab === 'history' ? (
-        <NotificationsHistory supabase={supabase} canManage={canManage} />
-      ) : null}
+        <div className="border-t border-border pt-4">
+          {activeTab === 'overview' ? (
+            <NotificationsOverview
+              supabase={supabase}
+              canManage={canManage}
+              onOpenHistory={() => requestTabChange('history')}
+            />
+          ) : null}
+          {activeTab === 'settings' ? (
+            <NotificationsSettings
+              supabase={supabase}
+              canManage={canManage}
+              dirty={policyDirty}
+              onDirtyChange={markDirty}
+            />
+          ) : null}
+          {activeTab === 'templates' ? (
+            <NotificationsTemplatesPanel
+              canManage={canManage}
+              dirty={policyDirty}
+              onDirtyChange={markDirty}
+            />
+          ) : null}
+          {activeTab === 'history' ? (
+            <NotificationsHistory supabase={supabase} canManage={canManage} />
+          ) : null}
+        </div>
+      </section>
     </div>
   );
 }
@@ -486,62 +516,71 @@ function NotificationsOverview({
 
   if (missing) {
     return (
-      <AdminCard>
+      <div className="space-y-2">
         <h3 className="text-base font-semibold text-foreground">{t('admin.emailTitle')}</h3>
-        <p className="mt-2 text-sm text-secondary">{t('admin.emailMigrationPending')}</p>
-      </AdminCard>
+        <p className="text-sm text-secondary">{t('admin.emailMigrationPending')}</p>
+      </div>
     );
   }
 
+  const statusTone = settings ? connectionStatusTone(settings.connection_status) : 'neutral';
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
       {success ? <AdminInlineAlert tone="success">{success}</AdminInlineAlert> : null}
 
-      <AdminCard>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="text-base font-semibold text-foreground">{t('admin.emailTitle')}</h3>
-            <p className="mt-1 max-w-xl text-sm text-secondary">{t('admin.emailLeadLettermint')}</p>
-          </div>
-        </div>
-
-        {loading || !settings ? (
-          <p className="mt-3 text-sm text-muted">{t('admin.emailLoading')}</p>
-        ) : (
-          <div className="mt-4 space-y-3">
-            <div className="rounded-lg border border-border bg-surface-secondary/40 px-3 py-2.5">
-              <p className="text-xs uppercase tracking-wide text-muted">{t('admin.emailSystemStatus')}</p>
-              <p className="mt-1 text-sm font-semibold text-foreground">
+      {loading || !settings ? (
+        <p className="text-sm text-muted">{t('admin.emailLoading')}</p>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
+          <div className="min-w-0 space-y-3">
+            <h3 className="text-sm font-semibold text-foreground">{t('admin.emailTitle')}</h3>
+            <div
+              className={`inline-flex max-w-full items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium ${connectionStatusBadgeClass(statusTone)}`}
+            >
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${connectionStatusDotClass(statusTone)}`}
+                aria-hidden
+              />
+              <span className="min-w-0 break-words">
                 {connectionStatusLabel(settings.connection_status, t)}
-              </p>
-              <ul className="mt-2 space-y-1 text-xs text-muted">
-                <li>
-                  {t('admin.emailProvider')}: {t('admin.emailProviderLettermint')}
-                </li>
-                {settings.sender_email ? (
-                  <li>
-                    {t('admin.emailSenderEmail')}: {settings.sender_email}
-                  </li>
-                ) : null}
-                <li>
-                  {settings.has_provider_token
-                    ? t('admin.emailKeyStored')
-                    : t('admin.emailKeyMissing')}
-                </li>
-                {hostSendingEnabled === false || sendBlockReason === 'host_sending_disabled' ? (
-                  <li className="text-danger">{t('admin.emailHostGateHint')}</li>
-                ) : null}
-                {encryptionConfigured === false ||
-                sendBlockReason === 'encryption_key_not_configured' ? (
-                  <li className="text-danger">{t('admin.emailEncryptionMissing')}</li>
-                ) : null}
-                {hostSendingEnabled === true && settings.email_enabled !== true ? (
-                  <li className="text-danger">{t('admin.emailComplexSendingOff')}</li>
-                ) : null}
-              </ul>
+              </span>
             </div>
+            <dl className="space-y-1.5 text-sm">
+              <div className="flex flex-wrap gap-x-2">
+                <dt className="text-muted">{t('admin.emailProvider')}:</dt>
+                <dd className="text-foreground">{t('admin.emailProviderLettermint')}</dd>
+              </div>
+              <div className="flex flex-wrap gap-x-2">
+                <dt className="text-muted">{t('admin.emailSenderEmail')}:</dt>
+                <dd className="min-w-0 break-all text-foreground">
+                  {settings.sender_email?.trim() || '—'}
+                </dd>
+              </div>
+              <div className="flex flex-wrap gap-x-2">
+                <dt className="text-muted">{t('admin.emailKeyLabel')}:</dt>
+                <dd className="text-foreground">
+                  {settings.has_provider_token
+                    ? t('admin.emailKeyStoredShort')
+                    : t('admin.emailKeyMissingShort')}
+                </dd>
+              </div>
+            </dl>
+            {hostSendingEnabled === false || sendBlockReason === 'host_sending_disabled' ? (
+              <p className="text-xs text-danger">{t('admin.emailHostGateHint')}</p>
+            ) : null}
+            {encryptionConfigured === false ||
+            sendBlockReason === 'encryption_key_not_configured' ? (
+              <p className="text-xs text-danger">{t('admin.emailEncryptionMissing')}</p>
+            ) : null}
+            {hostSendingEnabled === true && settings.email_enabled !== true ? (
+              <p className="text-xs text-danger">{t('admin.emailComplexSendingOff')}</p>
+            ) : null}
+          </div>
 
+          <div className="min-w-0 space-y-3">
+            <h3 className="text-sm font-semibold text-foreground">{t('admin.emailSendCheck')}</h3>
             {showForm ? (
               <form
                 className="space-y-3"
@@ -550,6 +589,7 @@ function NotificationsOverview({
                   void saveConnection(true);
                 }}
               >
+                <p className="text-xs text-muted">{t('admin.emailLeadLettermint')}</p>
                 <label className="block space-y-1">
                   <span className="text-xs text-muted">{t('admin.emailSenderNameFromComplex')}</span>
                   <input className={adminFieldClass} value={complexName} disabled readOnly />
@@ -644,7 +684,7 @@ function NotificationsOverview({
                   />
                   <span className="block text-xs text-muted">{t('admin.emailTestRecipientHint')}</span>
                 </label>
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                   <AdminPrimaryButton
                     type="button"
                     disabled={
@@ -668,8 +708,12 @@ function NotificationsOverview({
                   </button>
                   <AdminDangerButton
                     type="button"
+                    className="border-0 bg-transparent px-0 text-danger hover:bg-transparent hover:underline"
                     disabled={!canManage || saving || !settings.email_enabled}
-                    onClick={() => void saveConnection(false)}
+                    onClick={() => {
+                      if (!window.confirm(t('admin.emailDisableConfirm'))) return;
+                      void saveConnection(false);
+                    }}
                   >
                     {t('admin.emailDisableSending')}
                   </AdminDangerButton>
@@ -677,10 +721,10 @@ function NotificationsOverview({
               </div>
             )}
           </div>
-        )}
-      </AdminCard>
+        </div>
+      )}
 
-      <AdminCard>
+      <div className="space-y-3 border-t border-border pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-sm font-semibold text-foreground">{t('admin.emailRecentSends')}</h4>
           <button type="button" className="text-sm font-medium text-accent" onClick={onOpenHistory}>
@@ -688,38 +732,60 @@ function NotificationsOverview({
           </button>
         </div>
         {recent.length === 0 ? (
-          <p className="mt-2 text-sm text-muted">{t('admin.emailDiagnosticsEmpty')}</p>
+          <div className="flex flex-col items-center justify-center gap-2 rounded-[12px] border border-border px-4 py-10 text-center">
+            <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-surface-secondary text-muted">
+              <Mail className="h-6 w-6" aria-hidden strokeWidth={1.75} />
+            </span>
+            <p className="text-sm text-muted">{t('admin.emailRecentEmpty')}</p>
+          </div>
         ) : (
-          <ul className="mt-3 divide-y divide-border/70">
-            {recent.map((row) => {
-              const st = emailHistoryUserStatus({
-                status: row.status,
-                latestEventType: row.latest_event_type,
-                lastErrorCode: row.last_error_code,
-                userStatus: row.user_status,
-              });
-              const failKey = st === 'failed' ? emailHistoryFailureReasonKey(row.last_error_code) : null;
-              const hintKey = emailHistoryStatusHintKey(st);
-              return (
-                <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-foreground">
-                      {row.recipient_name || row.to_email || row.to_masked || '—'}
-                    </p>
-                    <p className="truncate text-xs text-muted">{eventSubjectLabel(row, t)}</p>
-                  </div>
-                  <div className="text-right text-xs text-secondary">
-                    <p>{t(emailHistoryStatusLabelKey(st))}</p>
-                    {hintKey ? <p className="text-muted">{t(hintKey)}</p> : null}
-                    {failKey ? <p className="text-muted">{t(failKey)}</p> : null}
-                    <p className="text-muted">{formatWhen(row.created_at, locale)}</p>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[32rem] text-sm">
+              <thead>
+                <tr className={adminTableHeadRowClass}>
+                  <th className={adminTableCellClass}>{t('admin.emailDiagWhen')}</th>
+                  <th className={adminTableCellClass}>{t('admin.emailHistRecipient')}</th>
+                  <th className={adminTableCellClass}>{t('admin.emailHistSubject')}</th>
+                  <th className={adminTableCellClass}>{t('admin.emailDiagStatus')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recent.map((row) => {
+                  const st = emailHistoryUserStatus({
+                    status: row.status,
+                    latestEventType: row.latest_event_type,
+                    lastErrorCode: row.last_error_code,
+                    userStatus: row.user_status,
+                  });
+                  const failKey =
+                    st === 'failed' ? emailHistoryFailureReasonKey(row.last_error_code) : null;
+                  const hintKey = emailHistoryStatusHintKey(st);
+                  return (
+                    <tr key={row.id} className={adminTableRowClass}>
+                      <td className={`${adminTableCellClass} whitespace-nowrap text-xs text-muted`}>
+                        {formatWhen(row.created_at, locale)}
+                      </td>
+                      <td className={`${adminTableCellClass} max-w-[12rem]`}>
+                        <span className="block truncate font-medium text-foreground">
+                          {row.recipient_name || row.to_email || row.to_masked || '—'}
+                        </span>
+                      </td>
+                      <td className={`${adminTableCellClass} max-w-[14rem]`}>
+                        <span className="block truncate">{eventSubjectLabel(row, t)}</span>
+                      </td>
+                      <td className={adminTableCellClass}>
+                        <p>{t(emailHistoryStatusLabelKey(st))}</p>
+                        {hintKey ? <p className="text-xs text-muted">{t(hintKey)}</p> : null}
+                        {failKey ? <p className="text-xs text-muted">{t(failKey)}</p> : null}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
-      </AdminCard>
+      </div>
 
       {deliveryWebhookReachable !== true ? (
         <p className="text-xs text-muted">{t('admin.emailDeliveryWebhookNote')}</p>
@@ -875,10 +941,10 @@ function NotificationsSettings({
 
   if (missing) {
     return (
-      <AdminCard>
+      <div className="space-y-2">
         <h3 className="text-base font-semibold text-foreground">{t('notify.adminTitle')}</h3>
-        <p className="mt-2 text-sm text-secondary">{t('notify.migrationPending')}</p>
-      </AdminCard>
+        <p className="text-sm text-secondary">{t('notify.migrationPending')}</p>
+      </div>
     );
   }
 
@@ -888,10 +954,10 @@ function NotificationsSettings({
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
       {success ? <AdminInlineAlert tone="success">{success}</AdminInlineAlert> : null}
 
-      <AdminCard>
+      <div className="space-y-3">
         <h3 className="text-base font-semibold text-foreground">{t('admin.notifyComplexTitle')}</h3>
-        <p className="mt-1 text-sm text-secondary">{t('admin.notifyComplexLead')}</p>
-        <p className="mt-2 text-xs text-muted">{t('admin.notifyPersonalOptOutHint')}</p>
+        <p className="text-sm text-secondary">{t('admin.notifyComplexLead')}</p>
+        <p className="text-xs text-muted">{t('admin.notifyPersonalOptOutHint')}</p>
 
         {loading ? (
           <p className="mt-3 text-sm text-muted">{t('notify.loading')}</p>
@@ -984,20 +1050,18 @@ function NotificationsSettings({
             {saving ? t('notify.saving') : t('admin.notifySaveChanges')}
           </AdminPrimaryButton>
         </div>
-      </AdminCard>
+      </div>
 
-      <AdminCard>
+      <div className="space-y-3 border-t border-border pt-4">
         <h4 className="text-sm font-semibold text-foreground">{t('admin.notifyPersonalTitle')}</h4>
-        <p className="mt-1 text-xs text-secondary">{t('admin.notifyPersonalLead')}</p>
-        <div className="mt-3">
-          <NotificationPreferencesPanel
-            supabase={supabase}
-            t={t}
-            roleHint="admin"
-            compact
-          />
-        </div>
-      </AdminCard>
+        <p className="text-xs text-secondary">{t('admin.notifyPersonalLead')}</p>
+        <NotificationPreferencesPanel
+          supabase={supabase}
+          t={t}
+          roleHint="admin"
+          compact
+        />
+      </div>
     </div>
   );
 }
@@ -1082,19 +1146,15 @@ function NotificationsHistory({
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   if (!canManage) {
-    return (
-      <AdminCard>
-        <p className="text-sm text-muted">{t('admin.errForbidden')}</p>
-      </AdminCard>
-    );
+    return <p className="text-sm text-muted">{t('admin.errForbidden')}</p>;
   }
 
   return (
     <div className="space-y-4">
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
-      <AdminCard>
+      <div className="space-y-3">
         <h3 className="text-base font-semibold text-foreground">{t('admin.notifyHistoryTitle')}</h3>
-        <p className="mt-1 text-sm text-secondary">{t('admin.notifyHistoryLead')}</p>
+        <p className="text-sm text-secondary">{t('admin.notifyHistoryLead')}</p>
 
         <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <label className="block space-y-1 sm:col-span-2">
@@ -1293,7 +1353,7 @@ function NotificationsHistory({
             </button>
           </div>
         </div>
-      </AdminCard>
+      </div>
 
       {deliveryWebhookReachable !== true ? (
         <p className="text-xs text-muted">{t('admin.emailDeliveryWebhookNote')}</p>

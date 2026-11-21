@@ -1,0 +1,349 @@
+WORK REPORT — AMADEUS 11 / DOM CONTROL
+Date covered: 2026-11-20 (Europe/Sofia)
+Prepared: 2026-11-21 ~00:40 Europe/Sofia
+Branch: cursor/apartments-registry-card-ux-5e9b
+HEAD (committed): 22fca2832d51317b65440a7067d3ea6a5ad75e0f
+HEAD commit time: 2026-11-20 15:13:08 +0200
+HEAD subject: feat(book): commit ownership unify, one-time approve, approve-without-ideal
+Upstream for this branch: none (NO_UPSTREAM)
+Remote: origin → https://github.com/aleksandrsydorov-rgb/uk-mkd-bg.git
+Working tree: dirty (modified + untracked); no commit created while writing this report
+
+==============================================================================
+0. METHOD / SCOPE
+==============================================================================
+Facts from: git log/reflog/status/diff, local firstrun DB
+(supabase_db_amadeus11-rc8-firstrun-e2e), tracker notes ADCC-*, and
+opt/cursor-artifacts/*verify*.json where ok/PASS was recorded.
+
+Not counted as delivered product changes: design mockups/prompts alone,
+debug helper scripts unless they accompany a verified feature, and VPS/prod.
+
+==============================================================================
+1. WHAT WAS IMPLEMENTED ON 2026-11-20
+==============================================================================
+
+--- 1A. Committed on this branch (git log, Europe/Sofia) ---
+
+12 commits dated 2026-11-20 on cursor/apartments-registry-card-ux-5e9b:
+
+  7ef536c  00:06  fix(receipts): unify Document column as icon-only actions
+  6b057c9  00:09  feat(admin): unify service modules, support fee rules and navigation
+  5663084  00:19  feat(admin): align capital repair workplace to support-fee UX
+  032c944  00:30  fix(admin): polish capital repair workplace to match support-fee UX
+  c5296ff  09:21  fix(admin): align capital repair overview cards and filters to support fee
+  d7654dc  10:28  Redesign apartments registry and workplace card UX
+  9788273  10:53  fix(admin): polish apartments UX labels and dirty-guard close path
+  9a97242  10:59  Redesign Property Book admin registry and card UI
+  e86822b  11:02  fix(admin): polish Property Book status column and add UX verify
+  84a39be  11:27  fix(admin): apartments card polish for meters tab, fee label, area locale
+  7fa988c  11:35  feat(book): card save without access revoke; post-transfer review mark
+  22fca28  15:13  feat(book): commit ownership unify, one-time approve, approve-without-ideal
+
+Largest landed commit (22fca28): ownership transfer unify + book card approval /
+one-time approve / approve-without-ideal / building_documents staff write path /
+related migrations 459–470 area, AdminPropertyBook / AdminOwnershipTransfers /
+OwnershipRosterEditor, i18n, verify scripts. Stat: 48 files,
+~+11199 / −1457 lines in that commit alone.
+
+Earlier same-day commits cover: Support Fee / Capital UX alignment, apartments
+registry+card redesign, Property Book registry panel, receipt Document icons,
+services/economy nav.
+
+--- 1B. Implemented after HEAD (uncommitted working tree) — tracker ADCC-196…210 ---
+
+These are present as local file changes and/or new files; verified on :3078
+where noted. They are NOT in HEAD.
+
+ADCC-196  Apartments Object pencil → Book by property id
+  Evidence: src/app/admin/page.tsx (+ related), verify apts-object-pencil-book-ui-verify.json PASS
+
+ADCC-197  Apartments Internet tab (service + history + pay deeplink)
+  Evidence: AdminInternetApartmentPanel.tsx (new), verify apts-internet-tab-ui-verify.json PASS
+
+ADCC-198  Apartments Water + Electricity tabs (balance/pay/meters/readings)
+  Evidence: AdminWaterApartmentPanel.tsx, AdminElectricityApartmentPanel.tsx (new),
+  apts-water-el-tabs-ui-verify.json PASS
+
+ADCC-199  Apartments Requests + Chat tabs UX
+  Evidence: admin page / card tabs, apts-requests-chat-ui-verify.json PASS
+
+ADCC-200  Utility tabs debt/overpay money colors
+  Evidence: shared money class usage, apts-utility-money-colors-ui-verify.json PASS
+
+ADCC-201  Residence / occupancy tab current mode UX
+  Evidence: apts-stay-tab-ui-verify.json PASS
+
+ADCC-202  Requests badge = open only (not completed/rejected)
+  Evidence: apts-requests-badge-verify.json PASS
+
+ADCC-203  Admin work-order claim + internet pending cancel sync
+  Evidence: supabase/migrations/20261130347400_admin_wo_claim_and_internet_cancel_sync.sql
+  (untracked), src/lib/workOrders.ts (modified), internet-wo-admin-cancel-sync-verify.json PASS
+  Note: see §5 — migration file on disk; schema_migrations does not list 474
+
+ADCC-204  UK Expenses registry redesign
+  Evidence: expenses UI files / messages, uk-expenses-registry-ui-verify.json PASS
+
+ADCC-205  Budget five-tab workplace
+  Evidence: AdminBudget.tsx, budget-workplace-verify.json PASS
+
+ADCC-206  Tariffs service tabs redesign
+  Evidence: AdminTariffs.tsx, tariffs.ts, tariffs-workplace-verify.json PASS
+
+ADCC-207  Service lock three-tab redesign
+  Evidence: AdminServiceLock.tsx, service-lock-workplace-verify.json PASS
+
+ADCC-208  apartment_pets chip_no / passport_no / species schema align
+  Evidence:
+    supabase/migrations/20261130347500_apartment_pets_chip_passport_species.sql (untracked)
+    supabase/packages/fresh_install/58_pre_hardening_surface_baselines.sql (modified)
+    scripts/verify-apartment-pets-chip.mjs (untracked)
+    apartment-pets-chip-verify.json ok=true
+  Cause fixed: firstrun baseline had kind/name/note; app inserts species/chip_no/passport_no.
+  Local DB now has columns; PostgREST reload notified in migration.
+
+ADCC-209  User Activation KPI + Invite/Remind by real invite rules
+  Evidence: AdminUserActivation.tsx, userActivation.ts, messages.ts,
+  user-activation-ux-verify.json ok=true
+  Invite enablement mirrors Book card approval (book_card_approved_at) + existing
+  createUserActivationReminder path (no new invite API).
+
+ADCC-210  Reporting left-nav workplace (9 reports, per-report filters, PDF)
+  Evidence: AdminReports.tsx, messages.ts, verify-reports-workplace-ux.mjs,
+  reports-workplace-verify.json ok=true
+  Logic/formulas/API unchanged; layout only + filter placement.
+
+Also uncommitted (supporting / related, not always a separate ADCC id):
+  - New apartment card finance helpers: apartmentFinanceSummary.ts, apartmentBookOwners.ts
+  - AdminUtility* / AdminCapital / AdminSupportFee / AdminInternet* / AdminElectricity*
+    polish from apartment-card and economy workstreams
+  - scripts/email-worker-loop-3078.mjs (ADCC-188 loop; for-review earlier)
+  - Many verify-*.mjs / debug-*.mjs under scripts/
+  - Untracked migrations 471–473 (book invite/legacy/share) — present on disk;
+    firstrun schema_migrations lists 470–473 and 475 (see §5)
+
+==============================================================================
+2. VERIFIED ON LOCAL :3078  /  NOT VERIFIED
+==============================================================================
+
+Stand: http://127.0.0.1:3078 (firstrun). Typical constraint in verifies: 115 apartments.
+
+Verified with ok/PASS artifacts (non-exhaustive list of today’s stream):
+
+  PASS  apartment-pets-chip-verify.json          (ADCC-208)
+  PASS  user-activation-ux-verify.json           (ADCC-209)
+  PASS  reports-workplace-verify.json            (ADCC-210)
+  PASS  service-lock-workplace-verify.json       (ADCC-207)
+  PASS  tariffs-workplace-verify.json            (ADCC-206)
+  PASS  budget-workplace-verify.json             (ADCC-205)
+  PASS  uk-expenses-registry-ui-verify.json      (ADCC-204)
+  PASS  internet-wo-admin-cancel-sync-verify.json(ADCC-203)
+  PASS  apts-requests-badge-verify.json          (ADCC-202)
+  PASS  apts-stay-tab-ui-verify.json             (ADCC-201)
+  PASS  apts-utility-money-colors-ui-verify.json (ADCC-200)
+  PASS  apts-requests-chat-ui-verify.json        (ADCC-199)
+  PASS  apts-object-pencil-book-ui-verify.json   (ADCC-196)
+  PASS  apts-water-el-tabs-ui-verify.json        (ADCC-198)
+  PASS  apts-internet-tab-ui-verify.json         (ADCC-197)
+  PASS  apts-finance-summary / object-book-deeplink / book-owners / inline-edit / toolbar (earlier same branch)
+
+Not verified / incomplete / open quality gaps (facts):
+
+  - No full regression suite of entire admin beyond per-task Playwright scripts.
+  - PDF content byte-for-byte vs on-screen for all 9 reports: button + filter
+    wiring checked; deep PDF content audit not recorded as a separate pass file.
+  - ADCC-96 tracker note still lists remaining invite→UI E2E / poll / payments
+    re-sweep items from older closeout (status for-review; not re-closed today).
+  - Migration 474 not listed in supabase_migrations.schema_migrations on firstrun
+    (see §4 / §5) — cancel-sync verify PASS does not equal clean migration journal.
+  - Current branch has no upstream; nothing from this branch confirmed pushed today.
+  - VPS / production: not exercised for any of ADCC-196…210.
+
+==============================================================================
+3. UNCOMMITTED CHANGES — WHAT TO COMMIT
+==============================================================================
+
+Snapshot at report time:
+  - Modified tracked files: 28 (git diff --shortstat ≈ +5487 / −3021)
+  - Untracked (src + supabase migrations subset): 11 paths listed by
+    `git ls-files --others` under src/ and supabase/migrations/
+  - Plus many untracked scripts/ and opt/cursor-artifacts/ (screenshots/JSON)
+
+Do NOT recommend committing wholesale opt/cursor-artifacts/ (screenshots,
+tmp SQL, prompt extracts) unless the team explicitly wants them in-repo.
+
+Recommended logical commits (suggested subjects; no commit performed):
+
+  C1 — fix(db): apartment_pets species/chip_no/passport_no (+ fresh_install)
+       Files:
+         supabase/migrations/20261130347500_apartment_pets_chip_passport_species.sql
+         supabase/packages/fresh_install/58_pre_hardening_surface_baselines.sql
+         scripts/verify-apartment-pets-chip.mjs
+       Why first: unblocks pet form; independent of UX packs.
+
+  C2 — feat(admin): work-order admin claim + internet WO cancel pending sync
+       Files:
+         supabase/migrations/20261130347400_admin_wo_claim_and_internet_cancel_sync.sql
+         src/lib/workOrders.ts
+         scripts/verify-admin-wo-internet-cancel-sync.mjs
+       Prerequisite: confirm/apply 474 into schema_migrations on stands that
+       already have partial SQL (see §4).
+
+  C3 — feat(admin): apartment card Water/El/Internet/Requests/Chat/Residence/Object
+       Files (typical set):
+         src/app/admin/page.tsx (card tabs)
+         src/components/admin/AdminWaterApartmentPanel.tsx
+         src/components/admin/AdminElectricityApartmentPanel.tsx
+         src/components/admin/AdminInternetApartmentPanel.tsx
+         src/lib/apartmentFinanceSummary.ts
+         src/lib/apartmentBookOwners.ts
+         src/lib/apartmentCardNav.ts
+         related messages + verify-apts-*.mjs
+       Covers ADCC-196…202 stream.
+
+  C4 — feat(admin): economy workplaces — expenses, budget, tariffs, service lock
+       Files:
+         AdminBudget.tsx, AdminTariffs.tsx, AdminServiceLock.tsx, tariffs.ts,
+         expenses-related UI, messages, verify-*-workplace / uk-expenses scripts
+       Covers ADCC-204…207.
+
+  C5 — feat(admin): user activation invite UX + reporting left-nav workplace
+       Files:
+         AdminUserActivation.tsx, userActivation.ts
+         AdminReports.tsx
+         messages.ts (UA + reports keys)
+         scripts/verify-user-activation-ux.mjs
+         scripts/verify-reports-workplace-ux.mjs
+       Covers ADCC-209…210.
+
+  C6 — chore: book migrations 471–473 if not already on other stands
+       Files:
+         supabase/migrations/20261130347100_*.sql
+         supabase/migrations/20261130347200_*.sql
+         supabase/migrations/20261130347300_*.sql
+       Only if still required for fresh installs / other environments;
+       firstrun already lists 471–473 in schema_migrations.
+
+Optional / do not mix into product commits without review:
+  - scripts/debug-*.mjs, probe-*, email-control-*, portal-legal-* seeds
+  - opt/cursor-artifacts/** (keep local or attach to PRs as evidence outside git)
+
+==============================================================================
+4. OPEN TASKS / ERRORS / QUESTIONS / NEXT STEPS
+==============================================================================
+
+Tracker (for-review, awaiting human review — not merge-closed):
+  ADCC-196 … ADCC-210 (and many older ADCC-* still for-review from prior days).
+  ADCC-211 = this work report (in progress while writing).
+
+Blockers to closing for-review → done:
+  - Human review of UX on :3078
+  - Commits not created for post-22fca28 work
+  - No PR / no upstream branch push for cursor/apartments-registry-card-ux-5e9b
+  - DB migration journal hygiene (474) before promoting to other stands
+
+apartment_pets.chip_no (ADCC-208) — STATUS:
+  RESOLVED on local firstrun :3078.
+  - Error was PGRST204 missing chip_no in PostgREST schema cache / table.
+  - Root cause: baseline table kind/name/note vs app fields species/chip_no/passport_no.
+  - Fix: migration 20261130347500 (+ fresh_install baseline) applied locally;
+    columns chip_no, passport_no, species present; verify ok=true (API + UI dog with
+    chip/passport, minimal pet, reload, no unexpected dup, 115 apts).
+  - Still open for product close: commit C1 + apply same migration on any other
+    environments that still lack columns. Not applied on VPS (no VPS work today).
+
+Migration 474 journal gap:
+  - File exists; DB shows admin in is_work_order_assignee_role; cancel-sync verify PASS.
+  - schema_migrations does NOT contain 20261130347400.
+  - Next step: decide whether to INSERT into schema_migrations after verifying
+    function bodies match file, or re-apply migration idempotently and record version.
+
+Other opens (from older tracker notes, not re-verified today):
+  - ADCC-96 residual invite E2E / poll / payments re-sweep
+  - pg_cron late-fee path noted historically as absent on stand (ADCC-154 note)
+
+Next recommended step (process):
+  1) Commit C1 (pets) and C2 (WO) after 474 journal fix
+  2) Commit C3–C5 UX packs
+  3) Open PR from this branch once upstream is set
+  4) Keep :3078 as acceptance; no VPS until review
+
+==============================================================================
+5. PUSH / VPS / DATABASE MIGRATIONS — FACTS ONLY
+==============================================================================
+
+Push:
+  - Current branch has no upstream tracking (git: NO_UPSTREAM).
+  - git remote show origin does not list cursor/apartments-registry-card-ux-5e9b
+    among remotes configured for push.
+  - Reflog for 2026-11-20 shows local commits only; no push entries observed.
+  - Conclusion: no push of today’s branch work confirmed.
+
+VPS:
+  - No VPS deploy/SSH/migrate commands were part of the verified ADCC-196…210
+    delivery notes; all acceptance targeted local :3078.
+  - Conclusion: no VPS changes attributed to this day’s for-review pack.
+
+Database migrations (local firstrun only):
+  Present in schema_migrations (excerpt 347x):
+    20261130347000 … 20261130347300, 20261130347500
+  Missing from schema_migrations:
+    20261130347400 (file on disk untracked)
+  apartment_pets columns on firstrun: chip_no, passport_no, species — present
+  Migration SQL files still untracked in git (must be committed for other envs):
+    20261130347100, 47200, 47300, 47400, 47500
+
+==============================================================================
+6. WORKING TREE FILE INDEX (CODE-RELEVANT, AT REPORT TIME)
+==============================================================================
+
+Modified (tracked):
+  scripts/verify-ownership-unification-rollback.sql
+  src/app/admin/page.tsx
+  src/components/AdminReports.tsx
+  src/components/admin/AdminBudget.tsx
+  src/components/admin/AdminCapital.tsx
+  src/components/admin/AdminElectricity.tsx
+  src/components/admin/AdminEmailSettings.tsx
+  src/components/admin/AdminInternet.tsx
+  src/components/admin/AdminInternetApartmentFinanceHistory.tsx
+  src/components/admin/AdminNotificationsWorkplace.tsx
+  src/components/admin/AdminPropertyBook.tsx
+  src/components/admin/AdminServiceLock.tsx
+  src/components/admin/AdminSupportFeeWorkplace.tsx
+  src/components/admin/AdminTariffs.tsx
+  src/components/admin/AdminUi.tsx
+  src/components/admin/AdminUserActivation.tsx
+  src/components/admin/AdminUtilityFinanceWorkplace.tsx
+  src/components/admin/AdminUtilityRegisterFiltersBar.tsx
+  src/components/admin/PropertyIdentityLink.tsx
+  src/i18n/messages.ts
+  src/lib/apartmentCardNav.ts
+  src/lib/propertyBookAdmin.ts
+  src/lib/propertyBookApproveIssues.ts
+  src/lib/propertyIdentity.ts
+  src/lib/tariffs.ts
+  src/lib/userActivation.ts
+  src/lib/workOrders.ts
+  supabase/packages/fresh_install/58_pre_hardening_surface_baselines.sql
+
+Untracked (src / migrations — product-relevant):
+  src/components/admin/AdminElectricityApartmentPanel.tsx
+  src/components/admin/AdminInternetApartmentPanel.tsx
+  src/components/admin/AdminWaterApartmentPanel.tsx
+  src/instrumentation.ts
+  src/lib/apartmentBookOwners.ts
+  src/lib/apartmentFinanceSummary.ts
+  supabase/migrations/20261130347100_book_approve_natural_name_optional_email_required.sql
+  supabase/migrations/20261130347200_book_invite_delivery_status_set.sql
+  supabase/migrations/20261130347300_book_legacy_preapprove_share_fix.sql
+  supabase/migrations/20261130347400_admin_wo_claim_and_internet_cancel_sync.sql
+  supabase/migrations/20261130347500_apartment_pets_chip_passport_species.sql
+
+Plus untracked verify/debug scripts under scripts/ and artifacts under
+opt/cursor-artifacts/ (not listed in full).
+
+==============================================================================
+END OF REPORT
+==============================================================================

@@ -6858,275 +6858,333 @@ function AdminPortal() {
       case 'персонал':
         return (
           <div className="min-w-0 space-y-4">
-            <AdminPageHeader
-              title={t('admin.staff')}
-              secondary={t('admin.staffLead')}
-              action={canEditStaff ? (
-                <AdminPrimaryButton type="button" onClick={startNewStaff}>
-                  {t('admin.addPlus')}
-                </AdminPrimaryButton>
-              ) : undefined}
-            />
-            {canEditStaff && showStaffForm && (
-              <form onSubmit={handleSaveStaff} className={adminFormPanelClass}>
-                <h3 className="text-sm font-semibold text-foreground">
-                  {editingStaff ? t('admin.staffEdit') : t('admin.staffNew')}
-                </h3>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  <input className={adminFieldClass}
-                    placeholder={t('admin.staffNamePh')} value={staffForm.name}
-                    onChange={(e) => setStaffForm({ ...staffForm, name: e.target.value })} required />
-                  <select className={adminFieldClass}
-                    value={staffForm.role}
-                    onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value })} required>
-                    <option value="" disabled>{t('admin.staffRolePh')}</option>
-                    {STAFF_ROLE_OPTIONS.map((role) => (
-                      <option key={role.value} value={role.value}>{labelStaffRole(role.value, t)}</option>
-                    ))}
-                  </select>
-                  <input className={adminFieldClass}
-                    placeholder={t('admin.staffEmailPh')} type="email" value={staffForm.email}
-                    onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })} />
-                  <input className={adminFieldClass}
-                    placeholder={t('admin.staffPhonePh')} value={staffForm.phone}
-                    onChange={(e) => setStaffForm({ ...staffForm, phone: e.target.value })} />
-                  {showStaffSalary ? (
+            <p className="text-sm text-secondary">{t('admin.staffLead')}</p>
+            <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+              {canEditStaff ? (
+                <div className="flex justify-end">
+                  <AdminPrimaryButton type="button" onClick={startNewStaff}>
+                    {t('admin.staffAdd')}
+                  </AdminPrimaryButton>
+                </div>
+              ) : null}
+              {canEditStaff && showStaffForm ? (
+                <form onSubmit={handleSaveStaff} className={adminFormPanelClass}>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    {editingStaff ? t('admin.staffEdit') : t('admin.staffNew')}
+                  </h3>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <input className={adminFieldClass}
-                      placeholder={t('admin.staffSalaryPh')} type="number" value={staffForm.salary_eur}
-                      onChange={(e) => setStaffForm({ ...staffForm, salary_eur: e.target.value })} />
-                  ) : null}
-                  <label className="flex items-center gap-2 text-sm text-secondary">
-                    <input type="checkbox" checked={staffForm.active}
-                      onChange={(e) => setStaffForm({ ...staffForm, active: e.target.checked })} />
-                    {t('admin.staffActive')}
-                  </label>
-                </div>
-                <div className="space-y-3 rounded-[12px] border border-border bg-surface-secondary/80 p-3 sm:col-span-2 lg:col-span-3">
-                  <p className="text-sm font-semibold text-foreground">{t('admin.woResponsibility')}</p>
-                  <label className="flex items-center gap-2 text-sm text-secondary">
-                    <input
-                      type="checkbox"
-                      checked={staffForm.can_receive_work_orders}
-                      onChange={(e) =>
-                        setStaffForm({ ...staffForm, can_receive_work_orders: e.target.checked })
-                      }
-                    />
-                    {t('admin.woCanReceiveWorkOrders')}
-                  </label>
-                  <label className="flex items-center gap-2 text-sm text-secondary">
-                    <input
-                      type="checkbox"
-                      checked={staffForm.can_self_claim_requests}
-                      onChange={(e) =>
-                        setStaffForm({ ...staffForm, can_self_claim_requests: e.target.checked })
-                      }
-                    />
-                    {t('admin.woCanSelfClaim')}
-                  </label>
-                  <div>
-                    <p className="mb-2 text-xs text-muted">{t('admin.woRequestCategories')}</p>
-                    <div className="flex flex-wrap gap-3">
-                      {REQUEST_WORK_CATEGORIES.map((cat) => {
-                        const checked = staffForm.categories.includes(cat);
-                        return (
-                          <label key={cat} className="flex items-center gap-2 text-sm text-secondary">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) => {
-                                setStaffForm({
-                                  ...staffForm,
-                                  categories: e.target.checked
-                                    ? [...staffForm.categories, cat]
-                                    : staffForm.categories.filter((c) => c !== cat),
-                                });
-                              }}
-                            />
-                            {labelCategory(cat, t)}
-                          </label>
-                        );
-                      })}
-                    </div>
+                      placeholder={t('admin.staffNamePh')} value={staffForm.name}
+                      onChange={(e) => setStaffForm({ ...staffForm, name: e.target.value })} required />
+                    <select className={adminFieldClass}
+                      value={staffForm.role}
+                      onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value })} required>
+                      <option value="" disabled>{t('admin.staffRolePh')}</option>
+                      {STAFF_ROLE_OPTIONS.map((role) => (
+                        <option key={role.value} value={role.value}>{labelStaffRole(role.value, t)}</option>
+                      ))}
+                    </select>
+                    <input className={adminFieldClass}
+                      placeholder={t('admin.staffEmailPh')} type="email" value={staffForm.email}
+                      onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })} />
+                    <input className={adminFieldClass}
+                      placeholder={t('admin.staffPhonePh')} value={staffForm.phone}
+                      onChange={(e) => setStaffForm({ ...staffForm, phone: e.target.value })} />
+                    {showStaffSalary ? (
+                      <input className={adminFieldClass}
+                        placeholder={t('admin.staffSalaryPh')} type="number" value={staffForm.salary_eur}
+                        onChange={(e) => setStaffForm({ ...staffForm, salary_eur: e.target.value })} />
+                    ) : null}
+                    <label className="flex items-center gap-2 text-sm text-secondary">
+                      <input type="checkbox" checked={staffForm.active}
+                        onChange={(e) => setStaffForm({ ...staffForm, active: e.target.checked })} />
+                      {t('admin.staffActive')}
+                    </label>
                   </div>
-                </div>
-                {isBuildingModuleEnabled(buildingModules, 'inventory') ? (
                   <div className="space-y-3 rounded-[12px] border border-border bg-surface-secondary/80 p-3 sm:col-span-2 lg:col-span-3">
-                    <p className="text-sm font-semibold text-foreground">{t('admin.invStaffRespTitle')}</p>
+                    <p className="text-sm font-semibold text-foreground">{t('admin.woResponsibility')}</p>
                     <label className="flex items-center gap-2 text-sm text-secondary">
                       <input
                         type="checkbox"
-                        checked={staffForm.inventory.hasAccess}
+                        checked={staffForm.can_receive_work_orders}
                         onChange={(e) =>
-                          setStaffForm({
-                            ...staffForm,
-                            inventory: withInventoryAccess(staffForm.inventory, e.target.checked),
-                          })
+                          setStaffForm({ ...staffForm, can_receive_work_orders: e.target.checked })
                         }
                       />
-                      {t('admin.invStaffRespAccess')}
+                      {t('admin.woCanReceiveWorkOrders')}
                     </label>
-                    {staffForm.inventory.hasAccess ? (
-                      <div className="space-y-2 pl-1">
-                        <label className="flex items-center gap-2 text-sm text-secondary">
-                          <input
-                            type="checkbox"
-                            checked={staffForm.inventory.canView}
-                            onChange={(e) =>
-                              setStaffForm({
-                                ...staffForm,
-                                inventory: { ...staffForm.inventory, canView: e.target.checked },
-                              })
-                            }
-                          />
-                          {t('admin.invStaffRespView')}
-                        </label>
-                        <label className="flex items-center gap-2 text-sm text-secondary">
-                          <input
-                            type="checkbox"
-                            checked={staffForm.inventory.canSessionParticipate}
-                            onChange={(e) =>
-                              setStaffForm({
-                                ...staffForm,
-                                inventory: {
-                                  ...staffForm.inventory,
-                                  canSessionParticipate: e.target.checked,
-                                },
-                              })
-                            }
-                          />
-                          {t('admin.invStaffRespParticipate')}
-                        </label>
-                        <label className="flex items-center gap-2 text-sm text-secondary">
-                          <input
-                            type="checkbox"
-                            checked={staffForm.inventory.canEditAssets}
-                            onChange={(e) =>
-                              setStaffForm({
-                                ...staffForm,
-                                inventory: {
-                                  ...staffForm.inventory,
-                                  canEditAssets: e.target.checked,
-                                },
-                              })
-                            }
-                          />
-                          {t('admin.invStaffRespEditAssets')}
-                        </label>
-                        <label className="flex items-center gap-2 text-sm text-secondary">
-                          <input
-                            type="checkbox"
-                            checked={staffForm.inventory.canStockMove}
-                            onChange={(e) =>
-                              setStaffForm({
-                                ...staffForm,
-                                inventory: {
-                                  ...staffForm.inventory,
-                                  canStockMove: e.target.checked,
-                                },
-                              })
-                            }
-                          />
-                          {t('admin.invStaffRespStockMove')}
-                        </label>
-                        <label className="flex items-center gap-2 text-sm text-secondary">
-                          <input
-                            type="checkbox"
-                            checked={staffForm.inventory.canRecordMaintenance}
-                            onChange={(e) =>
-                              setStaffForm({
-                                ...staffForm,
-                                inventory: {
-                                  ...staffForm.inventory,
-                                  canRecordMaintenance: e.target.checked,
-                                },
-                              })
-                            }
-                          />
-                          {t('admin.invStaffRespMaintenance')}
-                        </label>
-                        <p className="text-xs text-muted">{t('admin.invStaffRespHint')}</p>
+                    <label className="flex items-center gap-2 text-sm text-secondary">
+                      <input
+                        type="checkbox"
+                        checked={staffForm.can_self_claim_requests}
+                        onChange={(e) =>
+                          setStaffForm({ ...staffForm, can_self_claim_requests: e.target.checked })
+                        }
+                      />
+                      {t('admin.woCanSelfClaim')}
+                    </label>
+                    <div>
+                      <p className="mb-2 text-xs text-muted">{t('admin.woRequestCategories')}</p>
+                      <div className="flex flex-wrap gap-3">
+                        {REQUEST_WORK_CATEGORIES.map((cat) => {
+                          const checked = staffForm.categories.includes(cat);
+                          return (
+                            <label key={cat} className="flex items-center gap-2 text-sm text-secondary">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  setStaffForm({
+                                    ...staffForm,
+                                    categories: e.target.checked
+                                      ? [...staffForm.categories, cat]
+                                      : staffForm.categories.filter((c) => c !== cat),
+                                  });
+                                }}
+                              />
+                              {labelCategory(cat, t)}
+                            </label>
+                          );
+                        })}
                       </div>
-                    ) : null}
+                    </div>
                   </div>
-                ) : null}
-                <div className="flex flex-wrap gap-2">
-                  <AdminPrimaryButton type="submit">{t('common.save')}</AdminPrimaryButton>
-                  <AdminSecondaryButton type="button" onClick={() => setShowStaffForm(false)}>
-                    {t('common.cancel')}
-                  </AdminSecondaryButton>
-                </div>
-              </form>
-            )}
-            {staff.length === 0 ? (
-              <AdminEmptyState title={t('admin.staffEmpty')} />
-            ) : (
-              <>
-                <div className="space-y-2 md:hidden">
-                  {staff.map((s) => (
-                    <div key={s.id} className="rounded-[14px] border border-border bg-surface p-3 shadow-card">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-medium text-foreground">{s.name}</div>
-                          <div className="text-xs text-secondary">{labelStaffRole(s.role, t)}</div>
-                        </div>
-                        <StatusBadge label={s.active ? t('admin.staffActive') : t('admin.staffInactive')} tone={s.active ? 'success' : 'neutral'} />
-                      </div>
-                      <div className="mt-1 text-xs text-muted">
-                        {[s.phone, s.email].filter(Boolean).join(' · ') || '—'}
-                      </div>
-                      {showStaffSalary ? (
-                        <div className="mt-1 text-sm text-foreground">{s.salary_eur ? money(s.salary_eur) : '—'}</div>
-                      ) : null}
-                      {canEditStaff ? (
-                        <div className="mt-2 flex flex-wrap items-center gap-3">
-                          <button type="button" onClick={() => startEditStaff(s)} className={adminBtnTertiaryClass}>{t('admin.staffEdit')}</button>
-                          <button type="button" onClick={() => handleDeleteStaff(s.id)} className="text-sm text-danger hover:underline">{t('common.delete')}</button>
+                  {isBuildingModuleEnabled(buildingModules, 'inventory') ? (
+                    <div className="space-y-3 rounded-[12px] border border-border bg-surface-secondary/80 p-3 sm:col-span-2 lg:col-span-3">
+                      <p className="text-sm font-semibold text-foreground">{t('admin.invStaffRespTitle')}</p>
+                      <label className="flex items-center gap-2 text-sm text-secondary">
+                        <input
+                          type="checkbox"
+                          checked={staffForm.inventory.hasAccess}
+                          onChange={(e) =>
+                            setStaffForm({
+                              ...staffForm,
+                              inventory: withInventoryAccess(staffForm.inventory, e.target.checked),
+                            })
+                          }
+                        />
+                        {t('admin.invStaffRespAccess')}
+                      </label>
+                      {staffForm.inventory.hasAccess ? (
+                        <div className="space-y-2 pl-1">
+                          <label className="flex items-center gap-2 text-sm text-secondary">
+                            <input
+                              type="checkbox"
+                              checked={staffForm.inventory.canView}
+                              onChange={(e) =>
+                                setStaffForm({
+                                  ...staffForm,
+                                  inventory: { ...staffForm.inventory, canView: e.target.checked },
+                                })
+                              }
+                            />
+                            {t('admin.invStaffRespView')}
+                          </label>
+                          <label className="flex items-center gap-2 text-sm text-secondary">
+                            <input
+                              type="checkbox"
+                              checked={staffForm.inventory.canSessionParticipate}
+                              onChange={(e) =>
+                                setStaffForm({
+                                  ...staffForm,
+                                  inventory: {
+                                    ...staffForm.inventory,
+                                    canSessionParticipate: e.target.checked,
+                                  },
+                                })
+                              }
+                            />
+                            {t('admin.invStaffRespParticipate')}
+                          </label>
+                          <label className="flex items-center gap-2 text-sm text-secondary">
+                            <input
+                              type="checkbox"
+                              checked={staffForm.inventory.canEditAssets}
+                              onChange={(e) =>
+                                setStaffForm({
+                                  ...staffForm,
+                                  inventory: {
+                                    ...staffForm.inventory,
+                                    canEditAssets: e.target.checked,
+                                  },
+                                })
+                              }
+                            />
+                            {t('admin.invStaffRespEditAssets')}
+                          </label>
+                          <label className="flex items-center gap-2 text-sm text-secondary">
+                            <input
+                              type="checkbox"
+                              checked={staffForm.inventory.canStockMove}
+                              onChange={(e) =>
+                                setStaffForm({
+                                  ...staffForm,
+                                  inventory: {
+                                    ...staffForm.inventory,
+                                    canStockMove: e.target.checked,
+                                  },
+                                })
+                              }
+                            />
+                            {t('admin.invStaffRespStockMove')}
+                          </label>
+                          <label className="flex items-center gap-2 text-sm text-secondary">
+                            <input
+                              type="checkbox"
+                              checked={staffForm.inventory.canRecordMaintenance}
+                              onChange={(e) =>
+                                setStaffForm({
+                                  ...staffForm,
+                                  inventory: {
+                                    ...staffForm.inventory,
+                                    canRecordMaintenance: e.target.checked,
+                                  },
+                                })
+                              }
+                            />
+                            {t('admin.invStaffRespMaintenance')}
+                          </label>
+                          <p className="text-xs text-muted">{t('admin.invStaffRespHint')}</p>
                         </div>
                       ) : null}
                     </div>
-                  ))}
-                </div>
-                <AdminTableShell className="hidden md:block">
-                  <table className="w-full min-w-[720px] text-sm">
-                    <thead>
-                      <tr className={adminTableHeadRowClass}>
-                        <th className={adminTableCellClass}>{t('admin.staffNamePh')}</th>
-                        <th className={adminTableCellClass}>{t('admin.staffRolePh')}</th>
-                        <th className={adminTableCellClass}>{t('admin.staffEmailPh')}</th>
-                        <th className={adminTableCellClass}>{t('admin.staffPhonePh')}</th>
-                        {showStaffSalary ? <th className={adminTableCellClass}>{t('admin.staffSalaryPh')}</th> : null}
-                        <th className={adminTableCellClass}>{t('admin.status')}</th>
-                        {canEditStaff ? <th className={adminTableCellClass} /> : null}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {staff.map((s) => (
-                        <tr key={s.id} className={adminTableRowClass}>
-                          <td className={`${adminTableCellClass} font-medium text-foreground`}>{s.name}</td>
-                          <td className={adminTableCellClass}>{labelStaffRole(s.role, t)}</td>
-                          <td className={adminTableCellClass}>{s.email ?? '—'}</td>
-                          <td className={adminTableCellClass}>{s.phone ?? '—'}</td>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2">
+                    <AdminPrimaryButton type="submit">{t('common.save')}</AdminPrimaryButton>
+                    <AdminSecondaryButton type="button" onClick={() => setShowStaffForm(false)}>
+                      {t('common.cancel')}
+                    </AdminSecondaryButton>
+                  </div>
+                </form>
+              ) : null}
+              {staff.length === 0 ? (
+                showStaffForm ? null : <AdminEmptyState title={t('admin.staffEmpty')} />
+              ) : (
+                <>
+                  <div className="space-y-2 md:hidden">
+                    {staff.map((s) => (
+                      <div key={s.id} className="rounded-[12px] border border-border bg-surface p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-medium text-foreground" title={s.name}>
+                              {s.name}
+                            </div>
+                            <div className="text-xs text-secondary">{labelStaffRole(s.role, t)}</div>
+                          </div>
+                          <StatusBadge
+                            label={s.active ? t('admin.staffActive') : t('admin.staffInactive')}
+                            tone={s.active ? 'success' : 'neutral'}
+                          />
+                        </div>
+                        <div className="mt-1 truncate text-xs text-muted" title={s.email ?? undefined}>
+                          {s.email?.trim() || '—'}
+                        </div>
+                        <div className="mt-0.5 text-xs text-muted">{s.phone?.trim() || '—'}</div>
+                        {showStaffSalary ? (
+                          <div className="mt-1 text-sm text-foreground">
+                            {s.salary_eur ? money(s.salary_eur) : '—'}
+                          </div>
+                        ) : null}
+                        {canEditStaff ? (
+                          <div className="mt-2 flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void startEditStaff(s)}
+                              title={t('admin.staffEdit')}
+                              aria-label={t('admin.staffEdit')}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border bg-surface text-accent hover:bg-hover"
+                            >
+                              <Pencil className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteStaff(s.id)}
+                              title={t('common.delete')}
+                              aria-label={t('common.delete')}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border bg-surface text-danger hover:bg-hover"
+                            >
+                              <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full min-w-[720px] text-sm">
+                      <thead>
+                        <tr className={adminTableHeadRowClass}>
+                          <th className={adminTableCellClass}>{t('admin.staffNamePh')}</th>
+                          <th className={adminTableCellClass}>{t('admin.staffRolePh')}</th>
+                          <th className={adminTableCellClass}>{t('admin.staffEmailPh')}</th>
+                          <th className={adminTableCellClass}>{t('admin.staffPhonePh')}</th>
                           {showStaffSalary ? (
-                            <td className={adminTableCellClass}>{s.salary_eur ? money(s.salary_eur) : '—'}</td>
+                            <th className={adminTableCellClass}>{t('admin.staffSalaryPh')}</th>
                           ) : null}
-                          <td className={adminTableCellClass}>
-                            <StatusBadge label={s.active ? t('admin.staffActive') : t('admin.staffInactive')} tone={s.active ? 'success' : 'neutral'} />
-                          </td>
+                          <th className={adminTableCellClass}>{t('admin.status')}</th>
                           {canEditStaff ? (
-                            <td className={adminTableCellClass}>
-                              <div className="flex flex-wrap items-center gap-3">
-                                <button type="button" onClick={() => startEditStaff(s)} className={adminBtnTertiaryClass}>{t('admin.staffEdit')}</button>
-                                <button type="button" onClick={() => handleDeleteStaff(s.id)} className="text-sm text-danger hover:underline">{t('common.delete')}</button>
-                              </div>
-                            </td>
+                            <th className={adminTableCellClass}>{t('admin.colActions')}</th>
                           ) : null}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </AdminTableShell>
-              </>
-            )}
+                      </thead>
+                      <tbody>
+                        {staff.map((s) => (
+                          <tr key={s.id} className={adminTableRowClass}>
+                            <td className={`${adminTableCellClass} max-w-[12rem] font-medium text-foreground`}>
+                              <span className="block truncate" title={s.name}>
+                                {s.name}
+                              </span>
+                            </td>
+                            <td className={adminTableCellClass}>{labelStaffRole(s.role, t)}</td>
+                            <td className={`${adminTableCellClass} max-w-[14rem]`}>
+                              <span className="block truncate" title={s.email ?? undefined}>
+                                {s.email?.trim() || '—'}
+                              </span>
+                            </td>
+                            <td className={adminTableCellClass}>{s.phone?.trim() || '—'}</td>
+                            {showStaffSalary ? (
+                              <td className={adminTableCellClass}>
+                                {s.salary_eur ? money(s.salary_eur) : '—'}
+                              </td>
+                            ) : null}
+                            <td className={adminTableCellClass}>
+                              <StatusBadge
+                                label={s.active ? t('admin.staffActive') : t('admin.staffInactive')}
+                                tone={s.active ? 'success' : 'neutral'}
+                              />
+                            </td>
+                            {canEditStaff ? (
+                              <td className={adminTableCellClass}>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => void startEditStaff(s)}
+                                    title={t('admin.staffEdit')}
+                                    aria-label={t('admin.staffEdit')}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-surface text-accent hover:bg-hover"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteStaff(s.id)}
+                                    title={t('common.delete')}
+                                    aria-label={t('common.delete')}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-surface text-danger hover:bg-hover"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                                  </button>
+                                </div>
+                              </td>
+                            ) : null}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </section>
           </div>
         );
 

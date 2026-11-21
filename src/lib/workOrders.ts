@@ -121,6 +121,8 @@ export function canSeeMyWorkOrders(
 ) {
   if (active !== true) return false;
   if (claimProfile?.can_see_my_tasks === true) return true;
+  // Administration may claim/complete any open WO (incl. internet system tasks).
+  if (role === 'администрация') return true;
   // Legacy bootstrap until staff_work_capabilities rows exist for known worker roles.
   return role === 'уборщик' || role === 'инженер';
 }

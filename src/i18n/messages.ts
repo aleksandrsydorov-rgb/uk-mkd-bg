@@ -18704,6 +18704,7 @@ export const bg: Messages = {
     tabCatTechnical: 'Технически',
     tabCatOther: 'Други',
     docName: 'Име',
+    docType: 'Вид документ',
     docFileRequired: 'Изберете файл на документа.',
     upcoming: 'Предстоящи',
     past: 'Минали',

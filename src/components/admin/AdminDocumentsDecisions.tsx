@@ -26,6 +26,7 @@ import {
   labelProtocolResult,
   minutesTimingWarning,
   successorMeeting,
+  OWNER_DOC_GROUPS,
   type BuildingDocument,
   type DocumentCategory,
   type GeneralMeeting,
@@ -38,11 +39,13 @@ import {
 } from '@/lib/buildingDocuments';
 import { AdminMeetingConduct } from '@/components/admin/AdminMeetingConduct';
 import { AdminMeetingCorePanel } from '@/components/admin/AdminMeetingCorePanel';
+import { AdminModal } from '@/components/admin/AdminModal';
 import {
   AppFilePicker,
   formatAcceptHint,
   formatFileSizeMb,
 } from '@/components/ui/AppFilePicker';
+import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 import { AdminMeetingElectionCandidates } from '@/components/admin/AdminMeetingElectionCandidates';
 import { AdminMeetingInvitationDispatch } from '@/components/admin/AdminMeetingInvitationDispatch';
 import { FileText, Search } from 'lucide-react';
@@ -178,6 +181,9 @@ export function AdminDocumentsDecisions({
   const [showCreate, setShowCreate] = useState(false);
   const [meetingSearch, setMeetingSearch] = useState('');
   const [docSearch, setDocSearch] = useState('');
+  const [docCategoryFilter, setDocCategoryFilter] = useState<string>('all');
+  const [showDocUpload, setShowDocUpload] = useState(false);
+  const [houseDocFile, setHouseDocFile] = useState<File | null>(null);
   const [docDetailId, setDocDetailId] = useState<string | null>(null);
   const [meetings, setMeetings] = useState<GeneralMeeting[]>([]);
   const [agenda, setAgenda] = useState<MeetingAgendaItem[]>([]);
@@ -1028,17 +1034,66 @@ export function AdminDocumentsDecisions({
     await load();
   }
 
-  async function uploadHouseDoc(file: File) {
-    if (!canWrite || !docForm.title.trim()) return;
+  function isDocUploadDirty() {
+    return Boolean(
+      docForm.title.trim() ||
+        docForm.document_date ||
+        houseDocFile ||
+        (docForm.category && docForm.category !== 'house_rules'),
+    );
+  }
+
+  function resetDocUploadForm(preferCategory?: string) {
+    const group = OWNER_DOC_GROUPS.find((g) => g.id === (preferCategory ?? docCategoryFilter));
+    setDocForm({
+      title: '',
+      category: (group?.categories[0] ?? 'house_rules') as DocumentCategory,
+      document_date: '',
+    });
+    setHouseDocFile(null);
+  }
+
+  function openDocUploadModal() {
+    if (!isDocUploadDirty()) {
+      resetDocUploadForm(docCategoryFilter);
+    }
+    setShowDocUpload(true);
+  }
+
+  async function requestCloseDocUpload() {
+    if (!isDocUploadDirty()) {
+      setShowDocUpload(false);
+      return;
+    }
+    const result = await confirm({
+      title: t('common.discardChangesTitle'),
+      description: t('common.discardChangesBody'),
+      confirmLabel: t('common.close'),
+      cancelLabel: t('common.cancel'),
+      tone: 'danger',
+    });
+    if (!result.ok) return;
+    resetDocUploadForm();
+    setShowDocUpload(false);
+  }
+
+  async function uploadHouseDoc(file?: File | null) {
+    const uploadFile = file ?? houseDocFile;
+    if (!canWrite) return;
+    if (!docForm.title.trim()) return;
+    if (!uploadFile) {
+      setError(t('docs.docFileRequired'));
+      return;
+    }
     setBusy(true);
     setError(null);
-    if (file.size > MAX_BUILDING_DOCUMENT_BYTES) {
+    if (uploadFile.size > MAX_BUILDING_DOCUMENT_BYTES) {
       setBusy(false);
       setError(t('docs.fileTooLarge'));
       return;
     }
     const scopeId = crypto.randomUUID();
-    const built = buildPrivateStoragePath({ scopeId, file, folder: 'documents' });
+    const built = buildPrivateStoragePath({ scopeId, file: uploadFile, folder: 'documents' });
     if (!built.ok) {
       setBusy(false);
       setError(t(built.reason === 'unsupported_type' ? 'docs.invalidFileType' : 'docs.uploadFailed'));
@@ -1046,7 +1101,7 @@ export function AdminDocumentsDecisions({
     }
     const up = await supabase.storage
       .from(BUILDING_DOCUMENTS_BUCKET)
-      .upload(built.storagePath, file, { upsert: false });
+      .upload(built.storagePath, uploadFile, { upsert: false });
     if (up.error) {
       console.error('[docs upload]', redactDiagnostic(up.error.message));
       setBusy(false);
@@ -1058,8 +1113,8 @@ export function AdminDocumentsDecisions({
       category: docForm.category,
       title: docForm.title.trim(),
       storage_path: built.storagePath,
-      mime_type: file.type || null,
-      file_size: file.size,
+      mime_type: uploadFile.type || null,
+      file_size: uploadFile.size,
       status: 'draft',
       document_date: docForm.document_date || null,
     });
@@ -1072,6 +1127,8 @@ export function AdminDocumentsDecisions({
     }
     setBusy(false);
     setDocForm({ title: '', category: 'house_rules', document_date: '' });
+    setHouseDocFile(null);
+    setShowDocUpload(false);
     await load();
   }
 
@@ -1185,11 +1242,36 @@ export function AdminDocumentsDecisions({
       })
     : meetings;
   const houseDocs = docs.filter((d) => d.category !== 'meeting_related');
+  const docsInCategory = useMemo(() => {
+    if (docCategoryFilter === 'all') return houseDocs;
+    const group = OWNER_DOC_GROUPS.find((g) => g.id === docCategoryFilter);
+    if (!group) return houseDocs;
+    return houseDocs.filter((d) => group.categories.includes(d.category as DocumentCategory));
+  }, [houseDocs, docCategoryFilter]);
   const docQuery = docSearch.trim().toLowerCase();
   const visibleDocs = docQuery
-    ? houseDocs.filter((d) => d.title.toLowerCase().includes(docQuery) || labelDocGroup(d.category, t).toLowerCase().includes(docQuery))
-    : houseDocs;
+    ? docsInCategory.filter(
+        (d) =>
+          d.title.toLowerCase().includes(docQuery) ||
+          labelDocGroup(d.category, t).toLowerCase().includes(docQuery),
+      )
+    : docsInCategory;
   const selectedDoc = houseDocs.find((d) => d.id === docDetailId) ?? null;
+  const docCategoryTabs = useMemo(
+    () => [
+      { id: 'all', label: t('docs.tabCatAll') },
+      ...OWNER_DOC_GROUPS.map((g) => ({
+        id: g.id,
+        label:
+          g.id === 'technical'
+            ? t('docs.tabCatTechnical')
+            : g.id === 'other'
+              ? t('docs.tabCatOther')
+              : labelDocGroup(g.id, t),
+      })),
+    ],
+    [t],
+  );
 
   function meetingTone(m: GeneralMeeting): 'neutral' | 'info' | 'success' | 'warning' | 'danger' {
     if (m.status === 'cancelled') return 'danger';
@@ -1217,6 +1299,7 @@ export function AdminDocumentsDecisions({
   ];
 
   const meetingsWorkplaceList = mode === 'meetings' && !selected;
+  const documentsWorkplace = mode === 'documents';
   const pageTitle = selected
     ? selected.title
     : mode === 'meetings'
@@ -1233,7 +1316,7 @@ export function AdminDocumentsDecisions({
       : mode === 'decisions'
         ? t('docs.tabDecisions')
         : mode === 'documents'
-          ? t('docs.tabDocuments')
+          ? undefined
           : t('admin.docsLead');
 
   const meetingsCreateForm = showCreate && canWrite && showMeetings ? (
@@ -1362,9 +1445,11 @@ export function AdminDocumentsDecisions({
   );
 
   return (
-    <div className={`min-w-0 ${meetingsWorkplaceList ? 'space-y-4' : 'space-y-6'}`}>
+    <div className={`min-w-0 ${meetingsWorkplaceList || documentsWorkplace ? 'space-y-4' : 'space-y-6'}`}>
       {meetingsWorkplaceList ? (
         <p className="text-sm text-secondary">{t('admin.meetingsLead')}</p>
+      ) : documentsWorkplace ? (
+        <p className="text-sm text-secondary">{t('admin.documentsLead')}</p>
       ) : (
         <AdminPageHeader
           title={pageTitle}
@@ -1556,6 +1641,198 @@ export function AdminDocumentsDecisions({
           ) : null}
 
           {showDocuments ? (
+          documentsWorkplace ? (
+          <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+            <SectionPanelTabs
+              aria-label={t('docs.tabDocuments')}
+              items={docCategoryTabs}
+              value={docCategoryFilter}
+              onChange={setDocCategoryFilter}
+            />
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <label className="relative min-w-0 flex-1">
+                <span className="sr-only">{t('docs.searchDocument')}</span>
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+                <input
+                  className={`${adminFieldClass} pl-9`}
+                  placeholder={t('docs.searchDocument')}
+                  value={docSearch}
+                  onChange={(e) => setDocSearch(e.target.value)}
+                />
+              </label>
+              {canWrite ? (
+                <AdminPrimaryButton type="button" className="shrink-0" onClick={openDocUploadModal}>
+                  {t('docs.addDocumentPlus')}
+                </AdminPrimaryButton>
+              ) : null}
+            </div>
+            {houseDocs.length === 0 ? (
+              <div className="flex min-h-[12rem] flex-col items-center justify-center gap-3 px-4 py-10 text-center">
+                <FileText className="h-10 w-10 text-muted" aria-hidden />
+                <p className="text-sm font-medium text-foreground">{t('docs.noHouseDocs')}</p>
+              </div>
+            ) : visibleDocs.length === 0 ? (
+              <div className="flex min-h-[10rem] flex-col items-center justify-center px-4 py-8 text-center">
+                <p className="text-sm font-medium text-foreground">{t('admin.noAptsFilter')}</p>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-2 md:hidden">
+                  {visibleDocs.map((d) => (
+                    <button key={d.id} type="button" onClick={() => setDocDetailId(d.id)} className="w-full rounded-[14px] border border-border bg-surface p-3 text-left shadow-card">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="truncate text-sm font-medium text-foreground">{d.title}</span>
+                        <StatusBadge label={labelDocumentStatus(d.status, t)} tone={d.status === 'published' ? 'success' : d.status === 'draft' ? 'warning' : 'neutral'} />
+                      </div>
+                      <div className="mt-1 text-xs text-muted">{labelDocGroup(d.category, t)} · {formatOwnerDate(d.document_date, locale)}</div>
+                    </button>
+                  ))}
+                </div>
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full min-w-[640px] text-sm">
+                    <thead>
+                      <tr className={adminTableHeadRowClass}>
+                        <th className={adminTableCellClass}>{t('admin.annTitlePh')}</th>
+                        <th className={adminTableCellClass}>{t('admin.kind')}</th>
+                        <th className={adminTableCellClass}>{t('docs.date')}</th>
+                        <th className={adminTableCellClass}>{t('admin.status')}</th>
+                        <th className={adminTableCellClass}>{t('admin.reqActionCol')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleDocs.map((d) => (
+                        <tr key={d.id} className={adminTableRowClass}>
+                          <td className={`${adminTableCellClass} font-medium text-foreground`}>{d.title}</td>
+                          <td className={adminTableCellClass}>{labelDocGroup(d.category, t)}</td>
+                          <td className={`${adminTableCellClass} whitespace-nowrap text-xs text-muted`}>{formatOwnerDate(d.document_date, locale)}</td>
+                          <td className={adminTableCellClass}>
+                            <StatusBadge label={labelDocumentStatus(d.status, t)} tone={d.status === 'published' ? 'success' : d.status === 'draft' ? 'warning' : 'neutral'} />
+                          </td>
+                          <td className={adminTableCellClass}>
+                            <button type="button" className={adminBtnTertiaryClass} onClick={() => setDocDetailId(d.id)}>{t('docs.gmDetails')}</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+            {selectedDoc ? (
+              <div className="rounded-[14px] border border-border bg-surface-secondary/40 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-base font-semibold text-foreground">{selectedDoc.title}</h3>
+                    <p className="mt-1 text-xs text-muted">
+                      {labelDocGroup(selectedDoc.category, t)} · {formatOwnerDate(selectedDoc.document_date, locale)} · v{selectedDoc.version}
+                    </p>
+                  </div>
+                  <AdminSecondaryButton type="button" onClick={() => setDocDetailId(null)}>{t('common.close')}</AdminSecondaryButton>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <StatusBadge label={labelDocumentStatus(selectedDoc.status, t)} tone={selectedDoc.status === 'published' ? 'success' : selectedDoc.status === 'draft' ? 'warning' : 'neutral'} />
+                  {selectedDoc.description ? <p className="text-sm text-secondary">{selectedDoc.description}</p> : null}
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className={adminBtnSecondaryClass} onClick={() => void openStoredDocument(selectedDoc)}>{t('docs.open')}</button>
+                  {canWrite && selectedDoc.status === 'draft' ? (
+                    <button
+                      type="button"
+                      className={adminBtnSecondaryClass}
+                      onClick={async () => {
+                        const { error: pubErr } = await supabase.rpc('publish_building_document', { p_document_id: selectedDoc.id });
+                        if (pubErr) setError(toUserFacingMessage(pubErr, t, { fallback: t('admin.errGeneric') }));
+                        else await load();
+                      }}
+                    >
+                      {t('docs.publishDoc')}
+                    </button>
+                  ) : null}
+                </div>
+                {canWrite && selectedDoc.status === 'published' ? (
+                  <div className="mt-3 border-t border-border pt-3">
+                    <button
+                      type="button"
+                      className="text-sm text-danger hover:underline"
+                      onClick={async () => {
+                        const { error: archErr } = await supabase.rpc('archive_building_document', { p_document_id: selectedDoc.id });
+                        if (archErr) setError(toUserFacingMessage(archErr, t, { fallback: t('admin.errGeneric') }));
+                        else await load();
+                      }}
+                    >
+                      {t('docs.archiveDoc')}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            <AdminModal
+              open={showDocUpload}
+              title={t('docs.addDocument')}
+              size="md"
+              onClose={() => void requestCloseDocUpload()}
+              onRequestClose={() => void requestCloseDocUpload()}
+              footer={
+                <div className="flex flex-wrap justify-end gap-2">
+                  <AdminSecondaryButton type="button" onClick={() => void requestCloseDocUpload()}>
+                    {t('common.cancel')}
+                  </AdminSecondaryButton>
+                  <AdminPrimaryButton
+                    type="button"
+                    disabled={busy || !docForm.title.trim() || !houseDocFile}
+                    onClick={() => void uploadHouseDoc()}
+                  >
+                    {busy ? '…' : t('docs.addDocument')}
+                  </AdminPrimaryButton>
+                </div>
+              }
+            >
+              <div className="grid gap-3 p-1">
+                <label className="grid gap-1 text-sm font-medium text-foreground">
+                  {t('docs.docName')}
+                  <input
+                    className={adminFieldClass}
+                    placeholder={t('docs.houseDocs')}
+                    value={docForm.title}
+                    onChange={(e) => setDocForm({ ...docForm, title: e.target.value })}
+                  />
+                </label>
+                <label className="grid gap-1 text-sm font-medium text-foreground">
+                  {t('docs.docType')}
+                  <select
+                    className={adminFieldClass}
+                    value={docForm.category}
+                    onChange={(e) => setDocForm({ ...docForm, category: e.target.value as DocumentCategory })}
+                  >
+                    <option value="house_rules">{t('docs.catHouseRules')}</option>
+                    <option value="budget">{t('docs.catBudget')}</option>
+                    <option value="management">{t('docs.catManagement')}</option>
+                    <option value="technical">{t('docs.catTechnical')}</option>
+                    <option value="other">{t('docs.catOther')}</option>
+                  </select>
+                </label>
+                <label className="grid gap-1 text-sm font-medium text-foreground">
+                  {t('docs.date')}
+                  <input
+                    type="date"
+                    className={adminFieldClass}
+                    value={docForm.document_date}
+                    onChange={(e) => setDocForm({ ...docForm, document_date: e.target.value })}
+                  />
+                </label>
+                <AppFilePicker
+                  accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                  files={houseDocFile ? [houseDocFile] : []}
+                  hint={t('common.fileHintFormatsSize', {
+                    formats: formatAcceptHint('.pdf,.doc,.docx,.jpg,.jpeg,.png'),
+                    size: formatFileSizeMb(MAX_BUILDING_DOCUMENT_BYTES),
+                  })}
+                  onChange={(picked) => setHouseDocFile(picked[0] ?? null)}
+                />
+              </div>
+            </AdminModal>
+          </section>
+          ) : (
           <section className="space-y-3">
             {mode ? null : <h3 className="text-sm font-semibold text-foreground">{t('docs.tabDocuments')}</h3>}
             {canWrite ? (
@@ -1685,6 +1962,7 @@ export function AdminDocumentsDecisions({
               </AdminCard>
             ) : null}
           </section>
+          )
           ) : null}
         </>
       ) : showMeetings || showDecisionsList ? (

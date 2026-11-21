@@ -1,216 +1,155 @@
 WORK REPORT — AMADEUS 11 / DOM CONTROL
 Date covered: 2026-11-21 (Europe/Sofia)
-Prepared: 2026-11-21 22:50 Europe/Sofia
-Updated: 2026-11-21 23:08 Europe/Sofia (post ADCC-226–230 local commits + re-verify)
+Report revision: 2026-11-21 23:17 Europe/Sofia (coherent closeout rewrite)
 Branch: cursor/apartments-registry-card-ux-5e9b
-HEAD (code tip before this docs commit): b35bd2104b7feb2eb29846436c53edd40f1a5903
-HEAD subject: feat(admin): platform support single-panel redesign
-Upstream for this branch: none (NO_UPSTREAM / no origin/<branch> ref locally)
+Product tip: b35bd2104b7feb2eb29846436c53edd40f1a5903
+  (feat(admin): platform support single-panel redesign — ADCC-230)
+Docs on tip of product: 58a15c2 (first report snapshot) + this corrective docs commit
+Upstream: none (NO_UPSTREAM; no origin/<branch> ref locally)
 Remote: origin → https://github.com/aleksandrsydorov-rgb/uk-mkd-bg.git
-Working tree at update start: only ?? WORK_REPORT_2026-11-21.txt (then committed as docs)
-Push / PR / VPS: not performed while writing or committing this report.
+Working tree after this docs commit: clean
+Push / PR / VPS: not performed
 
 ==============================================================================
 0. METHOD / SCOPE
 ==============================================================================
-Facts from:
-  - git branch / rev-parse / status / log (Europe/Sofia timestamps)
-  - local stand http://127.0.0.1:3078 → HTTP 200
-  - docker: supabase_db_amadeus11-rc8-firstrun-e2e Up (healthy); tip migration
-    applied = 20261130347500 (matches last file on disk)
-  - opt/cursor-artifacts/*ux-verify.json (gitignored) for PASS evidence
-  - Project tracker notes ADCC-* (status labels; not used as sole proof of code)
-
-Not counted as product delivery: mockup pixels alone, invented sample data in
-visuals, or unverified claims about VPS/prod.
+Sources: git log/status on this branch; HTTP 200 on http://127.0.0.1:3078;
+firstrun DB tip migration 20261130347500; gitignored
+opt/cursor-artifacts/*ux-verify.json. Tracker ADCC-* notes are not sole proof.
 
 ==============================================================================
-1. WHAT WAS IMPLEMENTED AND COMMITTED TODAY (Europe/Sofia)
+1. COMMITTED TODAY (Europe/Sofia)
 ==============================================================================
-29 product/chore commits dated 2026-11-21 on this branch before this docs update
-(git log --since/--until); plus this documentation commit of the work report.
+30 commits dated 2026-11-21 before this corrective rewrite
+(git log --since=2026-11-21 --until=2026-11-22), including first report docs
+commit 58a15c2. Product work groups below.
 
---- 1A. Morning / midday block (~11:22–12:27) ---
+--- 1A. Morning / midday (~11:22–12:27) ---
 
-  a3042a6  11:22  feat(book): migrations 471-473 invite delivery and legacy share gates
-  e7579db  11:22  feat(admin): work-order admin claim and internet cancel sync
-  0b7985b  11:22  fix(db): apartment_pets species chip_no passport_no baseline
-  d570399  11:23  feat(admin): apartment card tabs object utilities requests stay
-  18fdf3f  11:23  feat(admin): economy workplaces budget tariffs service lock
-  8c81847  11:23  feat(admin): user activation invite gates and reports left-nav
-  c0651f3  12:17  test(admin): assert reports PDF HTML mirrors filters
-  5f1a2c6  12:27  feat(local): firstrun email worker loop via instrumentation
-  4667261  12:27  docs: save 2026-11-20 local work report snapshot
-  8bc08bc  12:27  chore: ignore local verify artifacts and scratch dumps
+  a3042a6  feat(book): migrations 471-473 invite delivery and legacy share gates
+  e7579db  feat(admin): work-order admin claim and internet cancel sync
+  0b7985b  fix(db): apartment_pets species chip_no passport_no baseline
+  d570399  feat(admin): apartment card tabs object utilities requests stay
+  18fdf3f  feat(admin): economy workplaces budget tariffs service lock
+  8c81847  feat(admin): user activation invite gates and reports left-nav
+  c0651f3  test(admin): assert reports PDF HTML mirrors filters
+  5f1a2c6  feat(local): firstrun email worker loop via instrumentation
+  4667261  docs: save 2026-11-20 local work report snapshot
+  8bc08bc  chore: ignore local verify artifacts and scratch dumps
 
-Notes (from commit subjects + tracker notes; morning block not re-run at 23:08):
-  - DB: migrations through 475 on firstrun stand tip (see §7).
-  - Economy / apartment card / UA / reports / WO claim landed as commits above.
+  Morning block not re-verified at report close. Firstrun DB tip still
+  20261130347500 (matches disk).
 
---- 1B. Evening workplace UX wave (committed ~20:48–22:26) ---
+--- 1B. Evening workplace UX (~20:48–22:26) ---
 
-  15af55f  20:48  feat(admin): security workplace posts and requests tabs
-  2898678  21:03  feat(admin): cleaning workplace orders and new-order tabs
-  f572183  21:15  feat(admin): requests workplace single-panel UX
-  4aab67c  21:20  feat(admin): work orders status tabs and verify-seed cleanup
-  2698bfd  21:33  feat(admin): my-tasks workplace tabs and compact rows
-  c600d8a  21:38  feat(admin): inventory workplace single-panel overview
-  b916c4d  21:41  feat(admin): announcements workplace single-panel UX
-  bcf7f7b  21:44  feat(admin): polls workplace single-panel UX
-  521422c  21:57  feat(admin): chat-with-residents two-column UX panel
-  8040851  22:06  feat(admin): general meetings workplace single-panel UX
-  021187f  22:19  feat(admin): building documents workplace single-panel UX
-  03c90b7  22:20  fix(i18n): add docs.docType for building documents upload modal
-  c9b4f48  22:26  feat(admin): legal documents workplace single-panel UX
-  006ca3e  22:26  fix(i18n): add missing BG docs.docType key
+  15af55f  security · 2898678 cleaning · f572183 requests · 4aab67c work orders
+  2698bfd  my-tasks · c600d8a inventory · b916c4d announcements · bcf7f7b polls
+  521422c  chat-with-residents · 8040851 meetings · 021187f building documents
+  03c90b7  docs.docType i18n · c9b4f48 legal documents · 006ca3e BG docs.docType
 
---- 1C. System workplace UX — ADCC-226–230 (committed ~23:02–23:03) ---
+  Pre-commit verify JSON for these sections exists under opt/cursor-artifacts/
+  (20:47–22:26 Sofia). Not re-run at report close.
 
-  Previously dirty at 22:50 (9 source files + 5 verify scripts). Split into five
-  local commits; messages.ts / AdminUi.tsx staged by hunk (TabBar className with
-  Settings; AdminToggle locked with Module setup). No push.
+--- 1C. System workplace UX — ADCC-226–230 (committed 23:02–23:03) ---
 
-  71f01b9  23:02  feat(admin): staff workplace compact table redesign
-                  ADCC-226 · Персонал · page.tsx + staffAdd i18n + verify-staff
-  8e7d58e  23:02  feat(admin): settings hub single-panel tabs redesign
-                  ADCC-227 · Настройки · AdminSettingsHub + settingsLead +
-                  AdminTabBar className + verify-settings
-  1480836  23:02  feat(admin): notifications workplace single-panel redesign
-                  ADCC-228 · Уведомления · AdminNotificationsWorkplace + email*
-                  i18n + verify-notifications
-  474b7ae  23:02  feat(admin): module setup catalog compact rows redesign
-                  ADCC-229 · Настройка модулей · CatalogPanel(+css) +
-                  InitialSetup + AdminToggle locked + verify-module-setup
-  b35bd21  23:03  feat(admin): platform support single-panel redesign
-                  ADCC-230 · Платформа и поддержка · AdminPlatformSupport +
-                  platform* i18n + verify-platform
-                  ← code tip before this docs commit
+  71f01b9  ADCC-226 Персонал — staff compact table + verify-staff
+  8e7d58e  ADCC-227 Настройки — settings hub tabs + AdminTabBar className
+           + verify-settings
+  1480836  ADCC-228 Уведомления — notifications single panel + verify-notifications
+  474b7ae  ADCC-229 Настройка модулей — catalog compact rows + AdminToggle locked
+           + verify-module-setup
+  b35bd21  ADCC-230 Платформа и поддержка — platform panel + verify-platform
+           ← product tip
+
+  Shared files were split by hunk across these five commits (messages.ts keys
+  with each block; AdminUi TabBar className in 8e7d58e; AdminToggle locked in
+  474b7ae). No migrations in 1C. No push.
+
+--- 1D. Docs ---
+
+  58a15c2  docs: save 2026-11-21 local work report snapshot
+  (plus this corrective docs commit rewriting that snapshot for coherence)
 
 ==============================================================================
-2. WHAT WAS IMPLEMENTED BUT NOT COMMITTED
+2. UNCOMMITTED / WORKING TREE
 ==============================================================================
-At 22:50 Europe/Sofia the five System UX blocks (ADCC-226–230) were still dirty.
-As of 23:08 Europe/Sofia those blocks are committed (§1C).
+ADCC-226–230 are committed (§1C). There is no current dirty list for those
+blocks.
 
-Remaining before this docs commit: only untracked WORK_REPORT_2026-11-21.txt
-(this file). No other modified or untracked product files in the working tree.
+Historical note only: at 22:50 Europe/Sofia those five blocks were still
+uncommitted (9 source files + 5 verify scripts).
 
-==============================================================================
-3. PROPOSED IN VISUALS / PROMPTS — NOT IMPLEMENTED AS PRODUCT CODE
-==============================================================================
-- Hardcoded mockup sample data (fake staff rows, fake sender emails, fake
-  invoice numbers, invented KPI values) — intentionally NOT baked into UI;
-  runtime data comes from the app / :3078 DB.
-- Push to origin, opening/updating a PR, and any VPS deploy for today’s UX —
-  explicitly out of scope; not done (see §7).
-- Live Master Control / ALSYD delivery channel — still awaiting_master on
-  local adapter; UI explains local save only (by design).
-- Items still open from earlier tracker notes that this day did NOT close with
-  fresh verify in this session (examples from tracker internal_notes, not
-  re-proven at 23:08): ADCC-96 remaining invite→UI E2E / poll-click / payments
-  sub-tab re-sweep; ADCC-154 note that pg_cron is absent on the stand.
+After this docs commit the working tree is clean
+(git status --porcelain=v1 --untracked-files=all empty).
 
 ==============================================================================
-4. VERIFICATIONS PERFORMED (with evidence)
+3. NOT IMPLEMENTED AS PRODUCT CODE
 ==============================================================================
-Stand: http://127.0.0.1:3078 (HTTP 200).
-DB container for firstrun: supabase_db_amadeus11-rc8-firstrun-e2e (Up, healthy).
-Artifacts dir: opt/cursor-artifacts/ (gitignored via .gitignore).
-
---- 4A. Pre-commit UX checks (dirty tree on base 006ca3e) — all PASS ---
-
-  staff-ux-verify.json                 22:32 Sofia  OK
-  settings-ux-verify.json              22:36 Sofia  OK
-  notifications-ux-verify.json         22:41 Sofia  OK
-  module-setup-ux-verify.json          22:46 Sofia  OK
-  platform-support-ux-verify.json      22:49 Sofia  OK
-
---- 4B. Post-commit re-verify on HEAD b35bd21 (:3078) ---
-
-  Scripts (now committed): scripts/verify-{staff,settings,notifications,
-  module-setup,platform-support}-workplace-ux.mjs
-
-  staff-ux-verify.json                 ~23:04 Sofia  PASS (all checks true)
-  settings-ux-verify.json              ~23:04 Sofia  PASS (all checks true)
-
-  notifications-ux-verify.json         first run ~23:05 Sofia  FAIL
-    Failed checks: hasEmailCol, hasSendCheck, hasProvider, hasKeyState,
-    hasTestControls, testButtonPresent
-    Cause: race — waitReady accepted lead/tabs before overview body painted.
-    Manual probe of the same URL immediately after showed full overview
-    (Электронная почта / Проверка отправки / Lettermint / Ключ: сохранён).
-  notifications-ux-verify.json         retry ~23:06 Sofia  PASS (all checks true)
-
-  module-setup-ux-verify.json          ~23:06 Sofia  PASS (all checks true)
-  platform-support-ux-verify.json      ~23:07 Sofia  PASS (all checks true)
-
-  Post-commit artifact SHA field: b35bd2104b7f.
-
---- 4C. Earlier evening committed UX (1B) — artifacts present ---
-
-  security / cleaning / requests / work-orders / my-tasks / inventory /
-  announcements / polls / chat / meetings / documents / legal-docs
-  *workplace*ux-verify.json timestamps 20:47–22:26 Sofia.
-  Not re-executed at 23:08; evidence files exist.
-
---- 4D. Not re-verified in this update ---
-
-  Morning commits (apartment card, economy, UA, reports, migs 471–475) —
-  tracker claims PASS earlier; not re-run at 23:08.
-  VPS, production, and CI/PR checks — no evidence gathered (§7).
+- Mockup-only sample data (fake rows/KPIs) — not hardcoded; runtime uses :3078 data.
+- Push, PR, and VPS deploy for today’s work — not done (§7).
+- Live Master Control / ALSYD delivery — local adapter remains awaiting_master;
+  UI offers local save only (by design).
+- Open from earlier tracker notes (not re-proven tonight): ADCC-96 leftovers
+  (invite→UI E2E / poll-click / payments re-sweep); ADCC-154 pg_cron absent
+  on the stand.
 
 ==============================================================================
-5. OPEN ERRORS / UNFINISHED WORK / TECHNICAL QUESTIONS
+4. VERIFICATIONS (:3078)
 ==============================================================================
-- ADCC-226–230 local commits done; dirty UX tree closed. Push still not done.
-- Branch has no upstream; nothing from today is confirmed pushed.
-- gh CLI not authenticated on this machine → PR state unknown.
-- Notifications verify remains timing-sensitive (first post-commit FAIL, retry
-  PASS); product UI itself was confirmed present via probe.
-- supabase_vector_* containers observed Restarting (0) earlier on firstrun /
-  accept-wizard / uxf-5w stacks — side observation; impact on :3078 admin UX
-  not investigated tonight.
-- Local support delivery remains awaiting_master (honest local adapter).
-- Tracker still lists older “for-review” items with notes that may predate
-  today’s commits — reconcile tracker vs git at next triage.
-- ADCC-96 / full invite E2E and related leftovers remain open per tracker
-  notes (not closed by tonight’s UX wave).
+Stand http://127.0.0.1:3078 HTTP 200. Evidence in gitignored
+opt/cursor-artifacts/.
+
+Pre-commit (dirty tree on base 006ca3e), all OK:
+  staff 22:32 · settings 22:36 · notifications 22:41 · module-setup 22:46 ·
+  platform-support 22:49 Sofia.
+
+Post-commit on product tip b35bd21 (scripts committed in §1C):
+  staff 23:04 PASS · settings 23:04 PASS ·
+  notifications first run ~23:05 FAIL (checks hasEmailCol, hasSendCheck,
+    hasProvider, hasKeyState, hasTestControls, testButtonPresent). Script
+    wait accepted lead/tabs before overview body painted — a verify timing
+    issue, not treated as a product defect. Immediate page probe showed the
+    full overview (Электронная почта / Проверка отправки / Lettermint /
+    Ключ: сохранён). Retry ~23:06 PASS.
+  module-setup 23:06 PASS · platform-support 23:07 PASS.
+  Artifact SHA field: b35bd2104b7f.
+
+Morning (§1A) and earlier evening (§1B) commits were not re-run at close.
+No VPS/CI/PR verification tonight.
 
 ==============================================================================
-6. WHAT TO COMMIT / ARTIFACTS / MIXING RISK
+5. OPEN QUESTIONS
 ==============================================================================
-ADCC-226–230 product commits completed as five separate local commits (§1C).
-Mixing risk for those blocks is closed.
-
-This update commits only WORK_REPORT_2026-11-21.txt as a documentation commit.
-
-Temporary / do NOT commit:
-  - opt/cursor-artifacts/** (gitignored screenshots + verify JSON)
-  - Any local .env / secrets
-  - Scratch dumps already covered by 8bc08bc gitignore chore
-
-==============================================================================
-7. MIGRATIONS / LOCAL DB / PUSH / PR / VPS (verified facts only)
-==============================================================================
-Migrations on disk (tip): 20261130347500_apartment_pets_chip_passport_species.sql
-Applied on firstrun DB tip: 20261130347500 (matches)
-ADCC-226–230 UX commits: no new migration files.
-
-Local :3078: responding HTTP 200 during post-commit verifies.
-Firstrun Supabase DB container: Up (healthy) at last check.
-
-Push: current branch has no origin tracking ref locally → not pushed as this
-branch (not verified against remote).
-PR: gh auth missing → cannot confirm open/closed PR for this head.
-VPS: no VPS actions were run for tonight’s UX or this docs commit.
+- Branch has no upstream; nothing from today confirmed pushed. gh not
+  authenticated → PR state unknown.
+- Notifications Playwright wait is timing-sensitive (FAIL then PASS above);
+  optional script harden later — not a recorded product bug.
+- Local support channel awaits Master Control.
+- Tracker “for-review” notes may lag git; reconcile separately.
+- ADCC-96 leftovers remain open per tracker.
+- supabase_vector_* containers were seen Restarting earlier; not investigated.
 
 ==============================================================================
-8. NEXT WORK STEP (short)
+6. ARTIFACTS
 ==============================================================================
-1. Keep push/PR/VPS frozen until a deliberate release decision.
-2. Optionally harden notifications verify wait (wait for overview body, not
-   only lead/tabs) to avoid the race seen on the first post-commit run.
-3. Triage older for-review tracker items vs actual git history (especially
-   book/ownership notes that may predate today’s commits).
+Do not commit: opt/cursor-artifacts/**, .env, secrets, scratch dumps
+(gitignore via 8bc08bc). Product ADCC-226–230 and their verify-*.mjs scripts
+are already in git (§1C).
+
+==============================================================================
+7. MIGRATIONS / DB / PUSH / PR / VPS
+==============================================================================
+Disk tip migration: 20261130347500_apartment_pets_chip_passport_species.sql
+Firstrun DB applied tip: 20261130347500 (match). No new migrations in §1C.
+
+Push: not done (no upstream for this branch).
+PR: unknown (gh auth missing).
+VPS: no actions tonight.
+
+==============================================================================
+8. NEXT STEP
+==============================================================================
+Keep push/PR/VPS frozen until an explicit release decision. Optionally harden
+notifications verify wait for overview body. Triage older tracker items vs git.
 
 END OF REPORT

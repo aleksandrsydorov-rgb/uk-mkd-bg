@@ -50,3 +50,13 @@ supabase/.temp/
 
 .vercel
 .env*
+
+# Local Playwright / agent evidence dumps (verify scripts regenerate these).
+# Older files already tracked under opt/cursor-artifacts/ stay tracked; new dumps stay local.
+/opt/cursor-artifacts/
+/opt/cursor/
+/opt/*.png
+/screenshots/
+
+# One-off local SQL scratch at repo root (not migrations)
+/tmp_gm_*.sql

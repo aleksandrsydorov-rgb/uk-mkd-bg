@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { BarChart3 } from 'lucide-react';
 import type { Database, Json } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { toUserFacingMessage } from '@/lib/userFacingError';
@@ -48,7 +49,7 @@ import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { AdminModal } from '@/components/admin/AdminModal';
 import {
   AdminEmptyState,
-  AdminPageHeader,
+  AdminInlineAlert,
   AdminPrimaryButton,
   AdminSecondaryButton,
   AdminTableShell,
@@ -351,18 +352,17 @@ export function AdminPolls({
   return (
     <div className="space-y-4">
       {dialog}
-      <AdminPageHeader
-        title={t('admin.polls')}
-        secondary={t('admin.pollsLeadAdmin')}
-        action={
-          canManage ? (
-            <AdminPrimaryButton type="button" onClick={openCreate}>
+      <p className="text-sm text-secondary">{t('admin.pollsLeadAdmin')}</p>
+      <AdminInlineAlert tone="info">{t('account.pollsNotMeeting')}</AdminInlineAlert>
+
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+        {canManage ? (
+          <div className="flex justify-end">
+            <AdminPrimaryButton type="button" onClick={openCreate} disabled={busy}>
               + {t('admin.pollFormTitle')}
             </AdminPrimaryButton>
-          ) : undefined
-        }
-      />
-      <p className="text-xs text-muted">{t('account.pollsNotMeeting')}</p>
+          </div>
+        ) : null}
 
       {showForm ? (
         <form onSubmit={(e) => void onSubmit(e)} className={adminFormPanelClass}>
@@ -514,8 +514,16 @@ export function AdminPolls({
         </form>
       ) : null}
 
-      {polls.length === 0 && !showForm ? (
-        <AdminEmptyState title={t('account.noPolls')} />
+      {polls.length === 0 ? (
+        showForm ? null : (
+          <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
+            <span className="inline-flex h-12 w-12 items-center justify-center rounded-[12px] bg-accent-bg text-accent">
+              <BarChart3 className="h-6 w-6" aria-hidden strokeWidth={1.75} />
+            </span>
+            <p className="text-sm font-semibold text-foreground">{t('admin.pollEmptyTitle')}</p>
+            <p className="max-w-md text-xs text-muted">{t('admin.pollEmptyCreateHint')}</p>
+          </div>
+        )
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {polls.map((poll) => {
@@ -528,7 +536,7 @@ export function AdminPolls({
                   setShowHistory(false);
                   setDetailId(poll.id);
                 }}
-                className={`${adminCardClass} flex w-full flex-col gap-2 p-3 text-left transition hover:bg-hover/40`}
+                className="flex w-full flex-col gap-2 rounded-[12px] border border-border bg-surface p-3 text-left transition hover:bg-hover/40"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 truncate text-sm font-semibold text-foreground">
@@ -567,6 +575,7 @@ export function AdminPolls({
           })}
         </div>
       )}
+      </section>
 
       <AdminModal
         open={Boolean(selected)}

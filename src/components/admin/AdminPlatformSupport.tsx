@@ -6,17 +6,17 @@ import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { ownerVisibleError } from '@/lib/ownerError';
 import { isMissingRelation } from '@/lib/polls';
+import { Inbox } from 'lucide-react';
 import {
   AdminEmptyState,
   AdminInlineAlert,
-  AdminPageHeader,
   AdminPrimaryButton,
+  AdminTabBar,
   adminCardClass,
   adminFieldClass,
   adminTableCellClass,
   adminTableHeadRowClass,
   adminTableRowClass,
-  AdminTableShell,
 } from '@/components/admin/AdminUi';
 import { StatusBadge } from '@/components/account/ownerUi';
 import {
@@ -208,12 +208,28 @@ export function AdminPlatformSupport({
     return v === key ? status : v;
   };
 
+  const tabs = [
+    {
+      id: 'support' as const,
+      label: (
+        <span className="inline-flex items-center gap-1.5">
+          {t('admin.platformTabSupport')}
+          {(conversation?.unread_count ?? 0) > 0 ? (
+            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[11px] text-white">
+              {conversation?.unread_count}
+            </span>
+          ) : null}
+        </span>
+      ),
+    },
+    { id: 'billing' as const, label: t('admin.platformTabBilling') },
+  ];
+
+  const messages = conversation?.messages ?? [];
+
   return (
-    <div className="space-y-4">
-      <AdminPageHeader
-        title={t('admin.platformTitle')}
-        secondary={t('admin.platformLead')}
-      />
+    <div className="min-w-0 space-y-4">
+      <p className="text-sm text-secondary">{t('admin.platformLead')}</p>
 
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
       {migrationNeeded ? (
@@ -225,238 +241,259 @@ export function AdminPlatformSupport({
         </AdminInlineAlert>
       ) : null}
 
-      <div className={`${adminCardClass} grid gap-3 p-4 sm:grid-cols-3`}>
-        <div>
-          <p className="text-xs text-muted">{t('admin.platformStatusLabel')}</p>
-          <div className="mt-1">
-            {account ? (
-              <StatusBadge
-                tone={platformAccountStatusTone(account.status)}
-                label={statusLabel(account.status)}
-              />
-            ) : (
-              <span className="text-sm text-muted">—</span>
-            )}
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="min-w-0">
+            <p className="text-xs text-muted">{t('admin.platformStatusLabel')}</p>
+            <div className="mt-1.5">
+              {account ? (
+                <StatusBadge
+                  tone={platformAccountStatusTone(account.status)}
+                  label={statusLabel(account.status)}
+                />
+              ) : (
+                <span className="text-sm text-muted">—</span>
+              )}
+            </div>
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs text-muted">{t('admin.platformNextPayment')}</p>
+            <p className="mt-1.5 text-sm font-semibold text-foreground">
+              {formatDate(account?.next_payment_date)}
+            </p>
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs text-muted">{t('admin.platformDebt')}</p>
+            <p className="mt-1.5 text-sm font-semibold text-foreground">
+              {money(account?.debt_amount, account?.currency ?? 'EUR')}
+            </p>
           </div>
         </div>
-        <div>
-          <p className="text-xs text-muted">{t('admin.platformNextPayment')}</p>
-          <p className="mt-1 text-sm font-semibold text-foreground">
-            {formatDate(account?.next_payment_date)}
-          </p>
+
+        <div className="border-t border-border pt-4">
+          <AdminTabBar
+            aria-label={t('admin.platformTitle')}
+            tabs={tabs}
+            active={tab}
+            onChange={(id) => setTab(id === 'billing' ? 'billing' : 'support')}
+            className="border-0 bg-transparent p-0 shadow-none"
+          />
         </div>
-        <div>
-          <p className="text-xs text-muted">{t('admin.platformDebt')}</p>
-          <p className="mt-1 text-sm font-semibold text-foreground">
-            {money(account?.debt_amount, account?.currency ?? 'EUR')}
-          </p>
-        </div>
-      </div>
 
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            ['support', t('admin.platformTabSupport')],
-            ['billing', t('admin.platformTabBilling')],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setTab(key)}
-            className={`rounded-full px-3 py-1.5 text-sm font-medium ${
-              tab === key
-                ? 'bg-accent text-white'
-                : 'border border-border bg-surface text-secondary hover:bg-hover'
-            }`}
-          >
-            {label}
-            {key === 'support' && (conversation?.unread_count ?? 0) > 0 ? (
-              <span className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[11px] text-white">
-                {conversation?.unread_count}
-              </span>
-            ) : null}
-          </button>
-        ))}
-      </div>
+        <div className="border-t border-border pt-4">
+          {loading ? (
+            <p className="text-sm text-muted">{t('admin.loading')}</p>
+          ) : tab === 'support' ? (
+            <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
+              <div className="min-w-0 space-y-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    {t('admin.platformSupportTitle')}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-secondary">{t('admin.platformSupportSub')}</p>
+                </div>
 
-      {loading ? (
-        <p className="text-sm text-muted">{t('admin.loading')}</p>
-      ) : tab === 'support' ? (
-        <section className={`${adminCardClass} space-y-4 p-4`}>
-          <div>
-            <h3 className="text-base font-semibold text-foreground">{t('admin.platformSupportTitle')}</h3>
-            <p className="mt-1 text-sm text-secondary">{t('admin.platformSupportHint')}</p>
-          </div>
+                {awaitingMaster ? (
+                  <AdminInlineAlert tone="warning">
+                    {t('admin.platformAwaitingMasterSupport')}
+                  </AdminInlineAlert>
+                ) : null}
 
-          {awaitingMaster ? (
-            <AdminInlineAlert tone="warning">{t('admin.platformAwaitingMasterSupport')}</AdminInlineAlert>
-          ) : null}
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-muted">
+                    {awaitingMaster
+                      ? t('admin.platformNewLocalNote')
+                      : t('admin.platformNewMessage')}
+                  </span>
+                  <textarea
+                    className={`${adminFieldClass} min-h-[120px] resize-y`}
+                    value={draft}
+                    disabled={busy || migrationNeeded}
+                    placeholder={
+                      awaitingMaster
+                        ? t('admin.platformMessagePhPreMaster')
+                        : t('admin.platformMessagePh')
+                    }
+                    onChange={(e) => setDraft(e.target.value)}
+                  />
+                </label>
 
-          <div className="max-h-[420px] space-y-3 overflow-y-auto rounded-lg border border-border bg-surface-secondary/40 p-3">
-            {(conversation?.messages.length ?? 0) === 0 ? (
-              <p className="text-sm text-muted">
-                {awaitingMaster ? t('admin.platformSupportEmptyPreMaster') : t('admin.platformSupportEmpty')}
-              </p>
-            ) : (
-              conversation?.messages.map((msg) => {
-                const mine = msg.sender_role === 'complex_admin';
-                return (
-                  <div
-                    key={msg.id}
-                    className={`max-w-[90%] rounded-xl px-3 py-2 text-sm ${
-                      mine
-                        ? 'ml-auto bg-accent/10 text-foreground'
-                        : 'mr-auto bg-surface border border-border text-foreground'
-                    }`}
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  {awaitingMaster ? (
+                    <p className="text-xs text-muted">{t('admin.platformLocalSaveHint')}</p>
+                  ) : (
+                    <span className="hidden sm:block" />
+                  )}
+                  <AdminPrimaryButton
+                    className="shrink-0"
+                    disabled={busy || migrationNeeded || !draft.trim()}
+                    onClick={() => void sendMessage()}
                   >
-                    <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted">
-                      <span>
-                        {mine ? t('admin.platformRoleAdmin') : t('admin.platformRoleOperator')}
-                      </span>
-                      <span>{formatDate(msg.created_at)}</span>
-                    </div>
-                    <p className="whitespace-pre-wrap break-words">{msg.body}</p>
-                    <p className="mt-1 text-[11px] text-muted">
-                      {mine
-                        ? awaitingMaster
-                          ? t('admin.platformQueuedLocal')
-                          : msg.read_by_platform_operator
-                            ? t('admin.platformReadByOperator')
-                            : t('admin.platformUnreadByOperator')
-                        : msg.read_by_complex_admin
-                          ? t('admin.platformReadByAdmin')
-                          : t('admin.platformUnreadByAdmin')}
+                    {busy
+                      ? t('common.saving')
+                      : awaitingMaster
+                        ? t('admin.platformSaveLocal')
+                        : t('admin.platformSend')}
+                  </AdminPrimaryButton>
+                </div>
+              </div>
+
+              <div className="min-w-0 space-y-3 border-t border-border pt-4 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {awaitingMaster
+                    ? t('admin.platformLocalRecordsTitle')
+                    : t('admin.platformMessagesTitle')}
+                </h3>
+
+                {(messages.length ?? 0) === 0 ? (
+                  <div className="flex flex-col items-center justify-center gap-2 px-4 py-12 text-center">
+                    <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-surface-secondary text-muted">
+                      <Inbox className="h-6 w-6" aria-hidden strokeWidth={1.75} />
+                    </span>
+                    <p className="text-sm text-muted">
+                      {awaitingMaster
+                        ? t('admin.platformLocalRecordsEmpty')
+                        : t('admin.platformSupportEmpty')}
                     </p>
                   </div>
-                );
-              })
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <textarea
-              className={`${adminFieldClass} min-h-[96px] resize-y`}
-              value={draft}
-              disabled={busy || migrationNeeded}
-              placeholder={
-                awaitingMaster ? t('admin.platformMessagePhPreMaster') : t('admin.platformMessagePh')
-              }
-              onChange={(e) => setDraft(e.target.value)}
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              {awaitingMaster ? (
-                <p className="text-xs text-muted">{t('admin.platformLocalSaveHint')}</p>
-              ) : (
-                <span />
-              )}
-              <AdminPrimaryButton
-                disabled={busy || migrationNeeded || !draft.trim()}
-                onClick={() => void sendMessage()}
-              >
-                {busy
-                  ? t('admin.saving')
-                  : awaitingMaster
-                    ? t('admin.platformSaveLocal')
-                    : t('admin.platformSend')}
-              </AdminPrimaryButton>
-            </div>
-          </div>
-        </section>
-      ) : (
-        <section className="space-y-4">
-          {billingMode === 'awaiting_master' ? (
-            <AdminInlineAlert tone="info">{t('admin.platformAwaitingMasterBilling')}</AdminInlineAlert>
-          ) : null}
-          <div className={`${adminCardClass} grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4`}>
-            <div>
-              <p className="text-xs text-muted">{t('admin.platformBillingStatus')}</p>
-              <p className="mt-1 text-sm font-semibold">
-                {account ? statusLabel(account.status) : '—'}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">{t('admin.platformFixedPrice')}</p>
-              <p className="mt-1 text-sm font-semibold">
-                {money(account?.fixed_service_price, account?.currency ?? 'EUR')}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">{t('admin.platformNextPayment')}</p>
-              <p className="mt-1 text-sm font-semibold">{formatDate(account?.next_payment_date)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">{t('admin.platformAmountDue')}</p>
-              <p className="mt-1 text-sm font-semibold">
-                {money(account?.amount_due, account?.currency ?? 'EUR')}
-              </p>
-            </div>
-          </div>
-
-          <AdminTableShell>
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className={adminTableHeadRowClass}>
-                  <th className={adminTableCellClass}>{t('admin.platformInvoiceNumber')}</th>
-                  <th className={adminTableCellClass}>{t('admin.platformInvoicePeriod')}</th>
-                  <th className={adminTableCellClass}>{t('admin.platformInvoiceIssue')}</th>
-                  <th className={adminTableCellClass}>{t('admin.platformInvoiceDue')}</th>
-                  <th className={adminTableCellClass}>{t('admin.platformInvoiceAmount')}</th>
-                  <th className={adminTableCellClass}>{t('admin.platformInvoiceStatus')}</th>
-                  <th className={adminTableCellClass}>{t('admin.platformInvoiceDocument')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invoices.length === 0 ? (
-                  <tr className={adminTableRowClass}>
-                    <td className={`${adminTableCellClass} text-muted`} colSpan={7}>
-                      {t('admin.platformInvoicesEmpty')}
-                    </td>
-                  </tr>
                 ) : (
-                  invoices.map((inv) => (
-                    <tr key={inv.id} className={adminTableRowClass}>
-                      <td className={adminTableCellClass}>{inv.invoice_number}</td>
-                      <td className={adminTableCellClass}>{periodLabel(inv)}</td>
-                      <td className={adminTableCellClass}>{formatDate(inv.issue_date)}</td>
-                      <td className={adminTableCellClass}>{formatDate(inv.due_date)}</td>
-                      <td className={adminTableCellClass}>{money(inv.amount, inv.currency)}</td>
-                      <td className={adminTableCellClass}>
-                        <StatusBadge
-                          tone={platformInvoiceStatusTone(inv.status)}
-                          label={invoiceStatusLabel(inv.status)}
-                        />
-                        {inv.status === 'PAID' && inv.paid_at ? (
+                  <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
+                    {messages.map((msg) => {
+                      const mine = msg.sender_role === 'complex_admin';
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`max-w-[95%] rounded-xl px-3 py-2 text-sm ${
+                            mine
+                              ? 'ml-auto bg-accent/10 text-foreground'
+                              : 'mr-auto border border-border bg-surface text-foreground'
+                          }`}
+                        >
+                          <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted">
+                            <span>
+                              {mine
+                                ? t('admin.platformRoleAdmin')
+                                : t('admin.platformRoleOperator')}
+                            </span>
+                            <span>{formatDate(msg.created_at)}</span>
+                          </div>
+                          <p className="whitespace-pre-wrap break-words">{msg.body}</p>
                           <p className="mt-1 text-[11px] text-muted">
-                            {t('admin.platformPaidAt')}: {formatDate(inv.paid_at)}
-                            {inv.payment_reference
-                              ? ` · ${t('admin.platformPaymentRef')}: ${inv.payment_reference}`
-                              : ''}
+                            {mine
+                              ? awaitingMaster
+                                ? t('admin.platformQueuedLocal')
+                                : msg.read_by_platform_operator
+                                  ? t('admin.platformReadByOperator')
+                                  : t('admin.platformUnreadByOperator')
+                              : msg.read_by_complex_admin
+                                ? t('admin.platformReadByAdmin')
+                                : t('admin.platformUnreadByAdmin')}
                           </p>
-                        ) : null}
-                      </td>
-                      <td className={adminTableCellClass}>
-                        {inv.document_url ? (
-                          <a
-                            href={inv.document_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-accent hover:underline"
-                          >
-                            {t('admin.platformOpenDocument')}
-                          </a>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
-              </tbody>
-            </table>
-          </AdminTableShell>
-        </section>
-      )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {billingMode === 'awaiting_master' ? (
+                <AdminInlineAlert tone="info">{t('admin.platformAwaitingMasterBilling')}</AdminInlineAlert>
+              ) : null}
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <p className="text-xs text-muted">{t('admin.platformBillingStatus')}</p>
+                  <p className="mt-1 text-sm font-semibold">
+                    {account ? statusLabel(account.status) : '—'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted">{t('admin.platformFixedPrice')}</p>
+                  <p className="mt-1 text-sm font-semibold">
+                    {money(account?.fixed_service_price, account?.currency ?? 'EUR')}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted">{t('admin.platformNextPayment')}</p>
+                  <p className="mt-1 text-sm font-semibold">
+                    {formatDate(account?.next_payment_date)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted">{t('admin.platformAmountDue')}</p>
+                  <p className="mt-1 text-sm font-semibold">
+                    {money(account?.amount_due, account?.currency ?? 'EUR')}
+                  </p>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm">
+                  <thead>
+                    <tr className={adminTableHeadRowClass}>
+                      <th className={adminTableCellClass}>{t('admin.platformInvoiceNumber')}</th>
+                      <th className={adminTableCellClass}>{t('admin.platformInvoicePeriod')}</th>
+                      <th className={adminTableCellClass}>{t('admin.platformInvoiceIssue')}</th>
+                      <th className={adminTableCellClass}>{t('admin.platformInvoiceDue')}</th>
+                      <th className={adminTableCellClass}>{t('admin.platformInvoiceAmount')}</th>
+                      <th className={adminTableCellClass}>{t('admin.platformInvoiceStatus')}</th>
+                      <th className={adminTableCellClass}>{t('admin.platformInvoiceDocument')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invoices.length === 0 ? (
+                      <tr className={adminTableRowClass}>
+                        <td className={`${adminTableCellClass} text-muted`} colSpan={7}>
+                          {t('admin.platformInvoicesEmpty')}
+                        </td>
+                      </tr>
+                    ) : (
+                      invoices.map((inv) => (
+                        <tr key={inv.id} className={adminTableRowClass}>
+                          <td className={adminTableCellClass}>{inv.invoice_number}</td>
+                          <td className={adminTableCellClass}>{periodLabel(inv)}</td>
+                          <td className={adminTableCellClass}>{formatDate(inv.issue_date)}</td>
+                          <td className={adminTableCellClass}>{formatDate(inv.due_date)}</td>
+                          <td className={adminTableCellClass}>{money(inv.amount, inv.currency)}</td>
+                          <td className={adminTableCellClass}>
+                            <StatusBadge
+                              tone={platformInvoiceStatusTone(inv.status)}
+                              label={invoiceStatusLabel(inv.status)}
+                            />
+                            {inv.status === 'PAID' && inv.paid_at ? (
+                              <p className="mt-1 text-[11px] text-muted">
+                                {t('admin.platformPaidAt')}: {formatDate(inv.paid_at)}
+                                {inv.payment_reference
+                                  ? ` · ${t('admin.platformPaymentRef')}: ${inv.payment_reference}`
+                                  : ''}
+                              </p>
+                            ) : null}
+                          </td>
+                          <td className={adminTableCellClass}>
+                            {inv.document_url ? (
+                              <a
+                                href={inv.document_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-accent hover:underline"
+                              >
+                                {t('admin.platformOpenDocument')}
+                              </a>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

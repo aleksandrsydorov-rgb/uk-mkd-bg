@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { Megaphone } from 'lucide-react';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { toUserFacingMessage } from '@/lib/userFacingError';
@@ -15,8 +16,6 @@ import {
 } from '@/lib/announcementsUi';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import {
-  AdminEmptyState,
-  AdminPageHeader,
   AdminPrimaryButton,
   AdminSecondaryButton,
   StatusBadge,
@@ -144,101 +143,113 @@ export function AdminAnnouncements({
   return (
     <div className="space-y-4">
       {dialog}
-      <AdminPageHeader
-        title={t('admin.announcements')}
-        secondary={t('admin.announcementsLead')}
-        action={
-          canManage ? (
-            <AdminPrimaryButton type="button" onClick={openCreate}>
+      <p className="text-sm text-secondary">{t('admin.announcementsLead')}</p>
+
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+        {canManage ? (
+          <div className="flex justify-end">
+            <AdminPrimaryButton type="button" onClick={openCreate} disabled={busy}>
               + {t('admin.annNew')}
             </AdminPrimaryButton>
-          ) : undefined
-        }
-      />
-
-      {showForm ? (
-        <form onSubmit={(e) => void onSubmit(e)} className={adminFormPanelClass}>
-          <h3 className="text-sm font-semibold text-foreground">
-            {editing ? t('admin.annEdit') : t('admin.annNew')}
-          </h3>
-          <p className="text-xs text-muted">
-            {editing ? t('admin.annEditHint') : t('admin.annPublishHint')}
-          </p>
-          <input
-            className={adminFieldClass}
-            placeholder={t('admin.annTitlePh')}
-            value={form.title}
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
-            required
-          />
-          <textarea
-            className={adminFieldClass}
-            placeholder={t('admin.annBodyPh')}
-            rows={4}
-            value={form.body}
-            onChange={(e) => setForm({ ...form, body: e.target.value })}
-            required
-          />
-          <input
-            className={adminFieldClass}
-            placeholder={t('admin.annFromPh')}
-            value={form.created_by}
-            onChange={(e) => setForm({ ...form, created_by: e.target.value })}
-          />
-          <div className="flex flex-wrap gap-2">
-            <AdminPrimaryButton type="submit" disabled={busy}>
-              {busy
-                ? t('common.saving')
-                : editing
-                  ? t('admin.annSave')
-                  : t('admin.annPublish')}
-            </AdminPrimaryButton>
-            <AdminSecondaryButton
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setShowForm(false);
-                setEditing(null);
-              }}
-            >
-              {t('common.cancel')}
-            </AdminSecondaryButton>
           </div>
-        </form>
-      ) : null}
+        ) : null}
 
-      {announcements.length === 0 ? (
-        <AdminEmptyState title={t('account.noAnnouncements')} />
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {announcements.map((a) => {
-            const status = announcementStatus(a);
-            const preview = announcementBodyPreview(a.body);
-            return (
-              <button
-                key={a.id}
+        {showForm ? (
+          <form onSubmit={(e) => void onSubmit(e)} className={adminFormPanelClass}>
+            <h3 className="text-sm font-semibold text-foreground">
+              {editing ? t('admin.annEdit') : t('admin.annNew')}
+            </h3>
+            <p className="text-xs text-muted">
+              {editing ? t('admin.annEditHint') : t('admin.annPublishHint')}
+            </p>
+            <input
+              className={adminFieldClass}
+              placeholder={t('admin.annTitlePh')}
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              required
+            />
+            <textarea
+              className={adminFieldClass}
+              placeholder={t('admin.annBodyPh')}
+              rows={4}
+              value={form.body}
+              onChange={(e) => setForm({ ...form, body: e.target.value })}
+              required
+            />
+            <input
+              className={adminFieldClass}
+              placeholder={t('admin.annFromPh')}
+              value={form.created_by}
+              onChange={(e) => setForm({ ...form, created_by: e.target.value })}
+            />
+            <div className="flex flex-wrap gap-2">
+              <AdminPrimaryButton type="submit" disabled={busy}>
+                {busy
+                  ? t('common.saving')
+                  : editing
+                    ? t('admin.annSave')
+                    : t('admin.annPublish')}
+              </AdminPrimaryButton>
+              <AdminSecondaryButton
                 type="button"
-                onClick={() => setDetailId(a.id)}
-                className={`${adminCardClass} flex w-full flex-col gap-2 p-3 text-left transition hover:bg-hover/40`}
+                disabled={busy}
+                onClick={() => {
+                  setShowForm(false);
+                  setEditing(null);
+                }}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 truncate text-sm font-semibold text-foreground">
-                    {a.title?.trim() || t('admin.annUntitled')}
+                {t('common.cancel')}
+              </AdminSecondaryButton>
+            </div>
+          </form>
+        ) : null}
+
+        {announcements.length === 0 ? (
+          showForm ? null : (
+            <div className="flex flex-col items-start justify-center gap-3 px-2 py-10 sm:flex-row sm:items-center sm:gap-4 sm:px-4">
+              <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] bg-accent-bg text-accent">
+                <Megaphone className="h-6 w-6" aria-hidden strokeWidth={1.75} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-foreground">{t('admin.annEmptyTitle')}</p>
+                <p className="mt-1 text-xs text-muted">{t('admin.annEmptyCreateHint')}</p>
+              </div>
+            </div>
+          )
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {announcements.map((a) => {
+              const status = announcementStatus(a);
+              const preview = announcementBodyPreview(a.body);
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => setDetailId(a.id)}
+                  className="flex w-full flex-col gap-2 rounded-[12px] border border-border bg-surface p-3 text-left transition hover:bg-hover/40"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 truncate text-sm font-semibold text-foreground">
+                      {a.title?.trim() || t('admin.annUntitled')}
+                    </div>
+                    <StatusBadge
+                      label={t(announcementStatusLabelKey(status))}
+                      tone={announcementStatusTone(status)}
+                    />
                   </div>
-                  <StatusBadge
-                    label={t(announcementStatusLabelKey(status))}
-                    tone={announcementStatusTone(status)}
-                  />
-                </div>
-                <div className="text-xs text-muted">{formatOwnerDateTime(a.created_at, locale)}</div>
-                {preview ? (
-                  <div className="line-clamp-2 text-xs text-secondary">{preview}</div>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      )}
+                  <div className="text-xs text-muted">
+                    {formatOwnerDateTime(a.created_at, locale)}
+                  </div>
+                  {preview ? (
+                    <div className="line-clamp-2 text-xs text-secondary">{preview}</div>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {selected ? (
         <div className={adminModalOverlayClass} onClick={() => setDetailId(null)}>

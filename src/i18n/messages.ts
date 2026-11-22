@@ -3488,8 +3488,7 @@ export const ru = {
     uaLinkState_NOT_READY: 'Не готов к приглашению',
     uaLinkState_INVITE_SENT: 'Приглашение отправлено',
     uaLinkState_ACCESS_ACTIVE: 'Активен',
-    uaInviteReasonApproveCardAction:
-      'Утвердите карточку Книги — без формального утверждения приглашение недоступно (legacy-доступ недостаточен).',
+    uaInviteReasonApproveCardAction: 'Сначала утвердите карточку апартамента в Книге',
     uaInviteReasonNoEmailAction: 'Укажите email собственника в карточке Книги.',
     uaInviteReasonNotOwner: 'Строка не является текущим собственником Книги.',
     uaInviteReasonUnexpected: 'Приглашение временно недоступно — обновите список.',
@@ -10134,8 +10133,7 @@ export const en: Messages = {
     uaLinkState_INVITE_SENT: 'Invitation sent',
     uaLinkState_ACCESS_ACTIVE: 'Active',
     uaLinkState_ACCESS_REVOKED: 'Access disabled',
-    uaInviteReasonApproveCardAction:
-      'Approve the Book card first — legacy access alone is not enough for an invitation.',
+    uaInviteReasonApproveCardAction: 'Approve the apartment card in the Book first',
     uaInviteReasonNoEmailAction: 'Add the owner email in the Book card.',
     uaInviteReasonNotOwner: 'This row is not a current Book owner.',
     uaInviteReasonUnexpected: 'Invitation temporarily unavailable — refresh the list.',
@@ -16787,8 +16785,7 @@ export const bg: Messages = {
     uaLinkState_INVITE_SENT: 'Поканата е изпратена',
     uaLinkState_ACCESS_ACTIVE: 'Активен',
     uaLinkState_ACCESS_REVOKED: 'Достъпът е изключен',
-    uaInviteReasonApproveCardAction:
-      'Утвърдете картата в Книгата — без формално утвърждаване поканата е недостъпна (legacy достъпът не стига).',
+    uaInviteReasonApproveCardAction: 'Първо утвърдете картата на апартамента в Книгата',
     uaInviteReasonNoEmailAction: 'Посочете email на собственика в картата на Книгата.',
     uaInviteReasonNotOwner: 'Редът не е текущ собственик в Книгата.',
     uaInviteReasonUnexpected: 'Поканата временно е недостъпна — обновете списъка.',

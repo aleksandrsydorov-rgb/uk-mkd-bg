@@ -908,6 +908,8 @@ function AdminPortal() {
    */
   const [uaBookOverlayPropertyId, setUaBookOverlayPropertyId] = useState<number | ''>('');
   const [uaBookOverlayToken, setUaBookOverlayToken] = useState(0);
+  /** Bumps when UA Book overlay closes so Activation can refresh row gates without full reload. */
+  const [uaBookClosedToken, setUaBookClosedToken] = useState(0);
   /** After Book card opened from apartments, close returns here. */
   const [bookReturn, setBookReturn] = useState<
     null | { kind: 'apartment-card' | 'apartments-list' | 'user-activation'; propertyId: number }
@@ -2796,6 +2798,7 @@ function AdminPortal() {
 
   function closeUaBookOverlay() {
     setUaBookOverlayPropertyId('');
+    setUaBookClosedToken((n) => n + 1);
   }
 
   function startEditProp(p: Property) {
@@ -7314,6 +7317,7 @@ function AdminPortal() {
               supabase={supabase}
               staffRole={staffRole}
               onOpenBook={openUaBookOverlay}
+              bookOverlayClosedToken={uaBookClosedToken}
             />
             {uaBookOverlayPropertyId !== '' ? (
               <AdminPropertyBook

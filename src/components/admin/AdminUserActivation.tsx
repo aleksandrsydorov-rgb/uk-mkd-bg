@@ -174,11 +174,14 @@ export function AdminUserActivation({
   supabase,
   staffRole,
   onOpenBook,
+  bookOverlayClosedToken = 0,
 }: {
   supabase: SupabaseClient<Database>;
   staffRole: string;
   /** Open Property Book card by stable property id (preserves UA filters via URL). */
   onOpenBook?: (propertyId: number) => void;
+  /** Bumps when Book overlay over UA closes — refresh invite gates without full page reload. */
+  bookOverlayClosedToken?: number;
 }) {
   const { t, locale } = useI18n();
   // Hook API: boolean helper is named `confirm` (not `ask`). Same as AdminPropertyBook.
@@ -313,6 +316,13 @@ export function AdminUserActivation({
     void load();
   }, [load]);
 
+  // After Book card overlay closes (approve / edit / transfer context), refresh gates in place.
+  useEffect(() => {
+    if (!bookOverlayClosedToken) return;
+    setInviteRowError({});
+    void load();
+  }, [bookOverlayClosedToken, load]);
+
   const sections = useMemo(() => {
     const s = new Set<string>();
     for (const r of filterOptions) {
@@ -365,6 +375,7 @@ export function AdminUserActivation({
     const key = `inv-${row.registry_people_id}`;
     if (busyKey) return;
     setBusyKey(key);
+    // Invite failures stay in-row — do not use the panel-wide danger banner.
     setError(null);
     setSuccess(null);
     setInviteRowError((prev) => {

@@ -37,6 +37,11 @@ export type OwnerFirstLoginStatus = {
   properties: OwnerOnboardingProperty[];
 };
 
+/** Discriminated load result — null status alone is not enough to fail-open. */
+export type OwnerFirstLoginLoad =
+  | { ok: true; status: OwnerFirstLoginStatus }
+  | { ok: false; status: null };
+
 async function userRpc(supabase: SupabaseClient, fn: string, args: Record<string, unknown>) {
   const { data: sessionData } = await supabase.auth.getSession();
   const token = sessionData.session?.access_token;
@@ -57,13 +62,7 @@ async function userRpc(supabase: SupabaseClient, fn: string, args: Record<string
   return { ok: true as const, data: await response.json() };
 }
 
-export async function loadOwnerFirstLoginStatus(
-  supabase: SupabaseClient,
-  locale: string,
-): Promise<OwnerFirstLoginStatus | null> {
-  const result = await userRpc(supabase, 'owner_first_login_status', { p_locale: locale });
-  if (!result.ok || !result.data) return null;
-  const raw = result.data as Record<string, unknown>;
+function parseOwnerFirstLoginStatus(raw: Record<string, unknown>): OwnerFirstLoginStatus {
   return {
     email: String(raw.email ?? ''),
     must_complete_profile: Boolean(raw.must_complete_profile),
@@ -74,10 +73,37 @@ export async function loadOwnerFirstLoginStatus(
   };
 }
 
-/** Route after auth: profile → terms → intended next. */
+/** Prefer this at cabinet/login gates — distinguishes RPC failure from a ready status. */
+export async function loadOwnerFirstLoginLoad(
+  supabase: SupabaseClient,
+  locale: string,
+): Promise<OwnerFirstLoginLoad> {
+  const result = await userRpc(supabase, 'owner_first_login_status', { p_locale: locale });
+  if (!result.ok || !result.data || typeof result.data !== 'object') {
+    return { ok: false, status: null };
+  }
+  return { ok: true, status: parseOwnerFirstLoginStatus(result.data as Record<string, unknown>) };
+}
+
+/** Convenience: status or null (null = RPC failure OR empty). Prefer loadOwnerFirstLoginLoad at gates. */
+export async function loadOwnerFirstLoginStatus(
+  supabase: SupabaseClient,
+  locale: string,
+): Promise<OwnerFirstLoginStatus | null> {
+  const load = await loadOwnerFirstLoginLoad(supabase, locale);
+  return load.ok ? load.status : null;
+}
+
+/**
+ * Route after auth: profile → terms → intended next.
+ * Fail-closed: unknown/null status must NOT skip onboarding/legal — send to onboarding
+ * so the user can retry rather than enter the cabinet unverified.
+ */
 export function ownerEntryPath(status: OwnerFirstLoginStatus | null, next: string): string {
   const safeNext = next && next.startsWith('/') ? next : '/account';
-  if (!status) return safeNext;
+  if (!status) {
+    return `/account/onboarding?next=${encodeURIComponent(safeNext)}`;
+  }
   if (status.must_complete_profile) {
     return `/account/onboarding?next=${encodeURIComponent(safeNext)}`;
   }

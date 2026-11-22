@@ -69,13 +69,26 @@ async function userRpc(supabase: SupabaseClient, fn: string, args: Record<string
   return { ok: true, data: await response.json() };
 }
 
+export type AcceptanceStatusLoad =
+  | { ok: true; status: AcceptanceStatus }
+  | { ok: false; status: null; missing: boolean };
+
+/** Prefer at cabinet/login gates — distinguishes RPC failure from a ready status. */
+export async function loadAcceptanceStatusLoad(
+  supabase: SupabaseClient,
+  locale: string,
+): Promise<AcceptanceStatusLoad> {
+  const result = await userRpc(supabase, 'portal_legal_acceptance_status', { p_locale: locale });
+  if (!result.ok) return { ok: false, status: null, missing: result.missing };
+  return { ok: true, status: result.data as AcceptanceStatus };
+}
+
 export async function loadAcceptanceStatus(
   supabase: SupabaseClient,
   locale: string,
 ): Promise<AcceptanceStatus | null> {
-  const result = await userRpc(supabase, 'portal_legal_acceptance_status', { p_locale: locale });
-  if (!result.ok) return null;
-  return result.data as AcceptanceStatus;
+  const load = await loadAcceptanceStatusLoad(supabase, locale);
+  return load.ok ? load.status : null;
 }
 
 export async function recordAcknowledgements(

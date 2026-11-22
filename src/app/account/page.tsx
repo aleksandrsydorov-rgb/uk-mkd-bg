@@ -127,7 +127,7 @@ import {
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { useI18n } from '@/i18n/I18nProvider';
-import { acceptPath, loadAcceptanceStatus } from '@/lib/portalLegal/acceptance';
+import { acceptPath } from '@/lib/portalLegal/acceptance';
 type Category = 'сантехника' | 'электрика' | 'уборка' | 'отопление' | 'другое';
 type Priority = 'низкий' | 'средний' | 'высокий';
 type OccupancyStatus = 'owner' | 'standby' | 'rented';
@@ -591,15 +591,27 @@ function AccountPageInner() {
       setAccessProfile(null);
       setProperties([]);
       try {
-        const { loadOwnerFirstLoginStatus, ownerEntryPath } = await import('@/lib/ownerOnboarding');
-        const ownerStatus = await loadOwnerFirstLoginStatus(supabase, locale);
-        if (ownerStatus?.must_complete_profile || ownerStatus?.must_accept_terms) {
-          redirecting = true;
-          router.replace(ownerEntryPath(ownerStatus, returnTo));
+        const { loadOwnerFirstLoginLoad, ownerEntryPath } = await import('@/lib/ownerOnboarding');
+        const { loadAcceptanceStatusLoad } = await import('@/lib/portalLegal/acceptance');
+        const ownerGate = await loadOwnerFirstLoginLoad(supabase, locale);
+        if (!ownerGate.ok) {
+          setError(t('account.gateUnavailable'));
+          setLoading(false);
           return;
         }
-        const acceptance = await loadAcceptanceStatus(supabase, locale);
-        if (acceptance?.must_accept) {
+        if (ownerGate.status.must_complete_profile || ownerGate.status.must_accept_terms) {
+          redirecting = true;
+          router.replace(ownerEntryPath(ownerGate.status, returnTo));
+          return;
+        }
+        const acceptanceGate = await loadAcceptanceStatusLoad(supabase, locale);
+        if (!acceptanceGate.ok) {
+          setError(t('account.gateUnavailable'));
+          setLoading(false);
+          return;
+        }
+        const acceptance = acceptanceGate.status;
+        if (acceptance.must_accept) {
           redirecting = true;
           router.replace(acceptPath(returnTo));
           return;
@@ -724,16 +736,21 @@ function AccountPageInner() {
           setPollTallies((tallyRes.data as PollTallyAggregate[]) ?? []);
         }
 
-        const { data: trData, error: trErr } = await supabase
-          .from('owner_transfers')
-          .select('*')
-          .in('property_id', ids)
-          .order('created_at', { ascending: false });
-        if (trErr) {
-          if (!isMissingRelation(trErr, 'owner_transfers')) throw trErr;
-          setTransfers([]);
+        // Guests must not hit owner-only Book transfer RLS (surfaces as common.errNoAccess).
+        if (access.isOwner) {
+          const { data: trData, error: trErr } = await supabase
+            .from('owner_transfers')
+            .select('*')
+            .in('property_id', ids)
+            .order('created_at', { ascending: false });
+          if (trErr) {
+            if (!isMissingRelation(trErr, 'owner_transfers')) throw trErr;
+            setTransfers([]);
+          } else {
+            setTransfers((trData as OwnerTransfer[]) ?? []);
+          }
         } else {
-          setTransfers((trData as OwnerTransfer[]) ?? []);
+          setTransfers([]);
         }
 
         const settingsRes = await supabase.rpc('read_building_settings');
@@ -768,18 +785,21 @@ function AccountPageInner() {
           );
         }
 
+        const softFailTariff = (err: { message?: string; code?: string } | null) => {
+          const msg = String(err?.message ?? '');
+          return (
+            isMissingRelation(err, 'get_applicable_utility_tariff') ||
+            isUtilityTariffUnavailableMessage(msg) ||
+            /not authorized|permission denied|row-level security|forbidden|42501|PGRST301/i.test(msg)
+          );
+        };
+
         const waterTariffRes = await supabase.rpc('get_applicable_utility_tariff', {
           p_tariff_key: 'water',
           p_on_date: null,
         });
         if (waterTariffRes.error) {
-          const msg = String(waterTariffRes.error.message ?? '');
-          if (
-            !isMissingRelation(waterTariffRes.error, 'get_applicable_utility_tariff') &&
-            !isUtilityTariffUnavailableMessage(msg)
-          ) {
-            throw waterTariffRes.error;
-          }
+          if (!softFailTariff(waterTariffRes.error)) throw waterTariffRes.error;
           setWaterTariff(null);
         } else {
           const row = Array.isArray(waterTariffRes.data) ? waterTariffRes.data[0] : waterTariffRes.data;
@@ -801,13 +821,7 @@ function AccountPageInner() {
           p_on_date: null,
         });
         if (elTariffRes.error) {
-          const msg = String(elTariffRes.error.message ?? '');
-          if (
-            !isMissingRelation(elTariffRes.error, 'get_applicable_utility_tariff') &&
-            !isUtilityTariffUnavailableMessage(msg)
-          ) {
-            throw elTariffRes.error;
-          }
+          if (!softFailTariff(elTariffRes.error)) throw elTariffRes.error;
           setElectricityTariff(null);
         } else {
           const row = Array.isArray(elTariffRes.data) ? elTariffRes.data[0] : elTariffRes.data;

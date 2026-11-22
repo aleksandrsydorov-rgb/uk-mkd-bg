@@ -10,7 +10,7 @@ import { PublicFooter } from '@/components/public/PublicFooter';
 import { LocationDiagram } from '@/components/home/ComplexVisuals';
 import { useI18n } from '@/i18n/I18nProvider';
 import { resolveAccess, resolveStaffHome } from '@/lib/access';
-import { acceptPath, loadAcceptanceStatus } from '@/lib/portalLegal/acceptance';
+import { acceptPath } from '@/lib/portalLegal/acceptance';
 import { resolveAdminEntryPath } from '@/lib/firstBoot';
 import { normalizeEmail } from '@/lib/email';
 import { createClient } from '@/lib/supabase/client';
@@ -381,8 +381,14 @@ export default function HomePage() {
         setLoginError(t('common.errLogin'));
         return;
       }
-      const acceptance = await loadAcceptanceStatus(supabase, locale);
-      if (acceptance?.role === 'staff' || acceptance?.role === 'admin') {
+      const { loadAcceptanceStatusLoad } = await import('@/lib/portalLegal/acceptance');
+      const acceptanceGate = await loadAcceptanceStatusLoad(supabase, locale);
+      if (!acceptanceGate.ok) {
+        setLoginError(t('account.gateUnavailable'));
+        return;
+      }
+      const acceptance = acceptanceGate.status;
+      if (acceptance.role === 'staff' || acceptance.role === 'admin') {
         router.replace('/admin');
         return;
       }
@@ -391,13 +397,17 @@ export default function HomePage() {
         router.replace(await resolveAdminEntryPath(access, supabase));
         return;
       }
-      const { loadOwnerFirstLoginStatus, ownerEntryPath } = await import('@/lib/ownerOnboarding');
-      const ownerStatus = await loadOwnerFirstLoginStatus(supabase, locale);
-      if (ownerStatus?.must_complete_profile || ownerStatus?.must_accept_terms) {
-        router.replace(ownerEntryPath(ownerStatus, '/account'));
+      const { loadOwnerFirstLoginLoad, ownerEntryPath } = await import('@/lib/ownerOnboarding');
+      const ownerGate = await loadOwnerFirstLoginLoad(supabase, locale);
+      if (!ownerGate.ok) {
+        setLoginError(t('account.gateUnavailable'));
         return;
       }
-      if (acceptance?.must_accept) {
+      if (ownerGate.status.must_complete_profile || ownerGate.status.must_accept_terms) {
+        router.replace(ownerEntryPath(ownerGate.status, '/account'));
+        return;
+      }
+      if (acceptance.must_accept) {
         router.replace(acceptPath('/account'));
         return;
       }

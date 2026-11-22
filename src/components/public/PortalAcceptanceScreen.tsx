@@ -10,7 +10,6 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { createClient } from '@/lib/supabase/client';
 import { signOutFully } from '@/lib/authSession';
 import {
-  loadAcceptanceStatus,
   recordAcknowledgements,
   type AcceptanceStatus,
   type LegalOffer,
@@ -84,16 +83,22 @@ export function PortalAcceptanceScreen() {
         router.replace('/');
         return;
       }
-      const nextStatus = await loadAcceptanceStatus(supabase, locale);
+      const { loadAcceptanceStatusLoad } = await import('@/lib/portalLegal/acceptance');
+      const acceptanceGate = await loadAcceptanceStatusLoad(supabase, locale);
       if (cancelled) return;
       setError('');
-      const { loadOwnerFirstLoginStatus, onboardingPath } = await import('@/lib/ownerOnboarding');
-      const ownerStatus = await loadOwnerFirstLoginStatus(supabase, locale);
-      if (ownerStatus?.must_complete_profile) {
+      const { loadOwnerFirstLoginLoad, onboardingPath } = await import('@/lib/ownerOnboarding');
+      const ownerGate = await loadOwnerFirstLoginLoad(supabase, locale);
+      if (!ownerGate.ok || !acceptanceGate.ok) {
+        setError(t('account.gateUnavailable'));
+        return;
+      }
+      if (ownerGate.status.must_complete_profile) {
         router.replace(onboardingPath(next));
         return;
       }
-      if (!nextStatus || nextStatus.role === 'staff' || nextStatus.role === 'admin' || !nextStatus.must_accept) {
+      const nextStatus = acceptanceGate.status;
+      if (nextStatus.role === 'staff' || nextStatus.role === 'admin' || !nextStatus.must_accept) {
         router.replace(next);
         return;
       }

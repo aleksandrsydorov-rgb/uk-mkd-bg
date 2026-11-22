@@ -612,6 +612,8 @@ export const ru = {
     pets: 'Домашние животные',
     loadingCabinet: 'Загрузка кабинета…',
     noAccess: 'Для этого email нет апартаментов и нет доступа персонала УК.',
+    gateUnavailable:
+      'Не удалось проверить статус первого входа и правовых документов. Обновите страницу или войдите снова.',
     allYears: 'Все годы',
     noExpensesYear: 'За {year} год подтверждённых расходов пока нет.',
     expensesPublished: 'Здесь только утверждённые расходы УК. Чеки и фото покупок открываются по нажатию.',
@@ -7272,6 +7274,8 @@ export const en: Messages = {
     pets: 'Pets',
     loadingCabinet: 'Loading cabinet…',
     noAccess: 'This email has no apartments and no MC staff access.',
+    gateUnavailable:
+      'Could not verify first-login and legal-document status. Refresh the page or sign in again.',
     allYears: 'All years',
     noExpensesYear: 'No confirmed expenses for {year} yet.',
     expensesPublished: 'Only approved MC expenses. Tap receipts and photos to open them.',
@@ -13917,6 +13921,8 @@ export const bg: Messages = {
     pets: 'Домашни любимци',
     loadingCabinet: 'Зареждане на кабинета…',
     noAccess: 'За този имейл няма апартаменти и няма достъп на персонала на УК.',
+    gateUnavailable:
+      'Неуспешна проверка на първия вход и правните документи. Обновете страницата или влезте отново.',
     allYears: 'Всички години',
     noExpensesYear: 'За {year} г. все още няма потвърдени разходи.',
     expensesPublished: 'Само одобрени разходи на УК. Снимките на касовите бележки се отварят с натискане.',

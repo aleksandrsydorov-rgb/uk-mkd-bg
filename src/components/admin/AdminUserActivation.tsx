@@ -38,8 +38,9 @@ import {
   inviteUserActivationLink,
   resolveUserActivationLinkInviteAction,
   effectiveUserActivationLinkState,
+  presentUserActivationLinkStatus,
+  userActivationPersonDisplayName,
   revokePropertyOwnerCabinetAccess,
-  activationStateTone,
   type UserActivationActivationApartmentRow,
   type UserActivationInviteBlockReason,
   type UserActivationLinkRow,
@@ -47,6 +48,7 @@ import {
   type UserActivationOverview,
   type UserActivationOverviewMetric,
   type UserActivationRow,
+  type UserActivationStatusPresentation,
 } from '@/lib/userActivation';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 
@@ -108,8 +110,8 @@ function aptLabel(row: UserActivationLinkRow, t: (k: string, v?: Record<string, 
 }
 
 function ownerName(row: UserActivationLinkRow, t: (k: string) => string) {
-  if (row.name_missing || !row.display_name.trim()) return t('admin.uaNameMissing');
-  return row.display_name;
+  if (row.name_missing) return t('admin.uaNameMissing');
+  return userActivationPersonDisplayName(row.display_name, row.email, t('admin.uaNameMissing'));
 }
 
 function readUaParams() {
@@ -224,21 +226,37 @@ export function AdminUserActivation({
     [t],
   );
 
-  const linkStateLabel = useCallback(
-    (
-      state: string,
-      action?: { kind: string; enabled: boolean; blockReason: UserActivationInviteBlockReason | null },
-    ) => {
-      if (state === 'ACCESS_ACTIVE') return t('admin.uaLinkState_ACCESS_ACTIVE');
-      if (state === 'INVITE_SENT') return t('admin.uaLinkState_INVITE_SENT');
-      if (state === 'NOT_INVITED' || state === 'ACCESS_REVOKED') {
-        if (action?.kind === 'invite' && action.enabled) return t('admin.uaLinkState_READY_TO_INVITE');
-        if (action?.kind === 'invite' && !action.enabled) return t('admin.uaLinkState_NOT_READY');
-        return t('admin.uaLinkState_NOT_INVITED');
-      }
-      return state;
-    },
+  const statusLabel = useCallback(
+    (pres: UserActivationStatusPresentation) => t(`admin.uaLinkState_${pres.key}`),
     [t],
+  );
+
+  const presentLink = useCallback(
+    (row: UserActivationLinkRow, sendError?: string | null) => {
+      const effectiveState = effectiveUserActivationLinkState({
+        ...row,
+        inviteSentLocal: Boolean(inviteSentLocal[row.registry_people_id]),
+      });
+      const effectiveRow: UserActivationLinkRow = {
+        ...row,
+        link_state: effectiveState,
+        has_pending_invite:
+          row.has_pending_invite ||
+          effectiveState === 'INVITE_SENT' ||
+          Boolean(inviteSentLocal[row.registry_people_id]),
+      };
+      const action = resolveUserActivationLinkInviteAction(effectiveRow);
+      const gateReason =
+        action.kind === 'invite' && !action.enabled && action.blockReason
+          ? blockReasonText(action.blockReason, row)
+          : null;
+      const presentation = presentUserActivationLinkStatus(effectiveRow, action, {
+        sendError: sendError ?? inviteRowError[row.registry_people_id] ?? null,
+        reasonText: gateReason,
+      });
+      return { effectiveRow, action, gateReason, presentation };
+    },
+    [blockReasonText, inviteRowError, inviteSentLocal],
   );
 
   const persistFilters = useCallback(
@@ -617,102 +635,145 @@ export function AdminUserActivation({
             </tr>
           </thead>
           <tbody>
-            {links.map((row) => {
-              const effectiveState = effectiveUserActivationLinkState({
-                ...row,
-                inviteSentLocal: Boolean(inviteSentLocal[row.registry_people_id]),
+            {(() => {
+              const byApt = new Map<number, UserActivationLinkRow[]>();
+              for (const row of links) {
+                const list = byApt.get(row.property_id) ?? [];
+                list.push(row);
+                byApt.set(row.property_id, list);
+              }
+              const groups = [...byApt.entries()];
+              return groups.flatMap(([propertyId, group]) => {
+                const activeN = group.filter((r) => {
+                  const st = effectiveUserActivationLinkState({
+                    ...r,
+                    inviteSentLocal: Boolean(inviteSentLocal[r.registry_people_id]),
+                  });
+                  return st === 'ACCESS_ACTIVE';
+                }).length;
+                const showSummary = group.length > 1;
+                const summaryRow = showSummary ? (
+                  <tr key={`sum-${propertyId}`} className={`${adminTableRowClass} bg-surface-secondary/40`}>
+                    <td className={`${CELL} font-medium text-foreground`} colSpan={7}>
+                      <button
+                        type="button"
+                        className="text-left hover:underline"
+                        onClick={() => openBook(propertyId)}
+                      >
+                        {aptLabel(group[0], t)}
+                        {group[0].block_code || group[0].section_code
+                          ? ` · ${[group[0].block_code, group[0].section_code].filter(Boolean).join(' / ')}`
+                          : ''}
+                        {group[0].floor != null ? ` · ${group[0].floor} ${t('common.floor')}` : ''}
+                      </button>
+                      <span className="mt-0.5 block text-[11px] font-normal text-secondary">
+                        {t('admin.uaActiveOfOwners', {
+                          active: String(activeN),
+                          total: String(group.length),
+                        })}
+                      </span>
+                    </td>
+                  </tr>
+                ) : null;
+
+                const ownerRows = group.map((row) => {
+                  const { action, gateReason, presentation } = presentLink(
+                    row,
+                    inviteRowError[row.registry_people_id] ?? null,
+                  );
+                  return (
+                    <tr
+                      key={`${row.property_id}-${row.registry_people_id}`}
+                      className={`${adminTableRowClass} cursor-pointer`}
+                      tabIndex={0}
+                      onClick={() => openBook(row.property_id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openBook(row.property_id);
+                        }
+                      }}
+                    >
+                      <td className={`${CELL} font-medium text-foreground`}>
+                        {showSummary ? (
+                          <span className="text-secondary">{aptLabel(row, t)}</span>
+                        ) : (
+                          aptLabel(row, t)
+                        )}
+                      </td>
+                      <td className={CELL}>{row.block_code || '—'}</td>
+                      <td className={CELL}>{row.section_code || '—'}</td>
+                      <td className={CELL}>
+                        <div className="min-w-0">
+                          <p className="break-words font-medium leading-5 text-foreground">
+                            {ownerName(row, t)}
+                          </p>
+                          <p
+                            className="mt-0.5 break-words text-[11px] leading-4 text-muted"
+                            title={row.email}
+                          >
+                            {row.email}
+                          </p>
+                        </div>
+                      </td>
+                      <td className={CELL}>{row.floor != null ? row.floor : '—'}</td>
+                      <td className={CELL}>
+                        <div className="space-y-1">
+                          <StatusBadge
+                            tone={presentation.tone}
+                            label={statusLabel(presentation)}
+                          />
+                          {presentation.key === 'NOT_READY' && presentation.reason ? (
+                            <p className="text-[11px] leading-snug text-warning">
+                              {presentation.reason}
+                            </p>
+                          ) : null}
+                          {presentation.key === 'SEND_ERROR' && presentation.reason ? (
+                            <p className="text-[11px] leading-snug text-danger">
+                              {presentation.reason}
+                            </p>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td
+                        className={CELL}
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        {action.kind === 'invite' ? (
+                          <div className="min-w-0 space-y-1">
+                            <AdminSecondaryButton
+                              className="!min-h-0 !px-2.5 !py-1 !text-xs"
+                              disabled={busyKey != null || migrationNeeded || !action.enabled}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleInvite(row);
+                              }}
+                            >
+                              {busyKey === `inv-${row.registry_people_id}`
+                                ? t('common.saving')
+                                : t('admin.uaActionInvite')}
+                            </AdminSecondaryButton>
+                            {gateReason && presentation.key !== 'NOT_READY' ? (
+                              <p className="text-[11px] leading-snug text-warning">{gateReason}</p>
+                            ) : null}
+                          </div>
+                        ) : action.kind === 'sent' ? (
+                          <span className="inline-flex rounded-lg bg-surface-secondary px-2.5 py-1 text-xs font-medium text-secondary">
+                            {t('admin.uaInviteSentBtn')}
+                          </span>
+                        ) : (
+                          <span className="inline-flex rounded-lg bg-surface-secondary px-2.5 py-1 text-xs font-medium text-secondary">
+                            {t('admin.uaInviteAlreadyActive')}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                });
+                return summaryRow ? [summaryRow, ...ownerRows] : ownerRows;
               });
-              const effectiveRow = {
-                ...row,
-                link_state: effectiveState,
-                has_pending_invite:
-                  row.has_pending_invite ||
-                  effectiveState === 'INVITE_SENT' ||
-                  Boolean(inviteSentLocal[row.registry_people_id]),
-              };
-              const action = resolveUserActivationLinkInviteAction(effectiveRow);
-              const gateReason =
-                action.kind === 'invite' && !action.enabled && action.blockReason
-                  ? blockReasonText(action.blockReason, row)
-                  : null;
-              const rowErr = inviteRowError[row.registry_people_id] ?? null;
-              const stateForBadge = effectiveState;
-              return (
-                <tr
-                  key={`${row.property_id}-${row.registry_people_id}`}
-                  className={`${adminTableRowClass} cursor-pointer`}
-                  tabIndex={0}
-                  onClick={() => openBook(row.property_id)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      openBook(row.property_id);
-                    }
-                  }}
-                >
-                  <td className={`${CELL} font-medium text-foreground`}>{aptLabel(row, t)}</td>
-                  <td className={CELL}>{row.block_code || '—'}</td>
-                  <td className={CELL}>{row.section_code || '—'}</td>
-                  <td className={CELL}>
-                    <div className="min-w-0">
-                      <p className="truncate font-medium leading-5 text-foreground">{ownerName(row, t)}</p>
-                      <p className="mt-0.5 truncate text-[11px] leading-4 text-muted" title={row.email}>
-                        {row.email}
-                      </p>
-                    </div>
-                  </td>
-                  <td className={CELL}>{row.floor != null ? row.floor : '—'}</td>
-                  <td className={CELL}>
-                    <StatusBadge
-                      tone={
-                        stateForBadge === 'NOT_INVITED' || stateForBadge === 'ACCESS_REVOKED'
-                          ? action.enabled
-                            ? 'neutral'
-                            : 'warning'
-                          : activationStateTone(stateForBadge)
-                      }
-                      label={linkStateLabel(stateForBadge, action)}
-                    />
-                  </td>
-                  <td
-                    className={CELL}
-                    onClick={(e) => e.stopPropagation()}
-                    onKeyDown={(e) => e.stopPropagation()}
-                  >
-                    {action.kind === 'invite' ? (
-                      <div className="min-w-0 space-y-1">
-                        <AdminSecondaryButton
-                          className="!min-h-0 !px-2.5 !py-1 !text-xs"
-                          disabled={busyKey != null || migrationNeeded || !action.enabled}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleInvite(row);
-                          }}
-                        >
-                          {busyKey === `inv-${row.registry_people_id}`
-                            ? t('common.saving')
-                            : t('admin.uaActionInvite')}
-                        </AdminSecondaryButton>
-                        {gateReason ? (
-                          <p className="text-[11px] leading-snug text-warning">{gateReason}</p>
-                        ) : null}
-                        {rowErr ? (
-                          <p className="text-[11px] leading-snug text-danger">{rowErr}</p>
-                        ) : null}
-                      </div>
-                    ) : action.kind === 'sent' ? (
-                      <span className="inline-flex rounded-lg bg-surface-secondary px-2.5 py-1 text-xs font-medium text-secondary">
-                        {t('admin.uaInviteSentBtn')}
-                      </span>
-                    ) : (
-                      <span className="inline-flex rounded-lg bg-surface-secondary px-2.5 py-1 text-xs font-medium text-secondary">
-                        {t('admin.uaInviteAlreadyActive')}
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
+            })()}
           </tbody>
         </table>
       </AdminTableShell>
@@ -750,7 +811,7 @@ export function AdminUserActivation({
   }
 
   function peopleAptLabel(p: UserActivationRow['properties'][number]) {
-    return formatPropertyIdentity(
+    const base = formatPropertyIdentity(
       {
         apartment_number: p.apartment_number,
         section_code: p.section,
@@ -758,6 +819,7 @@ export function AdminUserActivation({
       },
       t,
     );
+    return p.floor != null ? `${base} · ${p.floor} ${t('common.floor')}` : base;
   }
 
   function linkAptFull(row: UserActivationLinkRow | UserActivationActivationApartmentRow) {
@@ -848,7 +910,6 @@ export function AdminUserActivation({
               <thead>
                 <tr className={adminTableHeadRowClass}>
                   <th className={CELL}>{t('admin.uaColOwner')}</th>
-                  <th className={CELL}>{t('admin.uaColEmail')}</th>
                   <th className={CELL}>{t('admin.uaColProperties')}</th>
                   {metric === 'active_30' ? (
                     <th className={CELL}>{t('admin.uaColLastActivity')}</th>
@@ -858,26 +919,37 @@ export function AdminUserActivation({
               <tbody>
                 {people.map((row) => (
                   <tr key={row.email} className={adminTableRowClass}>
-                    <td className={`${CELL} font-medium text-foreground`}>
-                      {row.display_name?.trim() || t('admin.uaNameMissing')}
+                    <td className={CELL}>
+                      <div className="min-w-0">
+                        <p className="break-words font-medium leading-5 text-foreground">
+                          {userActivationPersonDisplayName(
+                            row.display_name,
+                            row.email,
+                            t('admin.uaNameMissing'),
+                          )}
+                        </p>
+                        <p className="mt-0.5 break-words text-[11px] leading-4 text-muted">
+                          {row.email}
+                        </p>
+                      </div>
                     </td>
-                    <td className={`${CELL} text-muted`}>{row.email}</td>
                     <td className={CELL}>
                       {row.properties.length === 0 ? (
                         '—'
                       ) : (
-                        <div className="flex flex-wrap gap-1.5">
+                        <ul className="space-y-1">
                           {row.properties.map((p) => (
-                            <button
-                              key={`${row.email}-${p.property_id}`}
-                              type="button"
-                              className="rounded-md border border-border bg-surface px-2 py-1 text-left text-xs text-accent hover:bg-hover"
-                              onClick={() => openBook(p.property_id)}
-                            >
-                              {peopleAptLabel(p)}
-                            </button>
+                            <li key={`${row.email}-${p.property_id}`}>
+                              <button
+                                type="button"
+                                className="block w-full break-words text-left text-sm text-accent hover:underline"
+                                onClick={() => openBook(p.property_id)}
+                              >
+                                {peopleAptLabel(p)}
+                              </button>
+                            </li>
                           ))}
-                        </div>
+                        </ul>
                       )}
                     </td>
                     {metric === 'active_30' ? (
@@ -902,10 +974,17 @@ export function AdminUserActivation({
                   <th className={CELL}>{t('admin.uaColSection')}</th>
                   <th className={CELL}>{t('admin.uaColFloor')}</th>
                   <th className={CELL}>{t('admin.uaColAccessHolders')}</th>
+                  <th className={CELL}>{t('admin.uaColAllOwners')}</th>
                 </tr>
               </thead>
               <tbody>
-                {apts.map((row) => (
+                {apts.map((row) => {
+                  const all = row.all_owners?.length ? row.all_owners : row.access_holders;
+                  const activeN = all.filter(
+                    (h) => h.access_active || h.link_state === 'ACCESS_ACTIVE',
+                  ).length;
+                  const totalN = all.length;
+                  return (
                   <tr
                     key={row.property_id}
                     className={`${adminTableRowClass} cursor-pointer`}
@@ -920,24 +999,75 @@ export function AdminUserActivation({
                   >
                     <td className={`${CELL} font-medium text-foreground`}>
                       {linkAptFull(row)}
+                      {totalN > 0 ? (
+                        <p className="mt-1 text-[11px] font-normal text-secondary">
+                          {t('admin.uaActiveOfOwners', {
+                            active: String(activeN),
+                            total: String(totalN),
+                          })}
+                        </p>
+                      ) : null}
                     </td>
                     <td className={CELL}>{row.block_code || '—'}</td>
                     <td className={CELL}>{row.section_code || '—'}</td>
                     <td className={CELL}>{row.floor != null ? row.floor : '—'}</td>
                     <td className={CELL}>
-                      <div className="space-y-0.5">
+                      <div className="space-y-1">
                         {row.access_holders.map((h) => (
-                          <div key={`${row.property_id}-${h.registry_people_id}`} className="min-w-0">
-                            <p className="truncate text-sm text-foreground">
-                              {h.display_name?.trim() || t('admin.uaNameMissing')}
+                          <div key={`${row.property_id}-ah-${h.registry_people_id}`} className="min-w-0">
+                            <p className="break-words text-sm font-medium text-foreground">
+                              {userActivationPersonDisplayName(
+                                h.display_name,
+                                h.email,
+                                t('admin.uaNameMissing'),
+                              )}
                             </p>
-                            <p className="truncate text-[11px] text-muted">{h.email}</p>
+                            <p className="break-words text-[11px] text-muted">{h.email}</p>
                           </div>
                         ))}
                       </div>
                     </td>
+                    <td className={CELL}>
+                      <div className="space-y-1.5">
+                        {all.map((h) => {
+                          const state = h.link_state ?? (h.access_active ? 'ACCESS_ACTIVE' : 'NOT_INVITED');
+                          const key =
+                            state === 'ACCESS_ACTIVE'
+                              ? 'ACCESS_ACTIVE'
+                              : state === 'INVITE_SENT'
+                                ? 'INVITE_SENT'
+                                : state === 'ACCESS_REVOKED'
+                                  ? 'ACCESS_REVOKED'
+                                  : 'NOT_INVITED';
+                          const tone =
+                            key === 'ACCESS_ACTIVE'
+                              ? 'success'
+                              : key === 'INVITE_SENT'
+                                ? 'info'
+                                : key === 'ACCESS_REVOKED'
+                                  ? 'warning'
+                                  : 'neutral';
+                          return (
+                            <div key={`${row.property_id}-all-${h.registry_people_id}`} className="min-w-0">
+                              <p className="break-words text-sm font-medium text-foreground">
+                                {userActivationPersonDisplayName(
+                                  h.display_name,
+                                  h.email,
+                                  t('admin.uaNameMissing'),
+                                )}
+                              </p>
+                              <p className="break-words text-[11px] text-muted">{h.email}</p>
+                              <div className="mt-0.5">
+                                <StatusBadge tone={tone} label={t(`admin.uaLinkState_${key}`)} />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </AdminTableShell>
@@ -955,7 +1085,9 @@ export function AdminUserActivation({
                 </tr>
               </thead>
               <tbody>
-                {linkRows.map((row) => (
+                {linkRows.map((row) => {
+                  const { presentation } = presentLink(row);
+                  return (
                   <tr
                     key={`${row.property_id}-${row.registry_people_id}`}
                     className={`${adminTableRowClass} cursor-pointer`}
@@ -974,20 +1106,26 @@ export function AdminUserActivation({
                     <td className={CELL}>{row.floor != null ? row.floor : '—'}</td>
                     <td className={CELL}>
                       <div className="min-w-0">
-                        <p className="truncate font-medium leading-5 text-foreground">
+                        <p className="break-words font-medium leading-5 text-foreground">
                           {ownerName(row, t)}
                         </p>
-                        <p className="mt-0.5 truncate text-[11px] leading-4 text-muted">{row.email}</p>
+                        <p className="mt-0.5 break-words text-[11px] leading-4 text-muted">{row.email}</p>
                       </div>
                     </td>
                     <td className={CELL}>
-                      <StatusBadge
-                        tone={activationStateTone(effectiveUserActivationLinkState(row))}
-                        label={linkStateLabel(effectiveUserActivationLinkState(row))}
-                      />
+                      <div className="space-y-1">
+                        <StatusBadge
+                          tone={presentation.tone}
+                          label={statusLabel(presentation)}
+                        />
+                        {presentation.reason ? (
+                          <p className="text-[11px] leading-snug text-warning">{presentation.reason}</p>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </AdminTableShell>

@@ -48,6 +48,17 @@ export type UserActivationLinkStatusFilter =
   | 'access_active'
   | 'access_revoked';
 
+/**
+ * Why invite is blocked in UI — mirrors admin_create_property_invite:
+ * formal card approval OR confirmed access-email transfer (not legacy alone).
+ */
+export type UserActivationInviteBlockReason =
+  | 'card_not_approved'
+  | 'no_email'
+  | 'no_property'
+  | 'already_active'
+  | 'already_sent';
+
 export type UserActivationFilter =
   | 'all'
   | 'not_invited'
@@ -64,6 +75,7 @@ export type UserActivationPropertyRef = {
   apartment_number: string | null;
   section: string | null;
   block: string | null;
+  floor?: number | null;
 };
 
 export type UserActivationRow = {
@@ -141,17 +153,24 @@ export type UserActivationOverviewMetric =
   | 'links_invite_sent'
   | 'links_access_active';
 
+export type UserActivationActivationApartmentOwner = {
+  email: string;
+  display_name: string;
+  registry_people_id: number;
+  link_state?: UserActivationLinkState;
+  access_active?: boolean;
+  name_missing?: boolean;
+};
+
 export type UserActivationActivationApartmentRow = {
   property_id: number;
   apartment_number: string | null;
   section_code: string | null;
   block_code: string | null;
   floor: number | null;
-  access_holders: Array<{
-    email: string;
-    display_name: string;
-    registry_people_id: number;
-  }>;
+  access_holders: UserActivationActivationApartmentOwner[];
+  /** All Book owner links for the apartment (active + inactive). */
+  all_owners?: UserActivationActivationApartmentOwner[];
 };
 
 export type UserActivationOverview = {
@@ -188,8 +207,83 @@ export function activationStateTone(
 ): 'neutral' | 'info' | 'success' | 'warning' | 'danger' {
   if (state === 'ACTIVE' || state === 'FIRST_LOGIN_DONE' || state === 'ACCESS_ACTIVE') return 'success';
   if (state === 'REGISTERED' || state === 'INVITED' || state === 'INVITE_SENT') return 'info';
-  if (state === 'DORMANT' || state === 'ACCESS_REVOKED') return 'danger';
+  if (state === 'DORMANT') return 'warning';
+  // ACCESS_REVOKED is a distinct label — not red «Не приглашён».
+  if (state === 'ACCESS_REVOKED') return 'warning';
+  if (state === 'SEND_ERROR' || state === 'NOT_READY') return state === 'SEND_ERROR' ? 'danger' : 'warning';
   return 'neutral';
+}
+
+export type UserActivationStatusPresentation = {
+  /** Canonical display key used for i18n. */
+  key:
+    | 'NOT_INVITED'
+    | 'NOT_READY'
+    | 'INVITE_SENT'
+    | 'ACCESS_ACTIVE'
+    | 'ACCESS_REVOKED'
+    | 'SEND_ERROR';
+  tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+  /** Optional always-visible reason (gate or send error). */
+  reason: string | null;
+};
+
+/**
+ * Single status for badge + copy across overview drilldowns and activation tables.
+ * Never maps ACCESS_REVOKED → «Не приглашён» / danger.
+ */
+export function presentUserActivationLinkStatus(
+  link: UserActivationLinkRow,
+  action: {
+    kind: 'invite' | 'sent' | 'active';
+    enabled: boolean;
+    blockReason: UserActivationInviteBlockReason | null;
+  },
+  opts?: { sendError?: string | null; reasonText?: string | null },
+): UserActivationStatusPresentation {
+  const sendError = opts?.sendError?.trim() || null;
+  if (sendError) {
+    return { key: 'SEND_ERROR', tone: 'danger', reason: sendError };
+  }
+  const state = effectiveUserActivationLinkState(link);
+  if (state === 'ACCESS_ACTIVE') {
+    return { key: 'ACCESS_ACTIVE', tone: 'success', reason: null };
+  }
+  if (state === 'INVITE_SENT') {
+    return { key: 'INVITE_SENT', tone: 'info', reason: null };
+  }
+  if (state === 'ACCESS_REVOKED') {
+    // Revoked is distinct; invite may still be offered via action column.
+    if (action.kind === 'invite' && !action.enabled) {
+      return {
+        key: 'NOT_READY',
+        tone: 'warning',
+        reason: opts?.reasonText ?? null,
+      };
+    }
+    return { key: 'ACCESS_REVOKED', tone: 'warning', reason: null };
+  }
+  // NOT_INVITED
+  if (action.kind === 'invite' && !action.enabled) {
+    return {
+      key: 'NOT_READY',
+      tone: 'warning',
+      reason: opts?.reasonText ?? null,
+    };
+  }
+  return { key: 'NOT_INVITED', tone: 'neutral', reason: null };
+}
+
+/** Display name for people KPIs — never reuse email as the name line. */
+export function userActivationPersonDisplayName(
+  displayName: string | null | undefined,
+  email: string | null | undefined,
+  missingLabel: string,
+): string {
+  const name = String(displayName ?? '').trim();
+  const mail = String(email ?? '').trim().toLowerCase();
+  if (!name || (mail && name.toLowerCase() === mail)) return missingLabel;
+  return name;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -231,6 +325,7 @@ function parseProperty(raw: unknown): UserActivationPropertyRef {
     apartment_number: asNullableString(r.apartment_number),
     section: asNullableString(r.section),
     block: asNullableString(r.block),
+    floor: asNullableNumber(r.floor),
   };
 }
 
@@ -239,7 +334,7 @@ export function parseUserActivationRow(raw: unknown): UserActivationRow {
   const props = Array.isArray(r.properties) ? r.properties.map(parseProperty) : [];
   return {
     email: asString(r.email),
-    display_name: asString(r.display_name, asString(r.email)),
+    display_name: asString(r.display_name),
     properties: props,
     has_invite: asBoolean(r.has_invite),
     has_pending_invite: asBoolean(r.has_pending_invite),
@@ -317,18 +412,32 @@ export async function fetchUserActivationDashboard(supabase: SupabaseClient<Data
   return parseUserActivationDashboard(data);
 }
 
+function parseActivationApartmentOwner(raw: unknown): UserActivationActivationApartmentOwner {
+  const hr = asRecord(raw);
+  const linkStateRaw = asString(hr.link_state);
+  const link_state = (
+    ['NOT_INVITED', 'INVITE_SENT', 'ACCESS_ACTIVE', 'ACCESS_REVOKED'] as const
+  ).includes(linkStateRaw as UserActivationLinkState)
+    ? (linkStateRaw as UserActivationLinkState)
+    : undefined;
+  return {
+    email: asString(hr.email),
+    display_name: asString(hr.display_name),
+    registry_people_id: asNumber(hr.registry_people_id),
+    link_state,
+    access_active: 'access_active' in hr ? asBoolean(hr.access_active) : undefined,
+    name_missing: 'name_missing' in hr ? asBoolean(hr.name_missing) : undefined,
+  };
+}
+
 function parseActivationApartmentRow(raw: unknown): UserActivationActivationApartmentRow {
   const r = asRecord(raw);
   const holders = Array.isArray(r.access_holders)
-    ? r.access_holders.map((h) => {
-        const hr = asRecord(h);
-        return {
-          email: asString(hr.email),
-          display_name: asString(hr.display_name),
-          registry_people_id: asNumber(hr.registry_people_id),
-        };
-      })
+    ? r.access_holders.map(parseActivationApartmentOwner)
     : [];
+  const allOwners = Array.isArray(r.all_owners)
+    ? r.all_owners.map(parseActivationApartmentOwner)
+    : undefined;
   return {
     property_id: asNumber(r.property_id),
     apartment_number: asNullableString(r.apartment_number),
@@ -336,6 +445,7 @@ function parseActivationApartmentRow(raw: unknown): UserActivationActivationApar
     block_code: asNullableString(r.block_code),
     floor: asNullableNumber(r.floor),
     access_holders: holders,
+    all_owners: allOwners,
   };
 }
 
@@ -591,17 +701,6 @@ export function formatOwnerProperties(properties: UserActivationPropertyRef[]): 
     })
     .join(', ');
 }
-
-/**
- * Why invite is blocked in UI — mirrors admin_create_property_invite:
- * formal card approval OR confirmed access-email transfer (not legacy alone).
- */
-export type UserActivationInviteBlockReason =
-  | 'card_not_approved'
-  | 'no_email'
-  | 'no_property'
-  | 'already_active'
-  | 'already_sent';
 
 /**
  * Canonical per-owner/email link state for UI (badge + action).

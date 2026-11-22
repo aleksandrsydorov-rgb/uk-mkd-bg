@@ -2039,13 +2039,27 @@ export function AdminPropertyBook({
                             String(row.block_code ?? ''),
                           ) || '—'}
                         </p>
-                        <p className="mt-0.5 truncate text-xs text-muted">
+                        <p className="mt-0.5 text-xs text-muted">
                           {row.ownership_type
                             ? t(`admin.bookType_${row.ownership_type}`)
                             : '—'}
                           {' · '}
                           {formatBookOwnersCount(row.owner_count, t)}
                         </p>
+                        {Array.isArray(row.owners) && row.owners.length > 0 ? (
+                          <div className="mt-1 space-y-0.5">
+                            {row.owners.map((o) => (
+                              <div key={o.id} className="min-w-0">
+                                <p className="truncate text-xs font-medium text-foreground">
+                                  {String(o.display_name ?? '').trim() || t('admin.aptOwnerUnnamed')}
+                                </p>
+                                {String(o.email ?? '').trim() ? (
+                                  <p className="truncate text-[11px] text-muted">{o.email}</p>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
                         {issueTip ? (
@@ -2137,7 +2151,26 @@ export function AdminPropertyBook({
                           {row.ownership_type ? t(`admin.bookType_${row.ownership_type}`) : '—'}
                         </td>
                         <td className={adminTableCellClass}>
-                          {row.owner_count <= 0 ? (
+                          {Array.isArray(row.owners) && row.owners.length > 0 ? (
+                            <div className="space-y-1">
+                              {row.owners.map((o) => (
+                                <div key={o.id} className="min-w-0">
+                                  <p className="break-words font-medium leading-5 text-foreground">
+                                    {String(o.display_name ?? '').trim() ||
+                                      t('admin.aptOwnerUnnamed')}
+                                  </p>
+                                  {String(o.email ?? '').trim() ? (
+                                    <p className="break-words text-[11px] leading-4 text-muted">
+                                      {o.email}
+                                    </p>
+                                  ) : null}
+                                </div>
+                              ))}
+                              <p className="text-[11px] text-muted" title={t('admin.bookOwnersCountHint')}>
+                                {formatBookOwnersCount(row.owner_count, t)}
+                              </p>
+                            </div>
+                          ) : row.owner_count <= 0 ? (
                             '—'
                           ) : (
                             <span title={t('admin.bookOwnersCountHint')}>

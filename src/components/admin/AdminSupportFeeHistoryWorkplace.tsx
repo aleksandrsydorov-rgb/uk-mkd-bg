@@ -352,7 +352,7 @@ export function AdminSupportFeeHistoryWorkplace({
                     <td className={adminTableCellClass}>
                       {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
                     </td>
-                    <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
+                    <td className={`${adminTableCellClass} whitespace-pre-line break-words`}>{row.ownerName ?? '—'}</td>
                     <td className={adminTableCellClass}>
                       {row.lastOperationAt ? (
                         <span>

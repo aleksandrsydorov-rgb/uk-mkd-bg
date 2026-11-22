@@ -1445,7 +1445,7 @@ export function AdminCapital({
                           String(prop?.block_code ?? ''),
                         )}
                       </td>
-                      <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
+                      <td className={`${adminTableCellClass} whitespace-pre-line break-words`}>{row.ownerName ?? '—'}</td>
                       <td className={`${adminTableCellClass} text-center`}>
                         {moneyOrDash(row.chargedEur)}
                       </td>
@@ -1639,7 +1639,7 @@ export function AdminCapital({
                       <td className={`${adminTableCellClass} text-center`}>
                         {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
                       </td>
-                      <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
+                      <td className={`${adminTableCellClass} whitespace-pre-line break-words`}>{row.ownerName ?? '—'}</td>
                       <td className={`${adminTableCellClass} text-center tabular-nums whitespace-nowrap`}>
                         {row.areaSqm == null ? '—' : row.areaSqm.toFixed(2)}
                       </td>
@@ -1670,10 +1670,9 @@ export function AdminCapital({
                       <p className="font-medium text-foreground">
                         {prop ? formatPropertyIdentity(prop, t) : `№ ${row.apartmentNumber}`}
                       </p>
-                      <p className="text-xs text-muted">
+                      <p className="whitespace-pre-line text-xs text-muted">
                         {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
-                        {' · '}
-                        {row.ownerName ?? '—'}
+                        {row.ownerName ? `\n${row.ownerName}` : ''}
                       </p>
                       <p className="mt-1 text-sm tabular-nums whitespace-nowrap">
                         {row.chargedEur == null ? '—' : formatEur(row.chargedEur, locale)}
@@ -1824,7 +1823,7 @@ export function AdminCapital({
                     <td className={cellCenter}>
                       {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
                     </td>
-                    <td className={`${cellPad} text-left`}>{row.ownerName ?? '—'}</td>
+                    <td className={`${cellPad} text-left whitespace-pre-line break-words`}>{row.ownerName ?? '—'}</td>
                     <td className={moneyCell}>
                       {row.areaSqm == null ? '—' : row.areaSqm.toFixed(2)}
                     </td>
@@ -1859,10 +1858,9 @@ export function AdminCapital({
                     <p className="font-medium text-foreground">
                       {prop ? formatPropertyIdentity(prop, t) : `№ ${row.apartmentNumber}`}
                     </p>
-                    <p className="text-xs text-muted">
+                    <p className="whitespace-pre-line text-xs text-muted">
                       {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
-                      {' · '}
-                      {row.ownerName ?? '—'}
+                      {row.ownerName ? `\n${row.ownerName}` : ''}
                     </p>
                   </div>
                   <StatusBadge

@@ -603,15 +603,38 @@ export type UserActivationInviteBlockReason =
   | 'already_active'
   | 'already_sent';
 
+/**
+ * Canonical per-owner/email link state for UI (badge + action).
+ * Pending invite outranks «not invited» / revoke; access-active always wins.
+ */
+export function effectiveUserActivationLinkState(
+  link: Pick<
+    UserActivationLinkRow,
+    'link_state' | 'access_active' | 'access_revoked' | 'has_pending_invite'
+  > & { inviteSentLocal?: boolean },
+): UserActivationLinkState {
+  if (link.link_state === 'ACCESS_ACTIVE' || link.access_active) return 'ACCESS_ACTIVE';
+  if (
+    link.inviteSentLocal ||
+    link.has_pending_invite ||
+    link.link_state === 'INVITE_SENT'
+  ) {
+    return 'INVITE_SENT';
+  }
+  if (link.link_state === 'ACCESS_REVOKED' || link.access_revoked) return 'ACCESS_REVOKED';
+  return link.link_state === 'NOT_INVITED' ? 'NOT_INVITED' : link.link_state;
+}
+
 export function resolveUserActivationLinkInviteAction(link: UserActivationLinkRow): {
   kind: 'invite' | 'sent' | 'active';
   enabled: boolean;
   blockReason: UserActivationInviteBlockReason | null;
 } {
-  if (link.link_state === 'ACCESS_ACTIVE' || link.access_active) {
+  const state = effectiveUserActivationLinkState(link);
+  if (state === 'ACCESS_ACTIVE') {
     return { kind: 'active', enabled: false, blockReason: 'already_active' };
   }
-  if (link.link_state === 'INVITE_SENT' || link.has_pending_invite) {
+  if (state === 'INVITE_SENT') {
     return { kind: 'sent', enabled: false, blockReason: 'already_sent' };
   }
   const emailOk = Boolean(link.email?.trim()) && link.email.includes('@');

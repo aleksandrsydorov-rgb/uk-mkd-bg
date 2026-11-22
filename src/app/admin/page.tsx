@@ -87,6 +87,7 @@ import {
   apartmentBookOwnerShareLabel,
   apartmentBookOwnersAreOfficial,
   apartmentBookOwnersSearchBlob,
+  formatApartmentOwnersMultiline,
   groupApartmentBookOwnersByProperty,
   parseApartmentBookOwnerRows,
   type ApartmentBookOwnerRow,
@@ -2533,6 +2534,21 @@ function AdminPortal() {
     () => listBlocksFromProperties(properties, aptSectionFilter),
     [properties, aptSectionFilter],
   );
+
+  /**
+   * Apartment-row registers (finance/utilities): show ALL Book owners in the Owner cell,
+   * not the single properties.owner_name mirror. Actor-specific fields stay untouched.
+   */
+  const propertiesForApartmentRegisters = useMemo(() => {
+    if (bookOwnersLoadState !== 'ready') return properties;
+    const unnamed = t('admin.aptOwnerUnnamed');
+    return properties.map((p) => {
+      const owners = bookOwnersByProperty.get(p.id);
+      const label = formatApartmentOwnersMultiline(owners, unnamed);
+      if (!label) return p;
+      return { ...p, owner_name: label };
+    });
+  }, [properties, bookOwnersByProperty, bookOwnersLoadState, t]);
 
   const filteredProperties = useMemo(() => {
     let result = [...properties];
@@ -5159,7 +5175,7 @@ function AdminPortal() {
         return (
           <AdminWater
             supabase={supabase}
-            properties={properties}
+            properties={propertiesForApartmentRegisters}
             staffRole={staffRole}
             staffActive={staffActive}
             waterMode={waterMode}
@@ -5192,7 +5208,7 @@ function AdminPortal() {
         return (
           <AdminCapital
             supabase={supabase}
-            properties={properties}
+            properties={propertiesForApartmentRegisters}
             staffRole={staffRole}
             panel={capitalPanel}
             tab={capitalTabRaw}
@@ -5247,7 +5263,7 @@ function AdminPortal() {
         return (
           <AdminInternet
             supabase={supabase}
-            properties={properties}
+            properties={propertiesForApartmentRegisters}
             staffRole={staffRole}
             staffActive={staffActive}
             panel={internetPanel}
@@ -5272,7 +5288,7 @@ function AdminPortal() {
         return (
           <AdminServiceLock
             supabase={supabase}
-            properties={properties}
+            properties={propertiesForApartmentRegisters}
             staffRole={staffRole}
           />
         );
@@ -5519,7 +5535,7 @@ function AdminPortal() {
           <>
             <AdminElectricityMetersRegister
               supabase={supabase}
-              properties={properties}
+              properties={propertiesForApartmentRegisters}
               canOperate
               focusMeterId={elDetailMeterId}
               listScrollRef={elMetersListScrollRef}
@@ -6075,7 +6091,7 @@ function AdminPortal() {
             {elReadingNotice ? <p className="text-sm text-accent">{elReadingNotice}</p> : null}
             <AdminElectricityReadingsRegister
               supabase={supabase}
-              properties={properties}
+              properties={propertiesForApartmentRegisters}
               canOperate
               canSubmit={canElSubmit}
               refreshSignal={elReadingsRefreshSignal}
@@ -6097,7 +6113,7 @@ function AdminPortal() {
               {canElSubmit ? (
                 <AdminElectricityReadingSubmitForm
                   mode="picker"
-                  properties={properties}
+                  properties={propertiesForApartmentRegisters}
                   propertyId={
                     meterForm.property_id ? Number(meterForm.property_id) : ''
                   }
@@ -6178,7 +6194,7 @@ function AdminPortal() {
               {canElSubmit && elRowSubmit ? (
                 <AdminElectricityReadingSubmitForm
                   mode="locked"
-                  properties={properties}
+                  properties={propertiesForApartmentRegisters}
                   propertyId={elRowSubmit.propertyId}
                   onPropertyChange={() => undefined}
                   meters={
@@ -6247,7 +6263,7 @@ function AdminPortal() {
         const historyPanel = (
           <AdminElectricityHistoryWorkplace
             supabase={supabase}
-            properties={properties}
+            properties={propertiesForApartmentRegisters}
             canOperate={showElectricity}
             staffRole={staffRole}
             staffActive={staffActive}
@@ -6271,7 +6287,7 @@ function AdminPortal() {
         return (
           <AdminElectricity
             supabase={supabase}
-            properties={properties}
+            properties={propertiesForApartmentRegisters}
             canFinance={showElectricityFinance}
             electricityMode={electricityMode}
             canChangeElectricityMode={canChangeElMode}
@@ -7700,7 +7716,7 @@ function AdminPortal() {
             ) : null}
             <AdminSupportFeeWorkplace
               supabase={supabase}
-              properties={properties}
+              properties={propertiesForApartmentRegisters}
               staffRole={staffRole}
               staffActive={staffActive}
               supportFeeMissing={supportFeeMissing}

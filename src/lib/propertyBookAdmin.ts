@@ -126,6 +126,12 @@ export type PropertyBookListRow = {
   ideal_parts_percent: number | null;
   ownership_type: string | null;
   owner_count: number;
+  /** Active Book owners for the apartment row (all of them — not first-only). */
+  owners?: Array<{
+    id: number;
+    email?: string | null;
+    display_name?: string | null;
+  }> | null;
   /** Primary phone(s) of active owners (joined when several). */
   owner_phone?: string | null;
   /** Additional phone(s) of active owners (joined when several). */

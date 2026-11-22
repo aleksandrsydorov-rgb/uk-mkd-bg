@@ -109,6 +109,33 @@ export function apartmentBookOwnersSearchBlob(
     .toLowerCase();
 }
 
+/**
+ * Plain multi-line label for apartment owner cells (name + email per owner).
+ * Use with CSS `whitespace-pre-line` so each owner stays on its own lines.
+ */
+export function formatApartmentOwnersMultiline(
+  owners: ApartmentBookOwnerRow[] | undefined,
+  unnamedFallback: string,
+): string | null {
+  if (!owners?.length) return null;
+  return owners
+    .map((o) => {
+      const name = apartmentBookOwnerDisplayName(o, unnamedFallback);
+      const email = trim(o.email);
+      return email ? `${name}\n${email}` : name;
+    })
+    .join('\n');
+}
+
+/** Compact single-line fallback (search / titles): «Name · Name2». */
+export function formatApartmentOwnersInline(
+  owners: ApartmentBookOwnerRow[] | undefined,
+  unnamedFallback: string,
+): string | null {
+  if (!owners?.length) return null;
+  return owners.map((o) => apartmentBookOwnerDisplayName(o, unnamedFallback)).join(' · ');
+}
+
 export function parseApartmentBookOwnerRows(data: unknown): ApartmentBookOwnerRow[] {
   if (!Array.isArray(data)) return [];
   const out: ApartmentBookOwnerRow[] = [];

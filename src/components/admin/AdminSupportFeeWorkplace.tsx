@@ -2050,7 +2050,7 @@ export function AdminSupportFeeWorkplace({
                         <td className={adminTableCellClass}>
                           {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
                         </td>
-                        <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
+                        <td className={`${adminTableCellClass} whitespace-pre-line break-words`}>{row.ownerName ?? '—'}</td>
                         {includeArea ? (
                           <td className={`${adminTableCellClass} text-right tabular-nums`}>
                             {row.areaSqm == null ? '—' : row.areaSqm.toFixed(2)}
@@ -2566,7 +2566,7 @@ export function AdminSupportFeeWorkplace({
                       {formatSupportFeeSectionBlock(row.sectionCode, row.blockCode)}
                     </td>
                     <td className={`${cellPad} text-left`}>
-                      <span className="break-words">{row.ownerName ?? '—'}</span>
+                      <span className="break-words whitespace-pre-line">{row.ownerName ?? '—'}</span>
                     </td>
                     <td className={moneyCell}>
                       {row.areaSqm == null ? '—' : formatMoneyNumber(Number(row.areaSqm), locale)}
@@ -2611,7 +2611,7 @@ export function AdminSupportFeeWorkplace({
                 <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
                   <div>
                     <dt className="text-xs text-muted">{t('form.colOwner')}</dt>
-                    <dd className="break-words">{row.ownerName ?? '—'}</dd>
+                    <dd className="break-words whitespace-pre-line">{row.ownerName ?? '—'}</dd>
                   </div>
                   <div>
                     <dt className="text-xs text-muted">{t('admin.feeAreaSqm')}</dt>

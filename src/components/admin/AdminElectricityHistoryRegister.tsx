@@ -274,7 +274,9 @@ export function AdminElectricityHistoryRegister({
                         {formatSectionBlock(row.sectionCode, row.blockCode)}
                       </td>
                       <td className={adminTableCellClass}>
-                        {row.ownerName?.trim() ? row.ownerName : '—'}
+                        <span className="whitespace-pre-line break-words">
+                          {row.ownerName?.trim() ? row.ownerName : '—'}
+                        </span>
                       </td>
                       <td className={`${adminTableCellClass} tabular-nums`}>
                         {row.lastEventDate

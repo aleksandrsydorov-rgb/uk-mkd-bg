@@ -668,7 +668,9 @@ export function AdminSupportFeeAnnual({
               return (
                 <tr key={p.id} className={adminTableRowClass}>
                   <td className={adminTableCellClass}>№ {p.apartment_number}</td>
-                  <td className={adminTableCellClass}>{p.owner_name ?? '—'}</td>
+                  <td className={`${adminTableCellClass} whitespace-pre-line break-words`}>
+                    {p.owner_name ?? '—'}
+                  </td>
                   <td className={`${adminTableCellClass} tabular-nums`}>
                     {a
                       ? formatEurAmount(a.base_amount, locale)

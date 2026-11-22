@@ -552,7 +552,9 @@ export function AdminServiceLock({
                         <p className="text-sm font-semibold text-foreground">
                           № {row.apartment_number}
                         </p>
-                        <p className="truncate text-xs text-muted">{row.owner_name || '—'}</p>
+                        <p className="whitespace-pre-line break-words text-xs text-muted">
+                          {row.owner_name || '—'}
+                        </p>
                       </div>
                       <StatusBadge label={t('admin.serviceLockActive')} tone="danger" />
                     </div>

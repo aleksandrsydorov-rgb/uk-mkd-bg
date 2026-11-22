@@ -416,7 +416,9 @@ export function AdminInternetConnectionsWorkplace({
                     <td className={`${adminTableCellClass} text-center`}>
                       {formatSectionBlock(row.sectionCode, row.blockCode) || '—'}
                     </td>
-                    <td className={adminTableCellClass}>{row.ownerName?.trim() || '—'}</td>
+                    <td className={`${adminTableCellClass} whitespace-pre-line break-words`}>
+                      {row.ownerName?.trim() || '—'}
+                    </td>
                     <td className={`${adminTableCellClass} text-center`}>
                       <StatusBadge
                         label={

@@ -1049,7 +1049,7 @@ export function AdminUtilityFinanceWorkplace({
                     <td className={adminTableCellClass}>
                       {formatSectionBlock(row.sectionCode, row.blockCode)}
                     </td>
-                    <td className={adminTableCellClass}>{row.ownerName ?? '—'}</td>
+                    <td className={`${adminTableCellClass} whitespace-pre-line break-words`}>{row.ownerName ?? '—'}</td>
                     <td className={`${adminTableCellClass} tabular-nums`}>
                       {row.previousM3 == null ? '—' : formatM3(row.previousM3, locale)}
                     </td>
@@ -1154,7 +1154,7 @@ export function AdminUtilityFinanceWorkplace({
                         {formatSectionBlock(row.sectionCode, row.blockCode)}
                       </td>
                       <td className={`${elCellLeft} break-words whitespace-normal`}>
-                        {row.ownerName ?? '—'}
+                        <span className="whitespace-pre-line break-words">{row.ownerName ?? '—'}</span>
                       </td>
                       <td className={elCellCenter}>
                         {row.previousDay == null ? '—' : formatKwh(row.previousDay, locale)}
@@ -1366,7 +1366,7 @@ export function AdminUtilityFinanceWorkplace({
                         {formatSectionBlock(row.sectionCode, row.blockCode) || '—'}
                       </td>
                       <td className={`${adminTableCellClass} break-words text-left whitespace-normal`}>
-                        {row.ownerName ?? '—'}
+                        <span className="whitespace-pre-line break-words">{row.ownerName ?? '—'}</span>
                       </td>
                       <td className={`${adminTableCellClass} text-center`}>
                         <StatusBadge

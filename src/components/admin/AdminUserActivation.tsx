@@ -37,6 +37,7 @@ import {
   formatActivationPercent,
   inviteUserActivationLink,
   resolveUserActivationLinkInviteAction,
+  effectiveUserActivationLinkState,
   revokePropertyOwnerCabinetAccess,
   activationStateTone,
   type UserActivationActivationApartmentRow,
@@ -617,22 +618,25 @@ export function AdminUserActivation({
           </thead>
           <tbody>
             {links.map((row) => {
-              const effectiveRow =
-                inviteSentLocal[row.registry_people_id] &&
-                (row.link_state === 'NOT_INVITED' || row.link_state === 'ACCESS_REVOKED')
-                  ? { ...row, link_state: 'INVITE_SENT' as const, has_pending_invite: true }
-                  : row;
+              const effectiveState = effectiveUserActivationLinkState({
+                ...row,
+                inviteSentLocal: Boolean(inviteSentLocal[row.registry_people_id]),
+              });
+              const effectiveRow = {
+                ...row,
+                link_state: effectiveState,
+                has_pending_invite:
+                  row.has_pending_invite ||
+                  effectiveState === 'INVITE_SENT' ||
+                  Boolean(inviteSentLocal[row.registry_people_id]),
+              };
               const action = resolveUserActivationLinkInviteAction(effectiveRow);
               const gateReason =
                 action.kind === 'invite' && !action.enabled && action.blockReason
                   ? blockReasonText(action.blockReason, row)
                   : null;
               const rowErr = inviteRowError[row.registry_people_id] ?? null;
-              const stateForBadge =
-                inviteSentLocal[row.registry_people_id] &&
-                (row.link_state === 'NOT_INVITED' || row.link_state === 'ACCESS_REVOKED')
-                  ? 'INVITE_SENT'
-                  : row.link_state;
+              const stateForBadge = effectiveState;
               return (
                 <tr
                   key={`${row.property_id}-${row.registry_people_id}`}
@@ -978,8 +982,8 @@ export function AdminUserActivation({
                     </td>
                     <td className={CELL}>
                       <StatusBadge
-                        tone={activationStateTone(row.link_state)}
-                        label={linkStateLabel(row.link_state)}
+                        tone={activationStateTone(effectiveUserActivationLinkState(row))}
+                        label={linkStateLabel(effectiveUserActivationLinkState(row))}
                       />
                     </td>
                   </tr>

@@ -903,6 +903,11 @@ function AdminPortal() {
   /** Deep-link into Property Book card by stable property id (not apartment number). */
   const [bookFocusPropertyId, setBookFocusPropertyId] = useState<number | ''>('');
   const [bookFocusToken, setBookFocusToken] = useState(0);
+  /**
+   * Book card overlay over User Activation (same AdminPropertyBook card, no section switch).
+   */
+  const [uaBookOverlayPropertyId, setUaBookOverlayPropertyId] = useState<number | ''>('');
+  const [uaBookOverlayToken, setUaBookOverlayToken] = useState(0);
   /** After Book card opened from apartments, close returns here. */
   const [bookReturn, setBookReturn] = useState<
     null | { kind: 'apartment-card' | 'apartments-list' | 'user-activation'; propertyId: number }
@@ -2768,6 +2773,7 @@ function AdminPortal() {
     if (!ret) {
       return;
     }
+    // Legacy path: UA used to navigate into Book; overlay mode no longer sets this.
     if (ret.kind === 'user-activation') {
       navigateAdminSection('активация');
       return;
@@ -2780,6 +2786,16 @@ function AdminPortal() {
       }
     }
     navigateAdminSection('квартиры');
+  }
+
+  function openUaBookOverlay(propertyId: number) {
+    if (!Number.isFinite(propertyId) || propertyId <= 0) return;
+    setUaBookOverlayPropertyId(propertyId);
+    setUaBookOverlayToken((n) => n + 1);
+  }
+
+  function closeUaBookOverlay() {
+    setUaBookOverlayPropertyId('');
   }
 
   function startEditProp(p: Property) {
@@ -7293,26 +7309,24 @@ function AdminPortal() {
           );
         }
         return (
-          <AdminUserActivation
-            supabase={supabase}
-            staffRole={staffRole}
-            onOpenBook={(propertyId) => {
-              setBookReturn({ kind: 'user-activation', propertyId });
-              setBookFocusPropertyId(propertyId);
-              setBookFocusToken((n) => n + 1);
-              // Prefer live window search so uaTab/uaQ/… written via replaceState survive Book round-trip.
-              const live =
-                typeof window !== 'undefined'
-                  ? window.location.search.replace(/^\?/, '')
-                  : searchParams.toString();
-              const params = new URLSearchParams(live);
-              params.set('section', 'книга');
-              params.delete('tab');
-              params.delete('property');
-              clearApartmentCardParams(params);
-              router.push(`${pathname}?${params.toString()}`, { scroll: false });
-            }}
-          />
+          <>
+            <AdminUserActivation
+              supabase={supabase}
+              staffRole={staffRole}
+              onOpenBook={openUaBookOverlay}
+            />
+            {uaBookOverlayPropertyId !== '' ? (
+              <AdminPropertyBook
+                presentation="cardOverlay"
+                supabase={supabase}
+                properties={properties}
+                staffRole={staffRole}
+                focusPropertyId={uaBookOverlayPropertyId}
+                focusToken={uaBookOverlayToken}
+                onDeepLinkCardClose={closeUaBookOverlay}
+              />
+            ) : null}
+          </>
         );
 
       case 'начальная_настройка':

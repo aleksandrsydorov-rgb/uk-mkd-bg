@@ -404,6 +404,7 @@ export function AdminPropertyBook({
   focusPropertyId = '',
   focusToken = 0,
   onDeepLinkCardClose,
+  presentation = 'full',
 }: {
   supabase: SupabaseClient<Database>;
   properties: PropertyOption[];
@@ -414,7 +415,14 @@ export function AdminPropertyBook({
   focusToken?: number;
   /** When the deep-linked card closes, return the user to apartments. */
   onDeepLinkCardClose?: () => void;
+  /**
+   * `full` — registry + card (default Book section).
+   * `cardOverlay` — same card modal only, for embedding over another admin section
+   * (e.g. User Activation) without navigating to Book.
+   */
+  presentation?: 'full' | 'cardOverlay';
 }) {
+  const cardOnly = presentation === 'cardOverlay';
   const { t, locale } = useI18n();
   const { confirm, dialog } = useAppConfirm(t('common.close'));
   const canSee = canSeePropertyBookAdmin(staffRole);
@@ -706,8 +714,9 @@ export function AdminPropertyBook({
   }, [supabase, t]);
 
   useEffect(() => {
-    if (canSee) void load();
-  }, [canSee, load]);
+    // Overlay mode opens one card via RPC; skip registry list fetch.
+    if (canSee && !cardOnly) void load();
+  }, [canSee, load, cardOnly]);
 
   // Invites tab: refresh mail readiness + invite list only — never create tokens/emails on open.
   useEffect(() => {
@@ -719,7 +728,7 @@ export function AdminPropertyBook({
 
   const deepLinkCardRef = useRef(false);
 
-  // Apartments Object-tab / list pencil: open exact Book card by property id (not apartment number).
+  // Apartments Object-tab / list pencil / UA overlay: open exact Book card by property id.
   useEffect(() => {
     if (focusPropertyId == null || focusPropertyId === '') return;
     const id = Number(focusPropertyId);
@@ -1660,7 +1669,8 @@ export function AdminPropertyBook({
     setInviteLink(null);
     setChangeLog([]);
     setInvites([]);
-    if (wasDeepLink) onDeepLinkCardClose?.();
+    // Overlay mode always notifies host; Book deep-link only when opened via focus.
+    if (cardOnly || wasDeepLink) onDeepLinkCardClose?.();
   }
 
   async function requestCloseImport() {
@@ -1856,8 +1866,10 @@ export function AdminPropertyBook({
     'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-45';
 
   return (
-    <div className="space-y-3">
+    <div className={cardOnly ? undefined : 'space-y-3'}>
       {dialog}
+      {!cardOnly ? (
+        <>
       {error && !importOpen && !inviteOpen && !selectedId ? (
         <AdminInlineAlert tone="danger">{error}</AdminInlineAlert>
       ) : null}
@@ -2418,6 +2430,8 @@ export function AdminPropertyBook({
           )}
         </div>
       </AdminModal>
+        </>
+      ) : null}
 
             <AdminModal
         open={Boolean(selectedId)}

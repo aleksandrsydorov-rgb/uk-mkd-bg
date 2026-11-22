@@ -598,7 +598,10 @@ export function AdminUserActivation({
                           className="!min-h-0 !px-2.5 !py-1 !text-xs"
                           disabled={busyKey != null || migrationNeeded || !action.enabled}
                           title={unavailable ?? undefined}
-                          onClick={() => void handleInvite(row)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleInvite(row);
+                          }}
                         >
                           {busyKey === `inv-${row.registry_people_id}`
                             ? t('common.saving')

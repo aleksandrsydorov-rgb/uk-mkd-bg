@@ -156,7 +156,8 @@ export function AdminUserActivation({
   onOpenBook?: (propertyId: number) => void;
 }) {
   const { t, locale } = useI18n();
-  const { ask, dialog } = useAppConfirm(t('common.close'));
+  // Hook API: boolean helper is named `confirm` (not `ask`). Same as AdminPropertyBook.
+  const { confirm, dialog } = useAppConfirm(t('common.close'));
   const canSee = canSeeUserActivationAdmin(staffRole);
   const initial = readUaParams();
 
@@ -358,8 +359,9 @@ export function AdminUserActivation({
   }
 
   async function handleRevoke(row: UserActivationLinkRow) {
+    if (busyKey != null) return;
     const apt = aptLabel(row, t);
-    const ok = await ask({
+    const ok = await confirm({
       title: t('admin.uaRevokeTitle'),
       description: t('admin.uaRevokeConfirm', { email: row.email, apt }),
       confirmLabel: t('admin.uaRevokeAction'),
@@ -368,7 +370,7 @@ export function AdminUserActivation({
     });
     if (!ok) return;
     const key = `rev-${row.registry_people_id}`;
-    if (busyKey) return;
+    if (busyKey != null) return;
     setBusyKey(key);
     setError(null);
     setSuccess(null);
@@ -683,15 +685,18 @@ export function AdminUserActivation({
                 <td className={CELL}>
                   <StatusBadge tone="success" label={t('admin.uaAccessHas')} />
                 </td>
-                <td
-                  className={CELL}
-                  onClick={(e) => e.stopPropagation()}
-                  onKeyDown={(e) => e.stopPropagation()}
-                >
+                  <td
+                    className={CELL}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  >
                   <AdminSecondaryButton
                     className="!min-h-0 !px-2.5 !py-1 !text-xs"
                     disabled={busyKey != null || migrationNeeded}
-                    onClick={() => void handleRevoke(row)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleRevoke(row);
+                    }}
                   >
                     {busyKey === `rev-${row.registry_people_id}`
                       ? t('common.saving')

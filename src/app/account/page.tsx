@@ -730,7 +730,14 @@ function AccountPageInner() {
           setPollVotes((voteRes.data as PollVote[]) ?? []);
         }
         if (tallyRes.error) {
-          if (!isMissingRelation(tallyRes.error, 'get_poll_tallies')) throw tallyRes.error;
+          const tallyMsg = String(tallyRes.error.message ?? '');
+          const softFailTally =
+            isMissingRelation(tallyRes.error, 'get_poll_tallies') ||
+            /owner or administration required|not allowed|not authorized|permission denied|42501/i.test(
+              tallyMsg,
+            );
+          // Guests cannot read poll tallies; do not banner the cabinet.
+          if (!softFailTally) throw tallyRes.error;
           setPollTallies([]);
         } else {
           setPollTallies((tallyRes.data as PollTallyAggregate[]) ?? []);
@@ -765,6 +772,7 @@ function AccountPageInner() {
         const supportTariffRes = await supabase.rpc('get_applicable_support_tariff', {
           p_billing_year: sofiaCalendarYear(),
         });
+        // Guests/non-owners: RPC returns 42501 "not allowed" — soft-fail, no banner.
         if (supportTariffRes.error) {
           setSupportRate(null);
         } else {
@@ -967,7 +975,20 @@ function AccountPageInner() {
         p_property_id: propertyId,
         p_utility: 'electricity',
       });
-      if (guestErr) throw guestErr;
+      // Guest meter RPC may deny when permissions omit meters — soft-fail, keep empty lists.
+      if (guestErr) {
+        const msg = String(guestErr.message ?? '');
+        if (/not authorized|permission denied|forbidden|42501|P0001/i.test(msg)) {
+          setElectricityMeters([]);
+          setMeterReadings({
+            electricity_day: [],
+            electricity_night: [],
+            cold_water: [],
+          });
+          return;
+        }
+        throw guestErr;
+      }
       const list = (Array.isArray(guestMeters) ? guestMeters : []) as Array<{
         meter_id?: string;
         meter_number?: string;

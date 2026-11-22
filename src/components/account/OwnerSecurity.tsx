@@ -189,7 +189,7 @@ export function OwnerSecurity({
 
       <form
         onSubmit={(e) => void handleCreate(e)}
-        className="space-y-3 rounded-[14px] border border-border bg-surface p-4 shadow-card"
+        className="space-y-3 rounded-xl border border-border bg-surface p-4"
       >
         <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
           {t('account.secNewRequest')}
@@ -320,7 +320,7 @@ export function OwnerSecurity({
         ) : null}
       </form>
 
-      <div className="rounded-[14px] border border-border bg-surface p-4 shadow-card">
+      <div className="rounded-xl border border-border bg-surface p-4">
         <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
           {t('account.secHistory')}
         </p>

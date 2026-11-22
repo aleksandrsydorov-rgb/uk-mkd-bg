@@ -221,7 +221,7 @@ export function OwnerElectricity({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-[14px] border border-border bg-surface shadow-card p-5 md:p-6">
+      <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
         <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
           {t('account.meterTabElectricity')}
         </p>
@@ -401,7 +401,7 @@ export function OwnerElectricity({
       </div>
 
       {!guestMode ? (
-        <div className="rounded-[14px] border border-border bg-surface shadow-card p-5 md:p-6">
+        <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
           <MeterReadingHistory
             utility="electricity"
             compact

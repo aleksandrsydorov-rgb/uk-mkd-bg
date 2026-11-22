@@ -152,60 +152,86 @@ export function PortalAcceptanceScreen() {
   }
 
   return (
-    <div className="legal-page">
-      <main className="legal-main">
-        <div className="mb-4 flex items-center justify-between gap-3">
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border bg-surface">
+        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3">
           <BrandMark compact showTagline={false} />
           <LanguageSwitcher />
         </div>
-        <h1>{status?.is_update ? t('legal.acceptUpdateTitle') : t('legal.acceptTitle')}</h1>
-        <p>{t('legal.acceptLead')}</p>
-        {stale ? <p className="legal-note">{t('legal.acceptStale')}</p> : null}
-        {error ? <p className="legal-note">{error}</p> : null}
-        {status ? (
-          <div className="legal-offers">
-            {status.terms ? (
-              <OfferRow
-                offer={status.terms}
-                statement={status.statements.accept_terms}
-                checked={terms}
-                required
-                onChange={setTerms}
-              />
-            ) : null}
-            {status.privacy ? (
-              <OfferRow
-                offer={status.privacy}
-                statement={status.statements.ack_privacy}
-                checked={privacy}
-                onChange={setPrivacy}
-              />
-            ) : null}
-            {status.house_rules ? (
-              <OfferRow
-                offer={status.house_rules}
-                statement={status.statements.ack_house_rules}
-                checked={rules}
-                onChange={setRules}
-              />
-            ) : null}
-            <button type="button" className="login-embed-submit" disabled={busy} onClick={() => void continueToCabinet()}>
-              {busy ? t('common.saving') : t('legal.acceptContinue')}
-            </button>
+      </header>
+      <main className="mx-auto max-w-2xl px-4 py-8">
+        <div className="space-y-4 rounded-2xl border border-border bg-surface p-5 md:p-6">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
+              {t('brand.name')}
+            </p>
+            <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">
+              {status?.is_update ? t('legal.acceptUpdateTitle') : t('legal.acceptTitle')}
+            </h1>
+            <p className="mt-2 text-sm text-secondary">{t('legal.acceptLead')}</p>
           </div>
-        ) : (
-          <p>{t('common.loading')}</p>
-        )}
-        <p className="legal-actions">
-          <Link href="/legal/operator">{t('legal.linkContacts')}</Link>
-          <button
-            type="button"
-            className="home-foot-nav-link"
-            onClick={() => void signOutFully(supabase).then(() => router.replace('/'))}
-          >
-            {t('legal.acceptLogout')}
-          </button>
-        </p>
+          {stale ? (
+            <p className="rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-sm">
+              {t('legal.acceptStale')}
+            </p>
+          ) : null}
+          {error ? (
+            <p className="rounded-xl border border-danger/25 bg-danger-bg px-3 py-2 text-sm text-danger">
+              {error}
+            </p>
+          ) : null}
+          {status ? (
+            <div className="legal-offers space-y-3">
+              {status.terms ? (
+                <OfferRow
+                  offer={status.terms}
+                  statement={status.statements.accept_terms}
+                  checked={terms}
+                  required
+                  onChange={setTerms}
+                />
+              ) : null}
+              {status.privacy ? (
+                <OfferRow
+                  offer={status.privacy}
+                  statement={status.statements.ack_privacy}
+                  checked={privacy}
+                  onChange={setPrivacy}
+                />
+              ) : null}
+              {status.house_rules ? (
+                <OfferRow
+                  offer={status.house_rules}
+                  statement={status.statements.ack_house_rules}
+                  checked={rules}
+                  onChange={setRules}
+                />
+              ) : null}
+              <button
+                type="button"
+                className="inline-flex rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                disabled={busy}
+                onClick={() => void continueToCabinet()}
+              >
+                {busy ? t('common.saving') : t('legal.acceptContinue')}
+              </button>
+            </div>
+          ) : (
+            <p className="text-sm text-muted">{t('common.loading')}</p>
+          )}
+          <p className="flex flex-wrap items-center gap-4 text-sm text-secondary">
+            <Link href="/legal/operator" className="underline underline-offset-2">
+              {t('legal.linkContacts')}
+            </Link>
+            <button
+              type="button"
+              className="underline underline-offset-2"
+              onClick={() => void signOutFully(supabase).then(() => router.replace('/'))}
+            >
+              {t('legal.acceptLogout')}
+            </button>
+          </p>
+        </div>
       </main>
       <PublicFooter cabinetHref="/" />
     </div>

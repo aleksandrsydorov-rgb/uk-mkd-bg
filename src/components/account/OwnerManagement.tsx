@@ -328,7 +328,7 @@ export function OwnerManagement({
         <div className="space-y-3">
           <SectionHeader title={t('account.expensesTitle')} secondary={t('account.expLead')} />
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="rounded-[14px] border border-border bg-surface px-4 py-3">
+            <div className="rounded-xl border border-border bg-surface px-4 py-3">
               <p className="text-xs text-muted">{expenseYear}</p>
               <p className="mt-1 text-[11px] text-secondary">{t('account.expTotal')}</p>
               <p className="text-lg font-semibold tabular-nums">{formatEur(yearTotal)}</p>
@@ -371,7 +371,7 @@ export function OwnerManagement({
       ) : null}
 
       {tab === 'чат' ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-border bg-surface md:min-h-[min(36rem,calc(100dvh-14rem))]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface md:min-h-[min(36rem,calc(100dvh-14rem))]">
           <div className="shrink-0 border-b border-border px-4 py-2.5">
             <p className="text-sm font-semibold">{t('account.tabChat')}</p>
             <p className="truncate text-xs text-muted">

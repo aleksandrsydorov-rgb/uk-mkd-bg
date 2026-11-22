@@ -287,97 +287,104 @@ function InviteAcceptInner() {
           <LanguageSwitcher />
         </div>
       </header>
-      <main className="mx-auto max-w-lg space-y-4 px-4 py-8">
-        <h1 className="text-xl font-semibold">{t('invite.title')}</h1>
-        {loading ? <p className="text-sm text-muted">{t('common.loading')}</p> : null}
-        {error ? (
-          <div className="rounded-xl border border-danger/25 bg-danger-bg px-4 py-3 text-sm text-danger">
-            {error}
-          </div>
-        ) : null}
-        {info ? (
-          <div className="rounded-xl border border-success/25 bg-success-bg px-4 py-3 text-sm">
-            {info}
-          </div>
-        ) : null}
-        {canShowRegister ? (
-          <>
-            <p className="text-sm text-secondary">
-              {t('invite.lead', { email, apt: apartment || '—' })}
+      <main className="mx-auto max-w-lg px-4 py-8">
+        <div className="space-y-4 rounded-2xl border border-border bg-surface p-5 md:p-6">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
+              {t('brand.name')}
             </p>
-            {!needOtp ? (
-              <form onSubmit={(e) => void handleRegister(e)} className="space-y-3">
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('invite.password')}
-                  <input
-                    type="password"
-                    className="w-full min-h-10 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    autoComplete="new-password"
-                    required
-                  />
-                </label>
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('invite.password2')}
-                  <input
-                    type="password"
-                    className="w-full min-h-10 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-                    value={password2}
-                    onChange={(e) => setPassword2(e.target.value)}
-                    autoComplete="new-password"
-                    required
-                  />
-                </label>
-                <p className="text-xs text-secondary">
-                  {t('legal.privacyFormNote')}{' '}
-                  <Link href="/legal/privacy" className="underline underline-offset-2">
-                    {t('legal.linkPrivacy')}
-                  </Link>
-                </p>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="inline-flex rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-                >
-                  {busy ? t('common.saving') : t('invite.submit')}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={(e) => void handleVerifyOtp(e)} className="space-y-3">
-                <p className="text-sm text-secondary">{t('invite.authOtpHint')}</p>
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('invite.otp')}
-                  <input
-                    className="w-full min-h-10 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value)}
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    required
-                  />
-                </label>
-                <div className="flex flex-wrap gap-3">
+            <h1 className="mt-1 text-xl font-semibold tracking-tight">{t('invite.title')}</h1>
+          </div>
+          {loading ? <p className="text-sm text-muted">{t('common.loading')}</p> : null}
+          {error ? (
+            <div className="rounded-xl border border-danger/25 bg-danger-bg px-4 py-3 text-sm text-danger">
+              {error}
+            </div>
+          ) : null}
+          {info ? (
+            <div className="rounded-xl border border-success/25 bg-success-bg px-4 py-3 text-sm">
+              {info}
+            </div>
+          ) : null}
+          {canShowRegister ? (
+            <>
+              <p className="text-sm text-secondary">
+                {t('invite.lead', { email, apt: apartment || '—' })}
+              </p>
+              {!needOtp ? (
+                <form onSubmit={(e) => void handleRegister(e)} className="space-y-3">
+                  <label className="grid gap-1 text-sm text-secondary">
+                    {t('invite.password')}
+                    <input
+                      type="password"
+                      className="w-full min-h-10 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      autoComplete="new-password"
+                      required
+                    />
+                  </label>
+                  <label className="grid gap-1 text-sm text-secondary">
+                    {t('invite.password2')}
+                    <input
+                      type="password"
+                      className="w-full min-h-10 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                      value={password2}
+                      onChange={(e) => setPassword2(e.target.value)}
+                      autoComplete="new-password"
+                      required
+                    />
+                  </label>
+                  <p className="text-xs text-secondary">
+                    {t('legal.privacyFormNote')}{' '}
+                    <Link href="/legal/privacy" className="underline underline-offset-2">
+                      {t('legal.linkPrivacy')}
+                    </Link>
+                  </p>
                   <button
                     type="submit"
                     disabled={busy}
                     className="inline-flex rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                   >
-                    {busy ? t('common.saving') : t('invite.verifyOtp')}
+                    {busy ? t('common.saving') : t('invite.submit')}
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleResendConfirmation()}
-                    className="inline-flex rounded-full border border-border px-4 py-2 text-sm font-medium text-foreground disabled:opacity-50"
-                  >
-                    {t('invite.resendOtp')}
-                  </button>
-                </div>
-              </form>
-            )}
-          </>
-        ) : null}
+                </form>
+              ) : (
+                <form onSubmit={(e) => void handleVerifyOtp(e)} className="space-y-3">
+                  <p className="text-sm text-secondary">{t('invite.authOtpHint')}</p>
+                  <label className="grid gap-1 text-sm text-secondary">
+                    {t('invite.otp')}
+                    <input
+                      className="w-full min-h-10 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value)}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      required
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="inline-flex rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                    >
+                      {busy ? t('common.saving') : t('invite.verifyOtp')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleResendConfirmation()}
+                      className="inline-flex rounded-full border border-border px-4 py-2 text-sm font-medium text-foreground disabled:opacity-50"
+                    >
+                      {t('invite.resendOtp')}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </>
+          ) : null}
+        </div>
       </main>
     </div>
   );

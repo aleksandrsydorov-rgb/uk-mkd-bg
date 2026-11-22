@@ -201,18 +201,35 @@ export function OwnerOnboardingScreen() {
   }
 
   return (
-    <div className="legal-page">
-      <main className="legal-main">
-        <div className="mb-4 flex items-center justify-between gap-3">
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border bg-surface">
+        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3">
           <BrandMark compact showTagline={false} />
           <LanguageSwitcher />
         </div>
-        <h1>{t('onboarding.title')}</h1>
-        <p>{t('onboarding.lead')}</p>
-        {loading ? <p>{t('common.loading')}</p> : null}
-        {error ? <p className="legal-note">{error}</p> : null}
+      </header>
+      <main className="mx-auto max-w-2xl px-4 py-8">
+        <div className="space-y-4 rounded-2xl border border-border bg-surface p-5 md:p-6">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
+              {t('brand.name')}
+            </p>
+            <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">
+              {t('onboarding.title')}
+            </h1>
+            <p className="mt-2 text-sm text-secondary">{t('onboarding.lead')}</p>
+          </div>
+        {loading ? <p className="text-sm text-muted">{t('common.loading')}</p> : null}
+        {error ? (
+          <p className="rounded-xl border border-danger/25 bg-danger-bg px-3 py-2 text-sm text-danger">
+            {error}
+          </p>
+        ) : null}
         {ukBlocked ? (
-          <p className="legal-note" data-testid="onboarding-uk-only">
+          <p
+            className="rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-foreground"
+            data-testid="onboarding-uk-only"
+          >
             {t('onboarding.ukOnlyFields')}
             {ukFields.length > 0
               ? ` ${t('onboarding.ukOnlyFieldList', {
@@ -238,7 +255,7 @@ export function OwnerOnboardingScreen() {
               const emailLocked = Boolean((p.email ?? '').trim());
               const phoneLocked = Boolean((p.phone ?? '').trim());
               return (
-                <section key={p.property_id} className="space-y-3 rounded-xl border border-border bg-surface p-4">
+                <section key={p.property_id} className="space-y-3 rounded-xl border border-border bg-background p-4">
                   <h2 className="text-base font-semibold text-foreground">{propertyHeading(p, t)}</h2>
                   <p className="text-xs text-secondary">{t('onboarding.readOnlyHint')}</p>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -332,21 +349,28 @@ export function OwnerOnboardingScreen() {
                 </section>
               );
             })}
-            <button type="submit" className="login-embed-submit" disabled={busy || ukBlocked}>
+            <button
+              type="submit"
+              className="inline-flex rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              disabled={busy || ukBlocked}
+            >
               {busy ? t('common.saving') : t('onboarding.saveContinue')}
             </button>
           </form>
         ) : null}
-        <p className="legal-actions">
-          <Link href="/legal/operator">{t('legal.linkContacts')}</Link>
+        <p className="flex flex-wrap items-center gap-4 text-sm text-secondary">
+          <Link href="/legal/operator" className="underline underline-offset-2">
+            {t('legal.linkContacts')}
+          </Link>
           <button
             type="button"
-            className="home-foot-nav-link"
+            className="underline underline-offset-2"
             onClick={() => void signOutFully(supabase).then(() => router.replace('/'))}
           >
             {t('legal.acceptLogout')}
           </button>
         </p>
+        </div>
       </main>
       <PublicFooter cabinetHref="/" />
     </div>

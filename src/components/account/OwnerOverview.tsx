@@ -8,7 +8,7 @@ import { isMissingRelation, isPollAcceptingVotes, type Poll, type PollVote } fro
 import { isUpcomingMeeting, type GeneralMeeting, type MeetingDecision } from '@/lib/buildingDocuments';
 import { displayElectricityMeterNumber, type ElectricityMeter } from '@/lib/electricity';
 import type { FinanceTab, MeterTab } from '@/components/account/OwnerUtilities';
-import { ApartmentPicker } from '@/components/ApartmentPicker';
+import { formatOwnerApartmentContext } from '@/components/account/ownerUi';
 import type { SupportFeeAssessment } from '@/lib/supportFeeAnnual';
 import { formatEurAmount } from '@/lib/supportFeeAnnual';
 import { formatOwnerDate } from '@/lib/ownerFormat';
@@ -47,8 +47,6 @@ function amountClass(balance: number) {
 export function OwnerOverview({
   supabase,
   property,
-  properties,
-  onSelectProperty,
   waterEnabled,
   electricityEnabled,
   capitalEnabled = true,
@@ -89,9 +87,9 @@ export function OwnerOverview({
     apartment_number: string | number | null;
     area_sqm?: number | null;
     floor?: number | null;
+    section_code?: string | null;
+    block_code?: string | null;
   };
-  properties: Array<{ id: number; apartment_number: string | number; area_sqm: number | null }>;
-  onSelectProperty: (id: number) => void;
   waterEnabled: boolean;
   electricityEnabled: boolean;
   capitalEnabled?: boolean;
@@ -138,10 +136,14 @@ export function OwnerOverview({
   const showMeetings = !guestLimited && meetingsEnabled;
   const showDocuments = !guestLimited && documentsEnabled;
   const [extrasLoading, setExtrasLoading] = useState(true);
-  const [waterBalance, setWaterBalance] = useState<UtilityBalance>(emptyBalance());
-  const [electricityBalance, setElectricityBalance] = useState<UtilityBalance>(emptyBalance());
-  const [capitalBalance, setCapitalBalance] = useState<UtilityBalance>(emptyBalance());
-  const [internetBalance, setInternetBalance] = useState<UtilityBalance>(emptyBalance());
+  const [waterBalance, setWaterBalance] = useState<UtilityBalance | null>(null);
+  const [electricityBalance, setElectricityBalance] = useState<UtilityBalance | null>(null);
+  const [capitalBalance, setCapitalBalance] = useState<UtilityBalance | null>(null);
+  const [internetBalance, setInternetBalance] = useState<UtilityBalance | null>(null);
+  const [waterLoadFailed, setWaterLoadFailed] = useState(false);
+  const [electricityLoadFailed, setElectricityLoadFailed] = useState(false);
+  const [capitalLoadFailed, setCapitalLoadFailed] = useState(false);
+  const [internetLoadFailed, setInternetLoadFailed] = useState(false);
   const [waterMeter, setWaterMeter] = useState<WaterMeter | null>(null);
   const [lastWater, setLastWater] = useState<WaterReading | null>(null);
   const [upcomingMeeting, setUpcomingMeeting] = useState<GeneralMeeting | null>(null);
@@ -149,14 +151,18 @@ export function OwnerOverview({
 
   const loadExtras = useCallback(async () => {
     setExtrasLoading(true);
+    setWaterLoadFailed(false);
+    setElectricityLoadFailed(false);
+    setCapitalLoadFailed(false);
+    setInternetLoadFailed(false);
     try {
       if (guestLimited) {
         setUpcomingMeeting(null);
         setLatestDecision(null);
-        setCapitalBalance(emptyBalance());
-        setInternetBalance(emptyBalance());
-        setWaterBalance(emptyBalance());
-        setElectricityBalance(emptyBalance());
+        setCapitalBalance(null);
+        setInternetBalance(null);
+        setWaterBalance(null);
+        setElectricityBalance(null);
         setWaterMeter(null);
         setLastWater(null);
         return;
@@ -191,22 +197,34 @@ export function OwnerOverview({
       if (showCapital) {
         jobs.push(
           Promise.resolve(supabase.rpc('get_capital_repair_balance', { p_property_id: property.id })).then((capRes) => {
-            if (!capRes.error) setCapitalBalance(firstBalance(capRes.data as UtilityBalance[] | null));
-            else setCapitalBalance(emptyBalance());
+            if (!capRes.error) {
+              setCapitalBalance(firstBalance(capRes.data as UtilityBalance[] | null));
+              setCapitalLoadFailed(false);
+            } else {
+              setCapitalBalance(null);
+              setCapitalLoadFailed(true);
+            }
           }),
         );
       } else {
-        setCapitalBalance(emptyBalance());
+        setCapitalBalance(null);
+        setCapitalLoadFailed(false);
       }
       if (showInternet) {
         jobs.push(
           Promise.resolve(supabase.rpc('get_internet_balance', { p_property_id: property.id })).then((netRes) => {
-            if (!netRes.error) setInternetBalance(firstBalance(netRes.data as UtilityBalance[] | null));
-            else setInternetBalance(emptyBalance());
+            if (!netRes.error) {
+              setInternetBalance(firstBalance(netRes.data as UtilityBalance[] | null));
+              setInternetLoadFailed(false);
+            } else {
+              setInternetBalance(null);
+              setInternetLoadFailed(true);
+            }
           }),
         );
       } else {
-        setInternetBalance(emptyBalance());
+        setInternetBalance(null);
+        setInternetLoadFailed(false);
       }
       if (showWater) {
         jobs.push(
@@ -234,31 +252,47 @@ export function OwnerOverview({
               ? readings.filter((r) => r.meter_id === (meterRes.data as WaterMeter).id)
               : readings;
             setLastWater(lastActiveReading(scoped));
-            if (!waterBalRes.error) setWaterBalance(firstBalance(waterBalRes.data as UtilityBalance[] | null));
-            else setWaterBalance(emptyBalance());
+            if (!waterBalRes.error) {
+              setWaterBalance(firstBalance(waterBalRes.data as UtilityBalance[] | null));
+              setWaterLoadFailed(false);
+            } else {
+              setWaterBalance(null);
+              setWaterLoadFailed(true);
+            }
           })(),
         );
       } else {
-        setWaterBalance(emptyBalance());
+        setWaterBalance(null);
+        setWaterLoadFailed(false);
         setWaterMeter(null);
         setLastWater(null);
       }
       if (showElectricity) {
         jobs.push(
           Promise.resolve(supabase.rpc('get_electricity_balance', { p_property_id: property.id })).then((elRes) => {
-            if (!elRes.error) setElectricityBalance(firstBalance(elRes.data as UtilityBalance[] | null));
-            else setElectricityBalance(emptyBalance());
+            if (!elRes.error) {
+              setElectricityBalance(firstBalance(elRes.data as UtilityBalance[] | null));
+              setElectricityLoadFailed(false);
+            } else {
+              setElectricityBalance(null);
+              setElectricityLoadFailed(true);
+            }
           }),
         );
       } else {
-        setElectricityBalance(emptyBalance());
+        setElectricityBalance(null);
+        setElectricityLoadFailed(false);
       }
       await Promise.all(jobs);
     } catch {
-      setWaterBalance(emptyBalance());
-      setElectricityBalance(emptyBalance());
-      setCapitalBalance(emptyBalance());
-      setInternetBalance(emptyBalance());
+      setWaterBalance(null);
+      setElectricityBalance(null);
+      setCapitalBalance(null);
+      setInternetBalance(null);
+      setWaterLoadFailed(true);
+      setElectricityLoadFailed(true);
+      setCapitalLoadFailed(true);
+      setInternetLoadFailed(true);
       setWaterMeter(null);
       setLastWater(null);
     } finally {
@@ -280,10 +314,25 @@ export function OwnerOverview({
   }, [loadExtras]);
 
   const supportNet = supportDebt > 0 ? supportDebt : supportOver > 0 ? -supportOver : 0;
-  const waterDebt = Number(waterBalance.balance_eur);
-  const electricityDebt = Number(electricityBalance.balance_eur);
-  const capitalDebt = Number(capitalBalance.balance_eur);
-  const internetDebt = Number(internetBalance.balance_eur);
+  const waterDebt = waterBalance != null ? Number(waterBalance.balance_eur) : null;
+  const electricityDebt = electricityBalance != null ? Number(electricityBalance.balance_eur) : null;
+  const capitalDebt = capitalBalance != null ? Number(capitalBalance.balance_eur) : null;
+  const internetDebt = internetBalance != null ? Number(internetBalance.balance_eur) : null;
+
+  function kpiAmount(debt: number | null, failed: boolean) {
+    if (extrasLoading) return t('common.loading');
+    if (failed || debt == null) return '—';
+    return formatEur(Math.abs(debt));
+  }
+  function kpiStatus(debt: number | null, failed: boolean) {
+    if (extrasLoading) return '—';
+    if (failed || debt == null) return '—';
+    return statusLabel(debt, t);
+  }
+  function kpiAmountClass(debt: number | null, failed: boolean) {
+    if (extrasLoading || failed || debt == null) return 'text-muted';
+    return amountClass(debt);
+  }
 
   const activePolls = useMemo(() => polls.filter((p) => isPollAcceptingVotes(p)), [polls]);
   const unvotedPolls = useMemo(
@@ -306,6 +355,7 @@ export function OwnerOverview({
         ? t('account.tenants')
         : null;
 
+  const aptIdentity = formatOwnerApartmentContext(property, t);
   const heroMeta = [
     property.area_sqm != null ? `${Number(property.area_sqm).toFixed(1)} ${t('common.sqm')}` : null,
     property.floor != null ? t('account.floorN', { n: property.floor }) : null,
@@ -322,7 +372,7 @@ export function OwnerOverview({
       onClick: () => onOpenFinance('support'),
     });
   }
-  if (showWater && waterDebt > 0) {
+  if (showWater && waterDebt != null && waterDebt > 0) {
     attention.push({
       key: 'water',
       title: t('account.financeTabWater'),
@@ -330,7 +380,7 @@ export function OwnerOverview({
       onClick: () => onOpenFinance('water'),
     });
   }
-  if (showElectricity && electricityDebt > 0) {
+  if (showElectricity && electricityDebt != null && electricityDebt > 0) {
     attention.push({
       key: 'electricity',
       title: t('account.financeTabElectricity'),
@@ -338,7 +388,7 @@ export function OwnerOverview({
       onClick: () => onOpenFinance('electricity'),
     });
   }
-  if (showCapital && capitalDebt > 0) {
+  if (showCapital && capitalDebt != null && capitalDebt > 0) {
     attention.push({
       key: 'capital',
       title: t('account.financeTabCapital'),
@@ -346,7 +396,7 @@ export function OwnerOverview({
       onClick: () => onOpenFinance('capital'),
     });
   }
-  if (showInternet && internetDebt > 0) {
+  if (showInternet && internetDebt != null && internetDebt > 0) {
     attention.push({
       key: 'internet',
       title: t('account.financeTabInternet'),
@@ -426,7 +476,7 @@ export function OwnerOverview({
         <div className="min-w-0">
           <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-muted">{t('account.overview')}</p>
           <h2 className="mt-0.5 text-xl font-semibold tracking-tight text-foreground md:text-2xl">
-            {t('account.overviewAptTitle', { n: String(property.apartment_number ?? '—') })}
+            {aptIdentity}
           </h2>
           <p className="mt-0.5 text-sm text-secondary">{heroMeta}</p>
         </div>
@@ -448,16 +498,6 @@ export function OwnerOverview({
           {guestRelationLabel ? ` · ${guestRelationLabel}` : ''}
         </p>
       ) : null}
-
-      {properties.length > 1 && (
-        <div className="-mt-1">
-          <ApartmentPicker
-            properties={properties}
-            selectedId={property.id}
-            onSelect={onSelectProperty}
-          />
-        </div>
-      )}
 
       {attention.length > 0 ? (
         <section className="overflow-hidden rounded-xl border border-border bg-background">
@@ -551,37 +591,37 @@ export function OwnerOverview({
           {showWater && (
             <button type="button" onClick={() => onOpenFinance('water')} className={kpiBtn}>
               <p className="text-[10px] uppercase tracking-wider text-muted">{t('account.financeTabWater')}</p>
-              <p className={`mt-0.5 text-xl font-semibold tabular-nums md:text-2xl ${amountClass(waterDebt)}`}>
-                {extrasLoading ? t('common.loading') : formatEur(Math.abs(waterDebt))}
+              <p className={`mt-0.5 text-xl font-semibold tabular-nums md:text-2xl ${kpiAmountClass(waterDebt, waterLoadFailed)}`}>
+                {kpiAmount(waterDebt, waterLoadFailed)}
               </p>
-              <p className="mt-0.5 text-xs text-secondary">{extrasLoading ? '—' : statusLabel(waterDebt, t)}</p>
+              <p className="mt-0.5 text-xs text-secondary">{kpiStatus(waterDebt, waterLoadFailed)}</p>
             </button>
           )}
           {showElectricity && (
             <button type="button" onClick={() => onOpenFinance('electricity')} className={kpiBtn}>
               <p className="text-[10px] uppercase tracking-wider text-muted">{t('account.financeTabElectricity')}</p>
-              <p className={`mt-0.5 text-xl font-semibold tabular-nums md:text-2xl ${amountClass(electricityDebt)}`}>
-                {extrasLoading ? t('common.loading') : formatEur(Math.abs(electricityDebt))}
+              <p className={`mt-0.5 text-xl font-semibold tabular-nums md:text-2xl ${kpiAmountClass(electricityDebt, electricityLoadFailed)}`}>
+                {kpiAmount(electricityDebt, electricityLoadFailed)}
               </p>
-              <p className="mt-0.5 text-xs text-secondary">{extrasLoading ? '—' : statusLabel(electricityDebt, t)}</p>
+              <p className="mt-0.5 text-xs text-secondary">{kpiStatus(electricityDebt, electricityLoadFailed)}</p>
             </button>
           )}
           {showCapital && (
             <button type="button" onClick={() => onOpenFinance('capital')} className={kpiBtn}>
               <p className="text-[10px] uppercase tracking-wider text-muted">{t('account.financeTabCapital')}</p>
-              <p className={`mt-0.5 text-xl font-semibold tabular-nums md:text-2xl ${amountClass(capitalDebt)}`}>
-                {extrasLoading ? t('common.loading') : formatEur(Math.abs(capitalDebt))}
+              <p className={`mt-0.5 text-xl font-semibold tabular-nums md:text-2xl ${kpiAmountClass(capitalDebt, capitalLoadFailed)}`}>
+                {kpiAmount(capitalDebt, capitalLoadFailed)}
               </p>
-              <p className="mt-0.5 text-xs text-secondary">{extrasLoading ? '—' : statusLabel(capitalDebt, t)}</p>
+              <p className="mt-0.5 text-xs text-secondary">{kpiStatus(capitalDebt, capitalLoadFailed)}</p>
             </button>
           )}
           {showInternet && (
             <button type="button" onClick={() => onOpenFinance('internet')} className={kpiBtn}>
               <p className="text-[10px] uppercase tracking-wider text-muted">{t('account.financeTabInternet')}</p>
-              <p className={`mt-0.5 text-xl font-semibold tabular-nums md:text-2xl ${amountClass(internetDebt)}`}>
-                {extrasLoading ? t('common.loading') : formatEur(Math.abs(internetDebt))}
+              <p className={`mt-0.5 text-xl font-semibold tabular-nums md:text-2xl ${kpiAmountClass(internetDebt, internetLoadFailed)}`}>
+                {kpiAmount(internetDebt, internetLoadFailed)}
               </p>
-              <p className="mt-0.5 text-xs text-secondary">{extrasLoading ? '—' : statusLabel(internetDebt, t)}</p>
+              <p className="mt-0.5 text-xs text-secondary">{kpiStatus(internetDebt, internetLoadFailed)}</p>
             </button>
           )}
         </div>

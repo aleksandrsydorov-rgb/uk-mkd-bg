@@ -355,7 +355,7 @@ export function OwnerGuestMode({
       {error ? <p className="text-sm text-danger">{error}</p> : null}
       {ok ? <p className="text-sm text-success">{ok}</p> : null}
 
-      <form onSubmit={handleCreate} className="space-y-3 rounded-[14px] border border-border bg-surface px-4 py-3">
+      <form onSubmit={handleCreate} className="space-y-3 rounded-xl border border-border bg-surface px-4 py-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <label className="mb-1 block text-sm text-secondary">{t('account.guestModeEmail')}</label>
@@ -433,7 +433,7 @@ export function OwnerGuestMode({
       </form>
 
       {confirmOpen ? (
-        <div className="space-y-3 rounded-[14px] border border-accent/40 bg-surface px-4 py-3">
+        <div className="space-y-3 rounded-xl border border-accent/40 bg-surface px-4 py-3">
           <p className="text-sm font-semibold text-foreground">{t('account.guestPermConfirmTitle')}</p>
           <ul className="space-y-1 text-sm text-secondary">
             <li>

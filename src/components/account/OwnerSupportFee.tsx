@@ -121,7 +121,7 @@ export function OwnerSupportFee({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-[14px] border border-border bg-surface px-4 py-4">
+      <div className="rounded-xl border border-border bg-surface px-4 py-4">
         <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
           {t('account.supportFee')}
         </p>
@@ -161,7 +161,7 @@ export function OwnerSupportFee({
         </dl>
       </div>
       {preview && preview.policy_enabled && !assessments.some((a) => a.billing_year === preview.billing_year) ? (
-        <div className="rounded-[14px] border border-border bg-surface px-4 py-4">
+        <div className="rounded-xl border border-border bg-surface px-4 py-4">
           <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
             {t('account.supportFee')} · {preview.billing_year}
           </p>
@@ -197,7 +197,7 @@ export function OwnerSupportFee({
       ) : null}
 
       {years.length === 0 ? (
-        <div className="rounded-[14px] border border-border bg-surface px-4 py-4">
+        <div className="rounded-xl border border-border bg-surface px-4 py-4">
           <p className="text-sm text-secondary">{t('account.feePaymentsEmpty')}</p>
         </div>
       ) : (
@@ -205,7 +205,7 @@ export function OwnerSupportFee({
           const a = assessments.find((x) => x.billing_year === year);
           const open = openYear === year;
           return (
-            <div key={year} className="rounded-[14px] border border-border bg-surface px-4 py-4">
+            <div key={year} className="rounded-xl border border-border bg-surface px-4 py-4">
               <button
                 type="button"
                 className="flex w-full items-start justify-between gap-3 text-left"

@@ -1,6 +1,5 @@
 'use client';
 
-import { ApartmentPicker } from '@/components/ApartmentPicker';
 import { listingStatus } from '@/lib/ownership';
 import {
   labelIdealPartsSource,
@@ -25,7 +24,7 @@ import {
 } from '@/lib/propertyBook';
 import { formatOwnerDate } from '@/lib/ownerFormat';
 import { ownerVisibleError } from '@/lib/ownerError';
-import { PillTabs } from '@/components/account/ownerUi';
+import { OwnerField, PillTabs } from '@/components/account/ownerUi';
 import type { Database } from '@/lib/database.types';
 import { useEffect, useState, type ReactNode } from 'react';
 
@@ -60,7 +59,6 @@ function PersonCard({ name, role, lines }: { name: string; role: string; lines: 
 
 export function OwnerApartment({
   property,
-  properties,
   occupancyStatus,
   guests,
   pets,
@@ -70,7 +68,6 @@ export function OwnerApartment({
   bookRequestOpen,
   listingSaving,
   clarification,
-  onSelectProperty,
   onOpenOccupancy,
   onReportChange,
   onUpdateListing,
@@ -78,7 +75,6 @@ export function OwnerApartment({
   extra,
 }: {
   property: Property;
-  properties: Pick<Property, 'id' | 'apartment_number' | 'area_sqm'>[];
   occupancyStatus: string;
   guests: Guest[];
   pets: ApartmentPet[];
@@ -92,7 +88,6 @@ export function OwnerApartment({
     ownerCanComplete: boolean;
     ownerIssues: Array<{ code?: string; field?: string }>;
   } | null;
-  onSelectProperty: (id: number) => void;
   onOpenOccupancy: () => void;
   onReportChange: (message: string) => Promise<void>;
   onUpdateListing: (next: 'в собственности' | 'на продаже') => void;
@@ -298,23 +293,22 @@ export function OwnerApartment({
     }
   }
 
+  const section = String(property.section_code ?? '').trim();
+  const block = String(property.block_code ?? '').trim();
+  const locationBits = [
+    property.area_sqm != null ? `${property.area_sqm} ${t('common.sqm')}` : t('account.areaUnknown'),
+    property.floor != null ? t('account.floorN', { n: property.floor }) : t('account.floorUnknown'),
+    section || null,
+    block || null,
+  ].filter(Boolean);
+
   return (
     <div className="space-y-3">
-      <ApartmentPicker
-        properties={properties}
-        selectedId={property.id}
-        onSelect={onSelectProperty}
-      />
-
-      <header className="rounded-[14px] border border-border bg-surface px-4 py-3">
+      <header className="rounded-xl border border-border bg-surface px-4 py-3">
         <h2 className="text-xl font-semibold tracking-tight text-foreground md:text-2xl">
           {t('book.aptTitle', { n: String(property.apartment_number ?? '—') })}
         </h2>
-        <p className="mt-1 text-sm text-secondary">
-          {property.area_sqm != null ? `${property.area_sqm} ${t('common.sqm')}` : t('account.areaUnknown')}
-          {' · '}
-          {property.floor != null ? t('account.floorN', { n: property.floor }) : t('account.floorUnknown')}
-        </p>
+        <p className="mt-1 text-sm text-secondary">{locationBits.join(' · ')}</p>
         <dl className="mt-3 space-y-1.5 text-sm">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <dt className="text-muted">{t('account.occupancy')}:</dt>
@@ -410,31 +404,35 @@ export function OwnerApartment({
                 }}
               >
                 <p className="text-xs text-muted">{t('book.completeDataHint')}</p>
-                <input
-                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                  placeholder={t('login.emailLabel')}
-                  value={clarifyEmail}
-                  onChange={(ev) => setClarifyEmail(ev.target.value)}
-                />
+                <OwnerField label={t('login.emailLabel')}>
+                  <input
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                    value={clarifyEmail}
+                    onChange={(ev) => setClarifyEmail(ev.target.value)}
+                  />
+                </OwnerField>
                 <div className="grid gap-2 sm:grid-cols-3">
-                  <input
-                    className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                    placeholder={t('book.firstName')}
-                    value={clarifyFirst}
-                    onChange={(ev) => setClarifyFirst(ev.target.value)}
-                  />
-                  <input
-                    className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                    placeholder={t('book.middleName')}
-                    value={clarifyMiddle}
-                    onChange={(ev) => setClarifyMiddle(ev.target.value)}
-                  />
-                  <input
-                    className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                    placeholder={t('book.lastName')}
-                    value={clarifyLast}
-                    onChange={(ev) => setClarifyLast(ev.target.value)}
-                  />
+                  <OwnerField label={t('book.firstName')}>
+                    <input
+                      className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                      value={clarifyFirst}
+                      onChange={(ev) => setClarifyFirst(ev.target.value)}
+                    />
+                  </OwnerField>
+                  <OwnerField label={t('book.middleName')}>
+                    <input
+                      className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                      value={clarifyMiddle}
+                      onChange={(ev) => setClarifyMiddle(ev.target.value)}
+                    />
+                  </OwnerField>
+                  <OwnerField label={t('book.lastName')}>
+                    <input
+                      className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                      value={clarifyLast}
+                      onChange={(ev) => setClarifyLast(ev.target.value)}
+                    />
+                  </OwnerField>
                 </div>
                 {clarifyError ? <p className="text-xs text-danger">{clarifyError}</p> : null}
                 <button
@@ -480,11 +478,11 @@ export function OwnerApartment({
       </header>
 
       <div>
-        <PillTabs items={tabs} value={tab} onChange={setTab} />
+        <PillTabs aria-label={t('account.apt')} items={tabs} value={tab} onChange={setTab} />
 
         <div
           role="tabpanel"
-          className="mt-3 rounded-[14px] border border-border bg-surface px-4 py-3"
+          className="mt-3 rounded-xl border border-border bg-surface px-4 py-3"
         >
           {tab === 'object' ? (
             <dl className="space-y-2.5 text-sm">

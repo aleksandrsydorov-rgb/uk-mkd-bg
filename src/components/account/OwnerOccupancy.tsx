@@ -1,6 +1,5 @@
 'use client';
 
-import { ApartmentPicker } from '@/components/ApartmentPicker';
 import { labelOccupantKind } from '@/i18n/labels';
 import { useI18n } from '@/i18n/I18nProvider';
 import type { OccupantKind } from '@/lib/registry';
@@ -15,6 +14,7 @@ import {
   type PropertyRegistryPerson,
 } from '@/lib/propertyBook';
 import { validateResidenceSave } from '@/lib/residenceStatus';
+import { OwnerField } from '@/components/account/ownerUi';
 import { useEffect, useState } from 'react';
 
 export type OccupancyStatus = 'owner' | 'standby' | 'rented';
@@ -101,8 +101,7 @@ function ConfirmBar({
 
 export function OwnerOccupancy({
   apartmentNumber,
-  properties,
-  selectedId,
+  propertyId,
   occupancyStatus,
   occupantKind,
   occupantName,
@@ -120,7 +119,6 @@ export function OwnerOccupancy({
   guestAdding,
   petSaving,
   petsLoadFailed,
-  onSelectProperty,
   onSaveStatus,
   onAddGuest,
   onUpdateGuest,
@@ -130,8 +128,7 @@ export function OwnerOccupancy({
   onReportChange,
 }: {
   apartmentNumber: string;
-  properties: { id: number; apartment_number: string | number; area_sqm: number | null }[];
-  selectedId: number | null;
+  propertyId: number | null;
   occupancyStatus: OccupancyStatus;
   occupantKind: OccupantKind;
   occupantName: string | null;
@@ -149,7 +146,6 @@ export function OwnerOccupancy({
   guestAdding: boolean;
   petSaving: boolean;
   petsLoadFailed?: boolean;
-  onSelectProperty: (id: number) => void;
   onSaveStatus: (payload: OccupancySavePayload) => Promise<void>;
   onAddGuest: (payload: GuestInsertPayload) => Promise<void>;
   onUpdateGuest: (id: number, payload: GuestInsertPayload) => Promise<void>;
@@ -207,7 +203,7 @@ export function OwnerOccupancy({
     setGuestOpen(false);
     setEditingGuestId(null);
     setGuestForm(emptyGuestForm);
-  }, [occupancyStatus, occupantKind, occupantName, occupantPhone, occupantEmail, occupantUntil, selectedId]);
+  }, [occupancyStatus, occupantKind, occupantName, occupantPhone, occupantEmail, occupantUntil, propertyId]);
 
   const kindForSave: OccupantKind = draft === 'owner' ? 'owner' : draft === 'rented' ? rentedKind : occupantKind;
   const untilForSave =
@@ -406,9 +402,7 @@ export function OwnerOccupancy({
 
   return (
     <div className="space-y-4">
-      <ApartmentPicker properties={properties} selectedId={selectedId} onSelect={onSelectProperty} />
-
-      <section className="rounded-[14px] border border-border bg-surface shadow-card p-4 md:p-5">
+      <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
         <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">{t('account.occTitle')}</p>
         <p className="mt-1 text-lg font-semibold text-foreground">
           {occupancyStatus === 'owner'
@@ -422,7 +416,7 @@ export function OwnerOccupancy({
         {savedFlash ? <p className="mt-2 text-sm text-success">✓ {t('account.occSaved')}</p> : null}
       </section>
 
-      <section className="rounded-[14px] border border-border bg-surface shadow-card p-4 md:p-5">
+      <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
         <div className="grid gap-2 sm:grid-cols-3">
           {choices.map((choice) => {
             const active = draft === choice.id;
@@ -455,7 +449,7 @@ export function OwnerOccupancy({
       </section>
 
       {draft === 'owner' ? (
-        <section className="rounded-[14px] border border-border bg-surface shadow-card p-4 md:p-5">
+        <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
           <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
             {t('account.occWhoLives')}
           </p>
@@ -518,7 +512,7 @@ export function OwnerOccupancy({
       ) : null}
 
       {draft === 'standby' ? (
-        <section className="rounded-[14px] border border-border bg-surface shadow-card p-4 md:p-5">
+        <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
           <p className="text-sm font-medium text-foreground">{t('account.occStandbyDates')}</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="text-sm text-secondary">
@@ -548,7 +542,7 @@ export function OwnerOccupancy({
       ) : null}
 
       {draft === 'rented' ? (
-        <section className="rounded-[14px] border border-border bg-surface shadow-card p-4 md:p-5">
+        <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
           <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
             {t('account.occWhoLives')}
           </p>
@@ -576,25 +570,28 @@ export function OwnerOccupancy({
             ))}
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-1">
-            <input
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-              placeholder={t('registry.occupantName')}
-              value={details.name}
-              onChange={(e) => setDetails({ ...details, name: e.target.value })}
-            />
-            <input
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-              placeholder={t('registry.occupantPhone')}
-              value={details.phone}
-              onChange={(e) => setDetails({ ...details, phone: e.target.value })}
-            />
-            <input
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-              placeholder={t('registry.occupantEmail')}
-              type="email"
-              value={details.email}
-              onChange={(e) => setDetails({ ...details, email: e.target.value })}
-            />
+            <OwnerField label={t('registry.occupantName')}>
+              <input
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                value={details.name}
+                onChange={(e) => setDetails({ ...details, name: e.target.value })}
+              />
+            </OwnerField>
+            <OwnerField label={t('registry.occupantPhone')}>
+              <input
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                value={details.phone}
+                onChange={(e) => setDetails({ ...details, phone: e.target.value })}
+              />
+            </OwnerField>
+            <OwnerField label={t('registry.occupantEmail')}>
+              <input
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                type="email"
+                value={details.email}
+                onChange={(e) => setDetails({ ...details, email: e.target.value })}
+              />
+            </OwnerField>
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-1">
             <label className="text-sm text-secondary">
@@ -620,7 +617,7 @@ export function OwnerOccupancy({
       ) : null}
 
       {showPeople ? (
-        <section className="rounded-[14px] border border-border bg-surface shadow-card p-4 md:p-5">
+        <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-foreground">
               {peopleTitle}
@@ -647,29 +644,32 @@ export function OwnerOccupancy({
           ) : null}
           {guestOpen && allowAddPeople ? (
             <form onSubmit={submitGuest} className="mt-3 grid gap-3 sm:grid-cols-1">
-              <input
-                required
-                className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                placeholder={t('account.firstName')}
-                value={guestForm.first_name}
-                onChange={(e) => setGuestForm({ ...guestForm, first_name: e.target.value })}
-              />
-              <input
-                required
-                className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                placeholder={t('account.lastName')}
-                value={guestForm.last_name}
-                onChange={(e) => setGuestForm({ ...guestForm, last_name: e.target.value })}
-              />
-              <input
-                type="number"
-                min="1900"
-                max={new Date().getFullYear()}
-                className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                placeholder={t('account.birthYear')}
-                value={guestForm.birth_year}
-                onChange={(e) => setGuestForm({ ...guestForm, birth_year: e.target.value })}
-              />
+              <OwnerField label={t('account.firstName')}>
+                <input
+                  required
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                  value={guestForm.first_name}
+                  onChange={(e) => setGuestForm({ ...guestForm, first_name: e.target.value })}
+                />
+              </OwnerField>
+              <OwnerField label={t('account.lastName')}>
+                <input
+                  required
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                  value={guestForm.last_name}
+                  onChange={(e) => setGuestForm({ ...guestForm, last_name: e.target.value })}
+                />
+              </OwnerField>
+              <OwnerField label={t('account.birthYear')}>
+                <input
+                  type="number"
+                  min="1900"
+                  max={new Date().getFullYear()}
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                  value={guestForm.birth_year}
+                  onChange={(e) => setGuestForm({ ...guestForm, birth_year: e.target.value })}
+                />
+              </OwnerField>
               <label className="flex items-center gap-2 text-sm text-secondary">
                 <input
                   type="checkbox"
@@ -779,7 +779,7 @@ export function OwnerOccupancy({
         </section>
       ) : null}
 
-      <section className="rounded-[14px] border border-border bg-surface shadow-card p-4 md:p-5">
+      <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-foreground">{t('registry.petsTitle')}</h3>
           <button
@@ -794,33 +794,38 @@ export function OwnerOccupancy({
         {pets.length === 0 && !petOpen ? <p className="mt-2 text-sm text-secondary">{t('account.petsEmpty')}</p> : null}
         {petOpen ? (
           <form onSubmit={submitPet} className="mt-3 grid gap-3 sm:grid-cols-1">
-            <select
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
-              value={petForm.species}
-              onChange={(e) => setPetForm({ ...petForm, species: e.target.value })}
-            >
-              <option value="dog">{t('registry.dog')}</option>
-              <option value="cat">{t('registry.cat')}</option>
-              <option value="other">{t('registry.otherPet')}</option>
-            </select>
-            <input
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
-              placeholder={t('registry.petName')}
-              value={petForm.name}
-              onChange={(e) => setPetForm({ ...petForm, name: e.target.value })}
-            />
-            <input
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
-              placeholder={t('registry.chip')}
-              value={petForm.chip_no}
-              onChange={(e) => setPetForm({ ...petForm, chip_no: e.target.value })}
-            />
-            <input
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
-              placeholder={t('book.vetPassport')}
-              value={petForm.passport_no}
-              onChange={(e) => setPetForm({ ...petForm, passport_no: e.target.value })}
-            />
+            <OwnerField label={t('registry.petsTitle')}>
+              <select
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                value={petForm.species}
+                onChange={(e) => setPetForm({ ...petForm, species: e.target.value })}
+              >
+                <option value="dog">{t('registry.dog')}</option>
+                <option value="cat">{t('registry.cat')}</option>
+                <option value="other">{t('registry.otherPet')}</option>
+              </select>
+            </OwnerField>
+            <OwnerField label={t('registry.petName')}>
+              <input
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                value={petForm.name}
+                onChange={(e) => setPetForm({ ...petForm, name: e.target.value })}
+              />
+            </OwnerField>
+            <OwnerField label={t('registry.chip')}>
+              <input
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                value={petForm.chip_no}
+                onChange={(e) => setPetForm({ ...petForm, chip_no: e.target.value })}
+              />
+            </OwnerField>
+            <OwnerField label={t('book.vetPassport')}>
+              <input
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                value={petForm.passport_no}
+                onChange={(e) => setPetForm({ ...petForm, passport_no: e.target.value })}
+              />
+            </OwnerField>
             <label className="flex items-center gap-2 text-sm text-secondary">
               <input
                 type="checkbox"

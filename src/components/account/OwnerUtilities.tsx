@@ -635,7 +635,7 @@ export function OwnerUtilities({
   }
 
   const waterCard = (
-    <div className="rounded-[14px] border border-border bg-surface shadow-card p-5 md:p-6">
+    <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('account.utilWater')}</p>
@@ -895,7 +895,7 @@ export function OwnerUtilities({
     <div className="space-y-4">
       {waterEnabled && financeTab === 'water' && (
         <>
-          <div className="rounded-[14px] border border-border bg-surface shadow-card p-5 md:p-6">
+          <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('account.financeTabWater')}</p>
@@ -929,7 +929,7 @@ export function OwnerUtilities({
             </div>
           </div>
 
-          <div className="rounded-[14px] border border-border bg-surface shadow-card p-5 md:p-6">
+          <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
             <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('account.utilWaterOps')}</p>
             <div className="mt-3">
               {waterLoading ? (
@@ -946,7 +946,7 @@ export function OwnerUtilities({
             </div>
           </div>
 
-          <div className="rounded-[14px] border border-border bg-surface shadow-card p-5 md:p-6">
+          <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
             <p className="mb-2 text-[11px] uppercase tracking-wider text-muted">{t('account.utilHistory')}</p>
             {waterLoading ? (
               <p className="text-sm text-muted">{t('common.loading')}</p>
@@ -983,7 +983,7 @@ export function OwnerUtilities({
 
       {electricityEnabled && financeTab === 'electricity' && (
         <>
-          <div className="rounded-[14px] border border-border bg-surface shadow-card p-5 md:p-6">
+          <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('account.financeTabElectricity')}</p>
@@ -1014,7 +1014,7 @@ export function OwnerUtilities({
             </div>
           </div>
 
-          <div className="rounded-[14px] border border-border bg-surface shadow-card p-5 md:p-6">
+          <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
             <p className="mb-2 text-[11px] uppercase tracking-wider text-muted">{t('account.elChargeHistory')}</p>
             {electricityLoading ? (
               <p className="text-sm text-muted">{t('common.loading')}</p>
@@ -1050,7 +1050,7 @@ export function OwnerUtilities({
             )}
           </div>
 
-          <div className="rounded-[14px] border border-border bg-surface shadow-card p-5 md:p-6">
+          <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
             <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('account.elOpsHistory')}</p>
             <div className="mt-3">
               {electricityLoading ? (
@@ -1070,7 +1070,7 @@ export function OwnerUtilities({
       )}
 
       {capitalEnabled && financeTab === 'capital' && (
-        <div className="rounded-[14px] border border-border bg-surface shadow-card p-5 md:p-6">
+        <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('account.financeTabCapital')}</p>
@@ -1176,7 +1176,7 @@ export function OwnerUtilities({
       )}
 
       {internetEnabled && financeTab === 'internet' && (
-        <div className="rounded-[14px] border border-border bg-surface shadow-card p-5 md:p-6">
+        <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">

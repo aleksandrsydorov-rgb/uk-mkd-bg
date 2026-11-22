@@ -78,7 +78,7 @@ import { OwnerApartment } from '@/components/account/OwnerApartment';
 import { OwnerOccupancy, type OccupancySavePayload, type GuestInsertPayload, type PetInsertPayload } from '@/components/account/OwnerOccupancy';
 import { OwnerDocumentsDecisions } from '@/components/account/OwnerDocumentsDecisions';
 import { OwnerLegalAcknowledgements } from '@/components/account/OwnerLegalAcknowledgements';
-import { PillTabs } from '@/components/account/ownerUi';
+import { formatOwnerApartmentContext, OwnerWorkPanel, PillTabs } from '@/components/account/ownerUi';
 import { OwnerElectricity } from '@/components/account/OwnerElectricity';
 import type { WaterMode, CurrentWaterTariffView } from '@/lib/utilities';
 import {
@@ -2129,7 +2129,7 @@ export default function AccountPage() {
     const consumption = current && previous ? current.value - previous.value : null;
 
     return (
-      <div className="rounded-[14px] border border-border bg-surface p-4 shadow-card">
+      <div className="rounded-xl border border-border bg-surface p-4">
         <div className="text-sm text-secondary">{label}</div>
         <div className="mt-3 space-y-1">
           <div className="flex items-center justify-between">
@@ -2181,8 +2181,6 @@ export default function AccountPage() {
           <OwnerOverview
             supabase={supabase}
             property={property!}
-            properties={properties}
-            onSelectProperty={setSelectedPropertyId}
             waterEnabled={waterEnabled}
             electricityEnabled={electricityEnabled}
             capitalEnabled={capitalEnabled}
@@ -2255,20 +2253,23 @@ export default function AccountPage() {
             r.status !== 'отклонена',
         );
         return (
-          <div className="space-y-4">
-            <PillTabs
-              items={[
-                { id: 'details', label: t('account.aptTabDetails') },
-                { id: 'occupancy', label: t('account.aptTabOccupancy') },
-              ]}
-              value={aptSubTab}
-              onChange={(id) => setAptSubTab(id as 'details' | 'occupancy')}
-            />
+          <OwnerWorkPanel
+            tabs={
+              <PillTabs
+                aria-label={t('account.apt')}
+                items={[
+                  { id: 'details', label: t('account.aptTabDetails') },
+                  { id: 'occupancy', label: t('account.aptTabOccupancy') },
+                ]}
+                value={aptSubTab}
+                onChange={(id) => setAptSubTab(id as 'details' | 'occupancy')}
+              />
+            }
+          >
             {aptSubTab === 'occupancy' ? (
               <OwnerOccupancy
                 apartmentNumber={String(property?.apartment_number ?? '')}
-                properties={properties}
-                selectedId={property?.id ?? null}
+                propertyId={property?.id ?? null}
                 occupancyStatus={occupancyStatus}
                 occupantKind={occupantKind}
                 occupantName={property?.occupant_name ?? null}
@@ -2286,7 +2287,6 @@ export default function AccountPage() {
                 guestAdding={guestAdding}
                 petSaving={petSaving}
                 petsLoadFailed={petsLoadFailed}
-                onSelectProperty={setSelectedPropertyId}
                 onSaveStatus={handleSaveOccupancy}
                 onAddGuest={handleAddGuest}
                 onUpdateGuest={handleUpdateGuest}
@@ -2298,7 +2298,6 @@ export default function AccountPage() {
             ) : (
               <OwnerApartment
                 property={property!}
-                properties={properties}
                 occupancyStatus={occupancyStatus}
                 guests={guests}
                 pets={pets}
@@ -2307,7 +2306,6 @@ export default function AccountPage() {
                 sessionEmail={devEmail}
                 bookRequestOpen={bookRequestOpen}
                 clarification={guestContext ? null : bookClarification}
-                onSelectProperty={setSelectedPropertyId}
                 onOpenOccupancy={() => setAptSubTab('occupancy')}
                 onReportChange={handleReportBookChange}
                 onClarifyContact={guestContext ? undefined : handleClarifyBookContact}
@@ -2348,7 +2346,7 @@ export default function AccountPage() {
                 )}
               />
             )}
-          </div>
+          </OwnerWorkPanel>
         );
       }
 
@@ -2399,80 +2397,45 @@ export default function AccountPage() {
         const propertyLedger = property
           ? supportLedger.filter((row) => row.property_id === property.id)
           : supportLedger;
+        const resolvedFinanceTab =
+          (financeTab === 'support' && !supportFeeEnabled)
+          || (financeTab === 'water' && !waterEnabled)
+          || (financeTab === 'electricity' && !electricityEnabled)
+          || (financeTab === 'capital' && !capitalEnabled)
+          || (financeTab === 'internet' && !internetEnabled)
+            ? (supportFeeEnabled
+              ? 'support'
+              : waterEnabled
+                ? 'water'
+                : electricityEnabled
+                  ? 'electricity'
+                  : capitalEnabled
+                    ? 'capital'
+                    : 'internet')
+            : financeTab;
         return (
-          <div className="space-y-4">
-            {properties.length > 1 && (
-              <div className="rounded-[14px] border border-border bg-surface shadow-card px-4 py-3 text-sm text-secondary">
+          <OwnerWorkPanel
+            tabs={
+              <PillTabs
+                aria-label={t('account.finance')}
+                items={[
+                  ...(supportFeeEnabled ? [{ id: 'support' as const, label: t('account.financeTabSupport') }] : []),
+                  ...(waterEnabled ? [{ id: 'water' as const, label: t('account.financeTabWater') }] : []),
+                  ...(electricityEnabled ? [{ id: 'electricity' as const, label: t('account.financeTabElectricity') }] : []),
+                  ...(capitalEnabled ? [{ id: 'capital' as const, label: t('account.financeTabCapital') }] : []),
+                  ...(internetEnabled ? [{ id: 'internet' as const, label: t('account.financeTabInternet') }] : []),
+                ]}
+                value={resolvedFinanceTab}
+                onChange={selectFinanceTab}
+              />
+            }
+          >
+            <div className="space-y-4">
+            {properties.length > 1 ? (
+              <p className="text-sm text-secondary">
                 {t('account.summaryApts', { count: properties.length, area: myVoteWeight.toFixed(1) })}
-              </div>
-            )}
-
-            {properties.length > 1 && (
-              <div className="grid gap-2 sm:grid-cols-2">
-                {properties.map((p) => {
-                  const due = displaySupportOutstanding({
-                    assessmentsLoaded: true,
-                    assessments: supportAssessments,
-                    propertyId: p.id,
-                    portalDebt: p.debt,
-                  });
-                  const over = supportOverpayment(p.overpayment);
-                  return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setSelectedPropertyId(p.id)}
-                    className={`rounded-2xl border px-4 py-3 text-left transition ${
-                      p.id === property?.id
-                        ? 'border-accent/30 bg-accent-bg'
-                        : 'border-border bg-surface hover:bg-surface'
-                    }`}
-                  >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-sm font-medium text-foreground">№ {p.apartment_number}</span>
-                      <span className="text-xs text-muted">{Number(p.area_sqm ?? 0)} {t('common.sqm')}</span>
-                    </div>
-                    <div className="mt-2 flex gap-4 text-sm">
-                      <span className={due > 0 ? 'text-warning' : 'text-secondary'}>
-                        {t('account.debtAmt', { n: due.toFixed(2) })}
-                      </span>
-                      <span className={over > 0 ? 'text-success' : 'text-muted'}>
-                        +{over.toFixed(2)} €
-                      </span>
-                    </div>
-                  </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <PillTabs
-              items={[
-                ...(supportFeeEnabled ? [{ id: 'support' as const, label: t('account.financeTabSupport') }] : []),
-                ...(waterEnabled ? [{ id: 'water' as const, label: t('account.financeTabWater') }] : []),
-                ...(electricityEnabled ? [{ id: 'electricity' as const, label: t('account.financeTabElectricity') }] : []),
-                ...(capitalEnabled ? [{ id: 'capital' as const, label: t('account.financeTabCapital') }] : []),
-                ...(internetEnabled ? [{ id: 'internet' as const, label: t('account.financeTabInternet') }] : []),
-              ]}
-              value={
-                (financeTab === 'support' && !supportFeeEnabled)
-                || (financeTab === 'water' && !waterEnabled)
-                || (financeTab === 'electricity' && !electricityEnabled)
-                || (financeTab === 'capital' && !capitalEnabled)
-                || (financeTab === 'internet' && !internetEnabled)
-                  ? (supportFeeEnabled
-                    ? 'support'
-                    : waterEnabled
-                      ? 'water'
-                      : electricityEnabled
-                        ? 'electricity'
-                        : capitalEnabled
-                          ? 'capital'
-                          : 'internet')
-                  : financeTab
-              }
-              onChange={selectFinanceTab}
-            />
+              </p>
+            ) : null}
 
             {property && (
               <OwnerUtilities
@@ -2481,23 +2444,7 @@ export default function AccountPage() {
                 propertyId={property.id}
                 variant="finance"
                 currentTariff={waterTariff}
-                financeTab={
-                  (financeTab === 'support' && !supportFeeEnabled)
-                  || (financeTab === 'water' && !waterEnabled)
-                  || (financeTab === 'electricity' && !electricityEnabled)
-                  || (financeTab === 'capital' && !capitalEnabled)
-                  || (financeTab === 'internet' && !internetEnabled)
-                    ? (supportFeeEnabled
-                      ? 'support'
-                      : waterEnabled
-                        ? 'water'
-                        : electricityEnabled
-                          ? 'electricity'
-                          : capitalEnabled
-                            ? 'capital'
-                            : 'internet')
-                    : financeTab
-                }
+                financeTab={resolvedFinanceTab}
                 onSelectFinanceTab={selectFinanceTab}
                 supportDebt={totalDebt}
                 supportOver={totalOver}
@@ -2511,9 +2458,8 @@ export default function AccountPage() {
 
             {supportFeeEnabled && financeTab === 'support' && (
               <>
-            <div className="overflow-hidden rounded-[14px] border border-border bg-surface shadow-card">
-              <div className="relative px-5 pb-5 pt-5 md:px-6 md:pt-6">
-                <div className="pointer-events-none absolute -right-8 -top-10 h-36 w-36 rounded-full bg-accent-bg blur-3xl" />
+            <div className="overflow-hidden rounded-xl border border-border bg-surface">
+              <div className="relative px-4 pb-4 pt-4 md:px-5 md:pt-5">
                 <div className="relative flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
@@ -2542,19 +2488,19 @@ export default function AccountPage() {
                 </div>
 
                 <div className="relative mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <div className="rounded-xl bg-surface px-3 py-3">
+                  <div className="rounded-xl border border-border bg-surface px-3 py-3">
                     <div className="text-[11px] text-muted">{t('account.debt')}</div>
                     <div className={`mt-1 text-lg font-semibold ${debtColor}`}>
                       {totalDebt.toFixed(2)} €
                     </div>
                   </div>
-                  <div className="rounded-xl bg-surface px-3 py-3">
+                  <div className="rounded-xl border border-border bg-surface px-3 py-3">
                     <div className="text-[11px] text-muted">{t('account.overpay')}</div>
                     <div className={`mt-1 text-lg font-semibold ${overColor}`}>
                       {totalOver.toFixed(2)} €
                     </div>
                   </div>
-                  <div className="rounded-xl bg-surface px-3 py-3">
+                  <div className="rounded-xl border border-border bg-surface px-3 py-3">
                     <div className="text-[11px] text-muted">{t('account.feeYear')}</div>
                     <div className="mt-1 text-lg font-semibold text-foreground">
                       {annualFee == null ? '—' : `${annualFee.toFixed(0)} €`}
@@ -2565,7 +2511,7 @@ export default function AccountPage() {
                         : `${supportArea.toFixed(1)} м² × ${supportRate} €`}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-surface px-3 py-3">
+                  <div className="rounded-xl border border-border bg-surface px-3 py-3">
                     <div className="text-[11px] text-muted">{t('account.feeMonth')}</div>
                     <div className="mt-1 text-lg font-semibold text-foreground">
                       {monthlyFee == null ? '—' : `${monthlyFee.toFixed(2)} €`}
@@ -2590,7 +2536,7 @@ export default function AccountPage() {
                   <button
                     type="button"
                     onClick={() => setActiveMenu('счётчики')}
-                    className="rounded-full bg-accent hover:bg-accent-hover px-4 py-2 text-sm font-semibold text-white shadow-card"
+                    className="rounded-full bg-accent hover:bg-accent-hover px-4 py-2 text-sm font-semibold text-white"
                   >
                     {t('account.metersBtn')}
                   </button>
@@ -2608,20 +2554,20 @@ export default function AccountPage() {
               </div>
             </div>
 
-            <div className="rounded-[14px] border border-border bg-surface shadow-card p-5">
+            <div className="rounded-xl border border-border bg-surface p-4 md:p-5">
               <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
                 {t('account.houseTariffs')}
               </p>
               <div className={`mt-3 grid gap-2 ${electricityEnabled ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-1'}`}>
                 {electricityEnabled && (
                 <>
-                <div className="rounded-xl bg-surface px-3 py-3">
+                <div className="rounded-xl border border-border bg-surface px-3 py-3">
                   <div className="text-[11px] text-muted">{t('account.elDay')}</div>
                   <div className="mt-1 text-lg font-semibold text-foreground">
                     {electricityTariff ? formatElectricityTariff(Number(electricityTariff.day_price_eur_per_kwh)) : '—'}
                   </div>
                 </div>
-                <div className="rounded-xl bg-surface px-3 py-3">
+                <div className="rounded-xl border border-border bg-surface px-3 py-3">
                   <div className="text-[11px] text-muted">{t('account.elNight')}</div>
                   <div className="mt-1 text-lg font-semibold text-foreground">
                     {electricityTariff ? formatElectricityTariff(Number(electricityTariff.night_price_eur_per_kwh)) : '—'}
@@ -2629,7 +2575,7 @@ export default function AccountPage() {
                 </div>
                 </>
                 )}
-                <div className="rounded-xl bg-surface px-3 py-3">
+                <div className="rounded-xl border border-border bg-surface px-3 py-3">
                   <div className="text-[11px] text-muted">{t('account.supportFee')}</div>
                   <div className="mt-1 text-lg font-semibold text-foreground">
                     {supportRate == null ? '—' : supportRate}
@@ -2642,7 +2588,7 @@ export default function AccountPage() {
             </div>
 
             {propertyLedger.length > 0 ? (
-              <div className="rounded-[14px] border border-border bg-surface shadow-card p-5">
+              <div className="rounded-xl border border-border bg-surface p-4 md:p-5">
                 <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
                   {t('account.feePayments')}
                 </p>
@@ -2680,13 +2626,14 @@ export default function AccountPage() {
                 </div>
               </div>
             ) : (
-              <div className="rounded-[14px] border border-border bg-surface shadow-card p-5">
+              <div className="rounded-xl border border-border bg-surface p-4 md:p-5">
                 <p className="text-sm text-secondary">{t('account.feePaymentsEmpty')}</p>
               </div>
             )}
               </>
             )}
-          </div>
+            </div>
+          </OwnerWorkPanel>
         );
       }
 
@@ -2827,16 +2774,20 @@ export default function AccountPage() {
           />
         );
         return (
-          <div className="space-y-4">
-            {serviceTabs.length > 1 && (
-              <PillTabs
-                items={serviceTabs.map((tab) => ({ id: tab.id, label: tab.label }))}
-                value={shownService}
-                onChange={(id) =>
-                  setServicesSubTab(id as 'ук' | 'охрана' | 'уборка' | 'бюджет' | 'интернет')
-                }
-              />
-            )}
+          <OwnerWorkPanel
+            tabs={
+              serviceTabs.length > 1 ? (
+                <PillTabs
+                  aria-label={t('account.servicesTabUk')}
+                  items={serviceTabs.map((tab) => ({ id: tab.id, label: tab.label }))}
+                  value={shownService}
+                  onChange={(id) =>
+                    setServicesSubTab(id as 'ук' | 'охрана' | 'уборка' | 'бюджет' | 'интернет')
+                  }
+                />
+              ) : undefined
+            }
+          >
             {shownService === 'охрана' && property && securityEnabled ? (
               <OwnerSecurity
                 supabase={supabase}
@@ -2862,7 +2813,7 @@ export default function AccountPage() {
               />
             ) : null}
             {shownService === 'ук' ? managementBlock : null}
-          </div>
+          </OwnerWorkPanel>
         );
       }
 
@@ -2880,21 +2831,25 @@ export default function AccountPage() {
         const shownMeterTab = !waterEnabled && electricityEnabled ? 'electricity' : !electricityEnabled && waterEnabled ? 'water' : meterTab;
         if (metersUnused) {
           return (
-            <div className="rounded-[14px] border border-border bg-surface shadow-card p-6">
+            <OwnerWorkPanel>
               <p className="text-sm text-secondary">{t('account.metersUnused')}</p>
-            </div>
+            </OwnerWorkPanel>
           );
         }
         return (
-          <div className="space-y-4">
-            {meterTabs.length > 1 && (
-              <PillTabs
-                items={meterTabs.map(([id, label]) => ({ id, label }))}
-                value={shownMeterTab}
-                onChange={selectMeterTab}
-              />
-            )}
-
+          <OwnerWorkPanel
+            tabs={
+              meterTabs.length > 1 ? (
+                <PillTabs
+                  aria-label={t('account.meters')}
+                  items={meterTabs.map(([id, label]) => ({ id, label }))}
+                  value={shownMeterTab}
+                  onChange={selectMeterTab}
+                />
+              ) : undefined
+            }
+          >
+            <div className="space-y-4">
             {property && (
               <OwnerUtilities
                 key={`meters-${property.id}`}
@@ -2930,7 +2885,8 @@ export default function AccountPage() {
                 guestMode={Boolean(guestContext)}
               />
             )}
-          </div>
+            </div>
+          </OwnerWorkPanel>
         );
       }
 
@@ -2962,16 +2918,20 @@ export default function AccountPage() {
           return <p className="text-sm text-muted">{t('account.aptNotFound')}</p>;
         }
         return (
-          <div className="space-y-4">
-            {docTabs.length > 1 && (
-              <PillTabs
-                items={docTabs}
-                value={shownDocs}
-                onChange={(id) =>
-                  setDocsSubTab(id as 'meetings' | 'decisions' | 'documents' | 'polls')
-                }
-              />
-            )}
+          <OwnerWorkPanel
+            tabs={
+              docTabs.length > 1 ? (
+                <PillTabs
+                  aria-label={t('account.navDocsInfo')}
+                  items={docTabs}
+                  value={shownDocs}
+                  onChange={(id) =>
+                    setDocsSubTab(id as 'meetings' | 'decisions' | 'documents' | 'polls')
+                  }
+                />
+              ) : undefined
+            }
+          >
             {shownDocs === 'meetings' && meetingsOk ? (
               <OwnerDocumentsDecisions
                 supabase={supabase}
@@ -3011,7 +2971,7 @@ export default function AccountPage() {
                 onVote={handleVote}
               />
             ) : null}
-          </div>
+          </OwnerWorkPanel>
         );
       }
 
@@ -3021,9 +2981,9 @@ export default function AccountPage() {
 
       case 'настройки':
         return (
-          <div className="mx-auto max-w-lg space-y-4 rounded-[14px] border border-border bg-surface p-4 shadow-card">
+          <OwnerWorkPanel className="mx-auto max-w-lg">
             <NotificationPreferencesPanel supabase={supabase} t={t} roleHint="owner" />
-          </div>
+          </OwnerWorkPanel>
         );
 
       default:
@@ -3037,7 +2997,7 @@ export default function AccountPage() {
   if (!authReady || !devEmail) {
     return (
       <div className="relative min-h-dvh bg-background text-foreground flex items-center justify-center px-4">
-        <div className="rounded-[14px] border border-border bg-surface shadow-card p-6 text-center text-secondary">
+        <div className="rounded-2xl border border-border bg-surface px-6 py-5 text-center text-secondary">
           {t('common.loading')}
         </div>
       </div>
@@ -3119,23 +3079,26 @@ export default function AccountPage() {
                 setActiveMenu(item.key);
                 if (window.matchMedia('(max-width: 767px)').matches) setSidebarOpen(false);
               }}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+              className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
                 activeMenu === item.key
-                  ? 'bg-accent-bg text-accent border border-accent/25'
-                  : 'text-secondary hover:bg-hover hover:text-foreground border border-transparent'
+                  ? 'border-accent/35 bg-accent-bg text-foreground shadow-[inset_3px_0_0_0_var(--accent)]'
+                  : 'border-transparent text-secondary hover:bg-hover hover:text-foreground'
               }`}
               title={item.label}
+              aria-current={activeMenu === item.key ? 'page' : undefined}
             >
               <span className="text-lg flex-shrink-0 leading-none">{item.icon}</span>
               {sidebarOpen && (
                 <span className="flex min-w-0 flex-1 items-center gap-2 text-left leading-tight">
-                  <span className="min-w-0 truncate">{item.label}</span>
+                  <span className={`min-w-0 truncate ${activeMenu === item.key ? 'font-semibold text-accent' : ''}`}>
+                    {item.label}
+                  </span>
                   {item.key === 'ук' && unreadChatCount > 0 && (
                     <span className="ml-auto bg-danger text-white text-xs rounded-full px-1.5 py-0.5 min-w-[20px] text-center">
                       {unreadChatCount}
                     </span>
                   )}
-                  {item.key === 'опросы' && unansweredPollsCount > 0 && (
+                  {item.key === 'документы' && unansweredPollsCount > 0 && (
                     <span className="ml-auto bg-warning text-gray-900 text-xs rounded-full px-1.5 py-0.5 min-w-[20px] text-center">
                       {unansweredPollsCount}
                     </span>
@@ -3209,6 +3172,11 @@ export default function AccountPage() {
                   ?? (property ? `№ ${property.apartment_number}` : t('account.navHome'))}
                 {cabinetOwnerName ? ` · ${cabinetOwnerName}` : ''}
               </h1>
+              {property ? (
+                <p className="truncate text-xs text-secondary">
+                  {formatOwnerApartmentContext(property, t)}
+                </p>
+              ) : null}
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <button
@@ -3228,15 +3196,11 @@ export default function AccountPage() {
           </div>
           {properties.length > 1 ? (
             <div className="border-t border-border px-3 py-2 md:px-6">
-              <label className="mb-1 block text-xs font-medium text-secondary">
-                {t('account.switchApartment')}
-              </label>
               <ApartmentPicker
                 properties={properties}
                 selectedId={property?.id ?? null}
                 onSelect={setSelectedPropertyId}
               />
-              <p className="mt-1 text-[11px] text-muted">{t('account.switchApartmentHint')}</p>
             </div>
           ) : null}
         </div>
@@ -3247,9 +3211,9 @@ export default function AccountPage() {
             : 'mx-auto w-full max-w-6xl p-3 md:px-6 md:py-5'
         }>
           {loading && (
-            <div className="rounded-[14px] border border-border bg-surface shadow-card p-6 text-center text-secondary">
-              {t('common.loading')}
-            </div>
+            <OwnerWorkPanel>
+              <p className="text-center text-secondary">{t('common.loading')}</p>
+            </OwnerWorkPanel>
           )}
 
           {error && (
@@ -3278,13 +3242,17 @@ export default function AccountPage() {
           {!loading && (property || activeMenu === 'потвърждения') && (
             inMgmtChat
               ? <div className="flex min-h-0 flex-1 flex-col">{renderContent()}</div>
-              : renderContent()
+              : activeMenu === 'обзор' || activeMenu === 'потвърждения' || activeMenu === 'охрана' ? (
+                  <OwnerWorkPanel>{renderContent()}</OwnerWorkPanel>
+                ) : (
+                  renderContent()
+                )
           )}
 
           {!loading && !property && activeMenu !== 'потвърждения' && !error && (
-            <div className="rounded-[14px] border border-border bg-surface shadow-card p-6 text-center text-secondary">
-              {t('account.aptNotFound')}
-            </div>
+            <OwnerWorkPanel>
+              <p className="text-center text-secondary">{t('account.aptNotFound')}</p>
+            </OwnerWorkPanel>
           )}
         </div>
       </main>

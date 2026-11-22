@@ -319,13 +319,13 @@ export function OwnerDocumentsDecisions({
 
       {tab === 'meetings' ? (
         <div className="space-y-4">
-          <section className="rounded-[14px] border border-border bg-surface shadow-card p-4 md:p-5">
+          <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
             <h3 className="text-sm font-semibold text-foreground">{t('docs.upcoming')}</h3>
             <div className="mt-3 grid gap-2">
               {upcoming.length === 0 ? <EmptyState title={t('docs.emptyMeetings')} /> : upcoming.map((m) => meetingCard(m, true))}
             </div>
           </section>
-          <section className="rounded-[14px] border border-border bg-surface shadow-card p-4 md:p-5">
+          <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
             <h3 className="text-sm font-semibold text-foreground">{t('docs.past')}</h3>
             <div className="mt-3 grid gap-2">
               {past.length === 0 ? <EmptyState title={t('docs.emptyMeetings')} /> : past.map((m) => meetingCard(m, false))}
@@ -335,7 +335,7 @@ export function OwnerDocumentsDecisions({
       ) : null}
 
       {tab === 'decisions' ? (
-        <section className="rounded-[14px] border border-border bg-surface shadow-card p-4 md:p-5">
+        <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
           <PillTabs
             items={[
               { id: 'all', label: t('docs.filterAll') },
@@ -392,7 +392,7 @@ export function OwnerDocumentsDecisions({
       ) : null}
 
       {tab === 'documents' ? (
-        <section className="rounded-[14px] border border-border bg-surface shadow-card p-4 md:p-5">
+        <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
           <h3 className="text-sm font-semibold text-foreground">{t('docs.houseDocs')}</h3>
           <div className="mt-3 space-y-4">
             {OWNER_DOC_GROUPS.map((group) => {

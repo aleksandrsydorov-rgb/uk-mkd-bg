@@ -905,7 +905,7 @@ function AdminPortal() {
   const [bookFocusToken, setBookFocusToken] = useState(0);
   /** After Book card opened from apartments, close returns here. */
   const [bookReturn, setBookReturn] = useState<
-    null | { kind: 'apartment-card' | 'apartments-list'; propertyId: number }
+    null | { kind: 'apartment-card' | 'apartments-list' | 'user-activation'; propertyId: number }
   >(null);
   const [propForm, setPropForm] = useState({
     apartment_number: '',
@@ -2766,6 +2766,10 @@ function AdminPortal() {
     setBookReturn(null);
     setBookFocusPropertyId('');
     if (!ret) {
+      return;
+    }
+    if (ret.kind === 'user-activation') {
+      navigateAdminSection('активация');
       return;
     }
     if (ret.kind === 'apartment-card') {
@@ -7288,7 +7292,28 @@ function AdminPortal() {
             <AdminEmptyState title={t('admin.uaTitle')} text={t('admin.uaAccessDenied')} />
           );
         }
-        return <AdminUserActivation supabase={supabase} staffRole={staffRole} />;
+        return (
+          <AdminUserActivation
+            supabase={supabase}
+            staffRole={staffRole}
+            onOpenBook={(propertyId) => {
+              setBookReturn({ kind: 'user-activation', propertyId });
+              setBookFocusPropertyId(propertyId);
+              setBookFocusToken((n) => n + 1);
+              // Prefer live window search so uaTab/uaQ/… written via replaceState survive Book round-trip.
+              const live =
+                typeof window !== 'undefined'
+                  ? window.location.search.replace(/^\?/, '')
+                  : searchParams.toString();
+              const params = new URLSearchParams(live);
+              params.set('section', 'книга');
+              params.delete('tab');
+              params.delete('property');
+              clearApartmentCardParams(params);
+              router.push(`${pathname}?${params.toString()}`, { scroll: false });
+            }}
+          />
+        );
 
       case 'начальная_настройка':
         if (!canManageCriticalAccess) {

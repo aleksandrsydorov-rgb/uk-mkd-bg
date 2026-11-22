@@ -1,6 +1,14 @@
 /**
- * User Activation — platform-core adoption metrics.
+ * User Activation — people metrics + email↔apartment link registries.
  * Admin RPCs only for list/dashboard; owners call touch_activity (throttled).
+ *
+ * Link states (mutually exclusive, one per Book owner row with email):
+ * - ACCESS_ACTIVE: property_book_owner_row_access_ready
+ * - INVITE_SENT: pending invite, not access-active
+ * - ACCESS_REVOKED: cabinet_access_revoked_at set (counted with «Без приглашения» in overview)
+ * - NOT_INVITED: otherwise
+ * «Всего связей» includes revoked rows. Resend invite does not clear revoke;
+ * only invite accept clears revoke + restores voting_eligible.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -8,7 +16,7 @@ import type { Database, Json } from '@/lib/database.types';
 import { isUkAdminRole } from '@/lib/finance';
 
 export const USER_ACTIVATION_MODULE_KEY = 'user_activation' as const;
-export const USER_ACTIVATION_MIGRATION = '20261008020000_user_activation_module';
+export const USER_ACTIVATION_MIGRATION = '20261130347700_user_activation_link_revoke_and_metrics';
 
 /** Inactivity → DORMANT (days). */
 export const USER_ACTIVATION_INACTIVE_DAYS = 30;
@@ -26,6 +34,19 @@ export type UserActivationState =
   | 'FIRST_LOGIN_DONE'
   | 'ACTIVE'
   | 'DORMANT';
+
+export type UserActivationLinkState =
+  | 'NOT_INVITED'
+  | 'INVITE_SENT'
+  | 'ACCESS_ACTIVE'
+  | 'ACCESS_REVOKED';
+
+export type UserActivationLinkStatusFilter =
+  | 'all'
+  | 'not_invited'
+  | 'invite_sent'
+  | 'access_active'
+  | 'access_revoked';
 
 export type UserActivationFilter =
   | 'all'
@@ -65,6 +86,24 @@ export type UserActivationRow = {
   last_reminder_at: string | null;
 };
 
+export type UserActivationLinkRow = {
+  registry_people_id: number;
+  property_id: number;
+  apartment_number: string | null;
+  section_code: string | null;
+  block_code: string | null;
+  floor: number | null;
+  email: string;
+  display_name: string;
+  name_missing: boolean;
+  card_approved: boolean;
+  access_active: boolean;
+  access_revoked: boolean;
+  has_pending_invite: boolean;
+  is_registered: boolean;
+  link_state: UserActivationLinkState;
+};
+
 export type UserActivationDashboard = {
   total_owners: number;
   invited: number;
@@ -78,6 +117,11 @@ export type UserActivationDashboard = {
   properties_with_active_owner: number;
   inactive_days: number;
   online_minutes: number;
+  /** Email↔apartment links (Book owners with email). Includes revoked. */
+  links_total: number;
+  links_not_invited: number;
+  links_invite_sent: number;
+  links_access_active: number;
 };
 
 export type UserActivationReminderResult = {
@@ -98,9 +142,9 @@ export function canSeeUserActivationAdmin(role?: string | null) {
 export function activationStateTone(
   state: string,
 ): 'neutral' | 'info' | 'success' | 'warning' | 'danger' {
-  if (state === 'ACTIVE' || state === 'FIRST_LOGIN_DONE') return 'success';
-  if (state === 'REGISTERED' || state === 'INVITED') return 'warning';
-  if (state === 'DORMANT') return 'danger';
+  if (state === 'ACTIVE' || state === 'FIRST_LOGIN_DONE' || state === 'ACCESS_ACTIVE') return 'success';
+  if (state === 'REGISTERED' || state === 'INVITED' || state === 'INVITE_SENT') return 'info';
+  if (state === 'DORMANT' || state === 'ACCESS_REVOKED') return 'danger';
   return 'neutral';
 }
 
@@ -124,6 +168,12 @@ function asNumber(value: unknown, fallback = 0): number {
     return Number(value);
   }
   return fallback;
+}
+
+function asNullableNumber(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  const n = asNumber(value, Number.NaN);
+  return Number.isFinite(n) ? n : null;
 }
 
 function asBoolean(value: unknown, fallback = false): boolean {
@@ -164,6 +214,28 @@ export function parseUserActivationRow(raw: unknown): UserActivationRow {
   };
 }
 
+export function parseUserActivationLinkRow(raw: unknown): UserActivationLinkRow {
+  const r = asRecord(raw);
+  const state = asString(r.link_state, 'NOT_INVITED') as UserActivationLinkState;
+  return {
+    registry_people_id: asNumber(r.registry_people_id),
+    property_id: asNumber(r.property_id),
+    apartment_number: asNullableString(r.apartment_number),
+    section_code: asNullableString(r.section_code),
+    block_code: asNullableString(r.block_code),
+    floor: asNullableNumber(r.floor),
+    email: asString(r.email),
+    display_name: asString(r.display_name),
+    name_missing: asBoolean(r.name_missing, !asString(r.display_name).trim()),
+    card_approved: asBoolean(r.card_approved),
+    access_active: asBoolean(r.access_active),
+    access_revoked: asBoolean(r.access_revoked),
+    has_pending_invite: asBoolean(r.has_pending_invite),
+    is_registered: asBoolean(r.is_registered),
+    link_state: state,
+  };
+}
+
 export function parseUserActivationDashboard(raw: unknown): UserActivationDashboard {
   const r = asRecord(raw);
   return {
@@ -179,6 +251,10 @@ export function parseUserActivationDashboard(raw: unknown): UserActivationDashbo
     properties_with_active_owner: asNumber(r.properties_with_active_owner),
     inactive_days: asNumber(r.inactive_days, USER_ACTIVATION_INACTIVE_DAYS),
     online_minutes: asNumber(r.online_minutes, USER_ACTIVATION_ONLINE_MINUTES),
+    links_total: asNumber(r.links_total),
+    links_not_invited: asNumber(r.links_not_invited),
+    links_invite_sent: asNumber(r.links_invite_sent),
+    links_access_active: asNumber(r.links_access_active),
   };
 }
 
@@ -199,6 +275,41 @@ export async function fetchUserActivationList(
   });
   if (error) throw error;
   return Array.isArray(data) ? data.map(parseUserActivationRow) : [];
+}
+
+export async function fetchUserActivationLinks(
+  supabase: SupabaseClient<Database>,
+  args: {
+    mode: 'activation' | 'deactivation';
+    status?: UserActivationLinkStatusFilter;
+    search?: string;
+    section?: string | null;
+    block?: string | null;
+    floor?: number | null;
+  },
+) {
+  const { data, error } = await supabase.rpc('admin_user_activation_links' as never, {
+    p_mode: args.mode,
+    p_status: args.status ?? 'all',
+    p_search: args.search?.trim() || null,
+    p_section: args.section || null,
+    p_block: args.block || null,
+    p_floor: args.floor ?? null,
+  } as never);
+  if (error) throw error;
+  return Array.isArray(data) ? data.map(parseUserActivationLinkRow) : [];
+}
+
+export async function revokePropertyOwnerCabinetAccess(
+  supabase: SupabaseClient<Database>,
+  registryPeopleId: number,
+) {
+  const { data, error } = await supabase.rpc(
+    'admin_revoke_property_owner_cabinet_access' as never,
+    { p_registry_people_id: registryPeopleId } as never,
+  );
+  if (error) throw error;
+  return asRecord(data);
 }
 
 export async function createUserActivationReminder(
@@ -229,7 +340,6 @@ export async function createUserActivationReminder(
     property_id: r.property_id == null ? null : asNumber(r.property_id),
     reminder_type: asString(r.reminder_type),
     channel: asString(r.channel),
-    // Default UA honesty from RPC; Email Core may upgrade to QUEUED when outbox accepts.
     delivery_status: asString(r.delivery_status),
     invite_token: inviteToken,
     invite_expires_at: asNullableString(r.invite_expires_at),
@@ -248,14 +358,12 @@ export async function createUserActivationReminder(
       locale: args.locale ?? null,
     });
     if (notify.honesty === 'QUEUED' || notify.honesty === 'SENT' || notify.honesty === 'ACCEPTED') {
-      // Honest: enqueue accepted ≠ provider delivered. Worker/webhook later upgrade status.
       result.delivery_status = notify.honesty;
     } else if (notify.honesty === 'FAILED') {
       result.delivery_status = 'FAILED';
     } else if (notify.result && !notify.result.ok) {
       /* keep RPC honesty */
     } else if (notify.honesty && result.delivery_status !== 'LOCAL_ONLY') {
-      // Prefer Email Core honesty when RPC said provider missing / not configured.
       if (
         result.delivery_status === 'PROVIDER_NOT_CONFIGURED' ||
         !result.delivery_status
@@ -268,6 +376,86 @@ export async function createUserActivationReminder(
   }
 
   return result;
+}
+
+/**
+ * Invite for a specific email↔apartment link via Book invite RPC (registry_people_id).
+ * Prefer this over email-only create so the invite binds the exact Book row.
+ */
+export async function inviteUserActivationLink(
+  supabase: SupabaseClient<Database>,
+  link: Pick<UserActivationLinkRow, 'property_id' | 'registry_people_id' | 'email' | 'has_pending_invite'>,
+  locale?: string | null,
+): Promise<{ delivery_status: string; invite_token: string | null; invite_id: string | null }> {
+  let payload: Record<string, unknown> | null = null;
+
+  if (link.has_pending_invite) {
+    const { data: invites, error: listErr } = await supabase.rpc('admin_list_property_invites', {
+      p_property_id: link.property_id,
+    });
+    if (listErr) throw listErr;
+    const rows = Array.isArray(invites) ? invites : [];
+    const pending = rows.find((raw) => {
+      const r = asRecord(raw);
+      return (
+        asString(r.status) === 'pending' &&
+        (asNumber(r.registry_people_id) === link.registry_people_id ||
+          asString(r.email).toLowerCase() === link.email.toLowerCase())
+      );
+    });
+    if (pending) {
+      const { data, error } = await supabase.rpc('admin_resend_property_invite', {
+        p_invite_id: asString(asRecord(pending).id),
+      });
+      if (error) throw error;
+      payload = asRecord(data);
+    }
+  }
+
+  if (!payload) {
+    const { data, error } = await supabase.rpc('admin_create_property_invite', {
+      p_property_id: link.property_id,
+      p_registry_people_id: link.registry_people_id,
+    });
+    if (error) throw error;
+    payload = asRecord(data);
+  }
+
+  const inviteId = asNullableString(payload.id);
+  const token = asNullableString(payload.token);
+  let honesty = asString(payload.delivery_status, 'COPY_LINK');
+
+  try {
+    const { emailCoreNotifyPb1Invite } = await import('@/lib/emailCoreAdapters');
+    const { buildInviteAbsoluteUrl } = await import('@/lib/publicAppUrl');
+    if (inviteId && token) {
+      const notify = await emailCoreNotifyPb1Invite(supabase, {
+        inviteId,
+        toEmail: link.email,
+        inviteLink: buildInviteAbsoluteUrl(token),
+        apartment: null,
+        locale: locale ?? null,
+      });
+      honesty = String(notify.honesty ?? honesty);
+      try {
+        await supabase.rpc('admin_set_property_invite_delivery' as never, {
+          p_invite_id: inviteId,
+          p_delivery_status: honesty,
+          p_delivery_channel: honesty === 'COPY_LINK' ? 'copy_link' : 'email',
+        } as never);
+      } catch {
+        /* delivery badge may stay COPY_LINK */
+      }
+    }
+  } catch {
+    honesty = 'FAILED';
+  }
+
+  return {
+    delivery_status: honesty,
+    invite_token: token,
+    invite_id: inviteId,
+  };
 }
 
 /** Throttled owner heartbeat — safe to call on account load / interval. */
@@ -294,13 +482,30 @@ export function formatOwnerProperties(properties: UserActivationPropertyRef[]): 
 export type UserActivationInviteBlockReason =
   | 'card_not_approved'
   | 'no_email'
-  | 'no_property';
+  | 'no_property'
+  | 'already_active'
+  | 'already_sent';
+
+export function resolveUserActivationLinkInviteAction(link: UserActivationLinkRow): {
+  kind: 'invite' | 'sent' | 'active';
+  enabled: boolean;
+  blockReason: UserActivationInviteBlockReason | null;
+} {
+  if (link.link_state === 'ACCESS_ACTIVE') {
+    return { kind: 'active', enabled: false, blockReason: 'already_active' };
+  }
+  if (link.link_state === 'INVITE_SENT') {
+    return { kind: 'sent', enabled: false, blockReason: 'already_sent' };
+  }
+  const emailOk = Boolean(link.email?.trim()) && link.email.includes('@');
+  if (!emailOk) return { kind: 'invite', enabled: false, blockReason: 'no_email' };
+  if (!link.property_id) return { kind: 'invite', enabled: false, blockReason: 'no_property' };
+  if (!link.card_approved) return { kind: 'invite', enabled: false, blockReason: 'card_not_approved' };
+  return { kind: 'invite', enabled: true, blockReason: null };
+}
 
 /**
- * Row action for User Activation workplace.
- * Unregistered → same create_reminder(resendInvite) path as before (invite create/resend).
- * Registered → activation_nudge only. Label «Invite» only for NOT_INVITED; «Remind» elsewhere.
- * Enablement mirrors Book invite gate + server card_not_approved check — display only.
+ * @deprecated Prefer resolveUserActivationLinkInviteAction for per-link rows.
  */
 export function resolveUserActivationRowAction(
   row: UserActivationRow,
@@ -328,7 +533,6 @@ export function resolveUserActivationRowAction(
     };
   }
 
-  // Same handler as historical «Напомнить» for unregistered: invite create/resend.
   const kind = row.activation_state === 'NOT_INVITED' ? 'invite' : 'remind';
   let blockReason: UserActivationInviteBlockReason | null = null;
   if (!emailOk) blockReason = 'no_email';

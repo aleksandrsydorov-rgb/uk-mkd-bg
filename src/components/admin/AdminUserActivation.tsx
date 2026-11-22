@@ -1,8 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { CalendarDays, Info, Search, UserPlus, Users, Zap } from 'lucide-react';
+import {
+  CalendarDays,
+  Info,
+  Link2,
+  Mail,
+  Search,
+  Send,
+  UserPlus,
+  Users,
+  Zap,
+} from 'lucide-react';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { ownerVisibleError } from '@/lib/ownerError';
@@ -18,75 +28,27 @@ import {
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
+import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { buildInviteAbsoluteUrl } from '@/lib/publicAppUrl';
 import {
-  USER_ACTIVATION_ONLINE_MINUTES,
-  activationStateTone,
   canSeeUserActivationAdmin,
-  createUserActivationReminder,
   fetchUserActivationDashboard,
-  fetchUserActivationList,
-  resolveUserActivationRowAction,
+  fetchUserActivationLinks,
+  inviteUserActivationLink,
+  resolveUserActivationLinkInviteAction,
+  revokePropertyOwnerCabinetAccess,
+  activationStateTone,
   type UserActivationDashboard,
-  type UserActivationFilter,
   type UserActivationInviteBlockReason,
-  type UserActivationPropertyRef,
-  type UserActivationRow,
+  type UserActivationLinkRow,
+  type UserActivationLinkStatusFilter,
 } from '@/lib/userActivation';
 
-const FILTERS: UserActivationFilter[] = [
-  'all',
-  'not_invited',
-  'invited',
-  'registered',
-  'never_logged_in',
-  'first_login',
-  'active',
-  'dormant',
-  'needs_attention',
-];
+type PanelTab = 'overview' | 'activation' | 'deactivation';
 
-/** Shared header/body cell: same padding, left-aligned, top-aligned for multi-line rows. */
 const CELL = 'overflow-hidden px-3 py-2.5 text-left align-top';
-
-/** Compact date/time; omit year when it matches the current year. */
-function formatCompactDateTime(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  const sameYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleString(undefined, {
-    ...(sameYear ? {} : { year: 'numeric' as const }),
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function apartmentLabel(p: UserActivationPropertyRef): string {
-  return p.apartment_number?.trim() || String(p.property_id);
-}
-
-/** Natural ascending sort for apartment labels (2, 10, 11 — not 10, 11, 2). */
-function sortApartmentLabels(labels: string[]): string[] {
-  return [...labels].sort((a, b) =>
-    a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }),
-  );
-}
-
-function formatCompactApartments(
-  properties: UserActivationPropertyRef[],
-  maxVisible = 3,
-): { label: string; title: string } {
-  if (!properties.length) return { label: '—', title: '' };
-  const labels = sortApartmentLabels(properties.map(apartmentLabel));
-  const title = labels.join(', ');
-  if (labels.length <= maxVisible) return { label: title, title };
-  const shown = labels.slice(0, maxVisible).join(', ');
-  return { label: `${shown} +${labels.length - maxVisible}`, title };
-}
 
 function SummaryMetric({
   icon: Icon,
@@ -115,54 +77,169 @@ function SummaryMetric({
   );
 }
 
+function aptLabel(row: UserActivationLinkRow, t: (k: string, v?: Record<string, string>) => string) {
+  const n = row.apartment_number?.trim();
+  return n ? t('property.identityApt', { n }) : t('property.identityAptUnknown');
+}
+
+function ownerName(row: UserActivationLinkRow, t: (k: string) => string) {
+  if (row.name_missing || !row.display_name.trim()) return t('admin.uaNameMissing');
+  return row.display_name;
+}
+
+function readUaParams() {
+  if (typeof window === 'undefined') {
+    return {
+      tab: 'overview' as PanelTab,
+      q: '',
+      status: 'all' as UserActivationLinkStatusFilter,
+      section: '',
+      block: '',
+      floor: '',
+    };
+  }
+  const p = new URLSearchParams(window.location.search);
+  const tabRaw = p.get('uaTab');
+  const tab: PanelTab =
+    tabRaw === 'activation' || tabRaw === 'deactivation' || tabRaw === 'overview'
+      ? tabRaw
+      : 'overview';
+  const statusRaw = p.get('uaStatus') || 'all';
+  const status = (
+    ['all', 'not_invited', 'invite_sent', 'access_active', 'access_revoked'] as const
+  ).includes(statusRaw as UserActivationLinkStatusFilter)
+    ? (statusRaw as UserActivationLinkStatusFilter)
+    : 'all';
+  return {
+    tab,
+    q: p.get('uaQ') || '',
+    status,
+    section: p.get('uaSection') || '',
+    block: p.get('uaBlock') || '',
+    floor: p.get('uaFloor') || '',
+  };
+}
+
+function writeUaParams(next: {
+  tab: PanelTab;
+  q: string;
+  status: string;
+  section: string;
+  block: string;
+  floor: string;
+}) {
+  if (typeof window === 'undefined') return;
+  const params = new URLSearchParams(window.location.search.replace(/^\?/, ''));
+  params.set('uaTab', next.tab);
+  if (next.q.trim()) params.set('uaQ', next.q.trim());
+  else params.delete('uaQ');
+  if (next.status && next.status !== 'all') params.set('uaStatus', next.status);
+  else params.delete('uaStatus');
+  if (next.section) params.set('uaSection', next.section);
+  else params.delete('uaSection');
+  if (next.block) params.set('uaBlock', next.block);
+  else params.delete('uaBlock');
+  if (next.floor) params.set('uaFloor', next.floor);
+  else params.delete('uaFloor');
+  const qs = params.toString();
+  const href = `${window.location.pathname}?${qs}`;
+  window.history.replaceState(window.history.state, '', href);
+}
+
 export function AdminUserActivation({
   supabase,
   staffRole,
+  onOpenBook,
 }: {
   supabase: SupabaseClient<Database>;
   staffRole: string;
+  /** Open Property Book card by stable property id (preserves UA filters via URL). */
+  onOpenBook?: (propertyId: number) => void;
 }) {
   const { t, locale } = useI18n();
+  const { ask, dialog } = useAppConfirm(t('common.close'));
   const canSee = canSeeUserActivationAdmin(staffRole);
+  const initial = readUaParams();
 
+  const [panelTab, setPanelTab] = useState<PanelTab>(initial.tab);
   const [dashboard, setDashboard] = useState<UserActivationDashboard | null>(null);
-  const [rows, setRows] = useState<UserActivationRow[]>([]);
-  const [approvedPropertyIds, setApprovedPropertyIds] = useState<Set<number>>(() => new Set());
-  const [filter, setFilter] = useState<UserActivationFilter>('all');
-  const [search, setSearch] = useState('');
+  const [links, setLinks] = useState<UserActivationLinkRow[]>([]);
+  const [filterOptions, setFilterOptions] = useState<UserActivationLinkRow[]>([]);
+  const [statusFilter, setStatusFilter] = useState<UserActivationLinkStatusFilter>(initial.status);
+  const [search, setSearch] = useState(initial.q);
+  const [sectionFilter, setSectionFilter] = useState(initial.section);
+  const [blockFilter, setBlockFilter] = useState(initial.block);
+  const [floorFilter, setFloorFilter] = useState(initial.floor);
   const [loading, setLoading] = useState(true);
-  const [busyEmail, setBusyEmail] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [migrationNeeded, setMigrationNeeded] = useState(false);
-
-  const stateLabel = useCallback(
-    (state: string) => {
-      const key = `admin.uaState_${state}` as const;
-      const v = t(key);
-      return v === key ? state : v;
-    },
-    [t],
-  );
-
-  const filterLabel = useCallback(
-    (f: UserActivationFilter) => {
-      const key = `admin.uaFilter_${f}` as const;
-      const v = t(key);
-      return v === key ? f : v;
-    },
-    [t],
-  );
+  /** Local optimistic «sent» only after successful invite create/resend. */
+  const [inviteSentLocal, setInviteSentLocal] = useState<Record<number, true>>({});
 
   const blockReasonText = useCallback(
     (reason: UserActivationInviteBlockReason) => {
       if (reason === 'no_email') return t('admin.bookInviteMissingEmail');
       if (reason === 'no_property') return t('admin.uaInviteReasonNoProperty');
-      // Same gate as Book invites tab / admin_create_property_invite card_not_approved.
+      if (reason === 'already_active') return t('admin.uaInviteAlreadyActive');
+      if (reason === 'already_sent') return t('admin.uaInviteAlreadySent');
       return t('admin.bookInviteAfterApprove');
     },
     [t],
   );
+
+  const linkStateLabel = useCallback(
+    (state: string) => {
+      if (state === 'NOT_INVITED' || state === 'ACCESS_REVOKED') return t('admin.uaLinkState_NOT_INVITED');
+      if (state === 'INVITE_SENT') return t('admin.uaLinkState_INVITE_SENT');
+      if (state === 'ACCESS_ACTIVE') return t('admin.uaLinkState_ACCESS_ACTIVE');
+      return state;
+    },
+    [t],
+  );
+
+  const persistFilters = useCallback(
+    (patch: Partial<{ tab: PanelTab; q: string; status: string; section: string; block: string; floor: string }>) => {
+      const next = {
+        tab: patch.tab ?? panelTab,
+        q: patch.q ?? search,
+        status: patch.status ?? statusFilter,
+        section: patch.section ?? sectionFilter,
+        block: patch.block ?? blockFilter,
+        floor: patch.floor ?? floorFilter,
+      };
+      writeUaParams(next);
+    },
+    [panelTab, search, statusFilter, sectionFilter, blockFilter, floorFilter],
+  );
+
+  const loadDashboard = useCallback(async () => {
+    const dash = await fetchUserActivationDashboard(supabase);
+    setDashboard(dash);
+  }, [supabase]);
+
+  const loadLinks = useCallback(async () => {
+    if (panelTab === 'overview') {
+      setLinks([]);
+      return;
+    }
+    const mode = panelTab === 'deactivation' ? 'deactivation' : 'activation';
+    const list = await fetchUserActivationLinks(supabase, {
+      mode,
+      status: panelTab === 'deactivation' ? 'access_active' : statusFilter,
+      search,
+      section: sectionFilter || null,
+      block: blockFilter || null,
+      floor: floorFilter ? Number(floorFilter) : null,
+    });
+    setLinks(list);
+  }, [supabase, panelTab, statusFilter, search, sectionFilter, blockFilter, floorFilter]);
+
+  const loadFilterUniverse = useCallback(async () => {
+    const all = await fetchUserActivationLinks(supabase, { mode: 'activation', status: 'all' });
+    setFilterOptions(all);
+  }, [supabase]);
 
   const load = useCallback(async () => {
     if (!canSee) {
@@ -172,38 +249,14 @@ export function AdminUserActivation({
     setLoading(true);
     setError(null);
     try {
-      const [dash, list] = await Promise.all([
-        fetchUserActivationDashboard(supabase),
-        fetchUserActivationList(supabase, filter, search),
-      ]);
-      setDashboard(dash);
-      setRows(list);
-
-      const propertyIds = [
-        ...new Set(
-          list.flatMap((r) => r.properties.map((p) => p.property_id)).filter((id) => Number.isFinite(id) && id > 0),
-        ),
-      ];
-      if (propertyIds.length === 0) {
-        setApprovedPropertyIds(new Set());
-      } else {
-        const { data: props, error: propsErr } = await supabase
-          .from('properties')
-          .select('id, book_card_approved_at')
-          .in('id', propertyIds);
-        if (propsErr) throw propsErr;
-        const approved = new Set<number>();
-        for (const p of props ?? []) {
-          if (p.book_card_approved_at) approved.add(p.id);
-        }
-        setApprovedPropertyIds(approved);
-      }
+      await Promise.all([loadDashboard(), loadFilterUniverse(), loadLinks()]);
       setMigrationNeeded(false);
     } catch (e) {
       const err = e as { message?: string };
       if (
         isMissingRelation(err, 'user_activation') ||
-        isMissingRelation(err, 'admin_user_activation_dashboard')
+        isMissingRelation(err, 'admin_user_activation_dashboard') ||
+        /admin_user_activation_links|cabinet_access_revoked/i.test(String(err?.message || ''))
       ) {
         setMigrationNeeded(true);
         setError(t('admin.uaMigrationNeeded'));
@@ -213,50 +266,121 @@ export function AdminUserActivation({
     } finally {
       setLoading(false);
     }
-  }, [canSee, filter, search, supabase, t]);
+  }, [canSee, loadDashboard, loadFilterUniverse, loadLinks, t]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  async function runRowAction(row: UserActivationRow) {
-    const action = resolveUserActivationRowAction(row, approvedPropertyIds);
+  const sections = useMemo(() => {
+    const s = new Set<string>();
+    for (const r of filterOptions) {
+      if (r.section_code) s.add(r.section_code);
+    }
+    return [...s].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  }, [filterOptions]);
+
+  const blocks = useMemo(() => {
+    const s = new Set<string>();
+    for (const r of filterOptions) {
+      if (sectionFilter && (r.section_code || '') !== sectionFilter) continue;
+      if (r.block_code) s.add(r.block_code);
+    }
+    return [...s].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  }, [filterOptions, sectionFilter]);
+
+  const floors = useMemo(() => {
+    const s = new Set<number>();
+    for (const r of filterOptions) {
+      if (sectionFilter && (r.section_code || '') !== sectionFilter) continue;
+      if (blockFilter && (r.block_code || '') !== blockFilter) continue;
+      if (r.floor != null) s.add(r.floor);
+    }
+    return [...s].sort((a, b) => a - b);
+  }, [filterOptions, sectionFilter, blockFilter]);
+
+  useEffect(() => {
+    if (blockFilter && !blocks.includes(blockFilter)) {
+      setBlockFilter('');
+      persistFilters({ block: '' });
+    }
+  }, [blocks, blockFilter, persistFilters]);
+
+  function openBook(propertyId: number) {
+    if (!onOpenBook || !Number.isFinite(propertyId) || propertyId <= 0) return;
+    persistFilters({});
+    onOpenBook(propertyId);
+  }
+
+  async function handleInvite(row: UserActivationLinkRow) {
+    const action = resolveUserActivationLinkInviteAction(row);
     if (!action.enabled) {
-      const reason = action.blockReason
-        ? blockReasonText(action.blockReason)
-        : t('admin.uaInviteConditionsHint');
-      setError(t('admin.uaInviteUnavailable', { reason }));
+      setError(
+        t('admin.uaInviteUnavailable', {
+          reason: action.blockReason ? blockReasonText(action.blockReason) : t('admin.uaInviteConditionsHint'),
+        }),
+      );
       return;
     }
-    setBusyEmail(row.email);
+    const key = `inv-${row.registry_people_id}`;
+    if (busyKey) return;
+    setBusyKey(key);
     setError(null);
     setSuccess(null);
     try {
-      const result = await createUserActivationReminder(supabase, {
-        ownerEmail: row.email,
-        reminderType: action.resendInvite ? 'invite_resend' : 'activation_nudge',
-        propertyId: action.propertyId,
-        resendInvite: action.resendInvite,
-        locale,
-      });
+      const result = await inviteUserActivationLink(supabase, row, locale);
+      if (result.delivery_status === 'FAILED' || !result.invite_id) {
+        setError(t('admin.uaInviteSendFailed'));
+        return;
+      }
+      setInviteSentLocal((prev) => ({ ...prev, [row.registry_people_id]: true }));
       if (result.invite_token) {
-        const link = buildInviteAbsoluteUrl(result.invite_token);
         try {
-          await navigator.clipboard.writeText(link);
-          setSuccess(
-            `${t('admin.bookInviteLinkCopied')} ${t('admin.uaReminderCreated', { status: result.delivery_status })}`,
-          );
+          await navigator.clipboard.writeText(buildInviteAbsoluteUrl(result.invite_token));
+          setSuccess(`${t('admin.bookInviteLinkCopied')} ${t('admin.uaInviteQueued')}`);
         } catch {
-          setSuccess(`${t('admin.uaReminderCreated', { status: result.delivery_status })} ${link}`);
+          setSuccess(t('admin.uaInviteQueued'));
         }
       } else {
-        setSuccess(t('admin.uaReminderCreated', { status: result.delivery_status }));
+        setSuccess(t('admin.uaInviteQueued'));
       }
       await load();
     } catch (e) {
-      setError(ownerVisibleError(e, t('admin.errGeneric')));
+      const raw = e instanceof Error ? e.message : String(e ?? '');
+      if (/card_not_approved/i.test(raw)) {
+        setError(t('admin.uaInviteUnavailable', { reason: t('admin.bookInviteAfterApprove') }));
+      } else {
+        setError(ownerVisibleError(e, t('admin.uaInviteSendFailed')));
+      }
+      // Do not flip status to «Приглашение отправлено» on failure.
     } finally {
-      setBusyEmail(null);
+      setBusyKey(null);
+    }
+  }
+
+  async function handleRevoke(row: UserActivationLinkRow) {
+    const apt = aptLabel(row, t);
+    const ok = await ask({
+      title: t('admin.uaRevokeTitle'),
+      description: t('admin.uaRevokeConfirm', { email: row.email, apt }),
+      confirmLabel: t('admin.uaRevokeAction'),
+      cancelLabel: t('common.cancel'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    const key = `rev-${row.registry_people_id}`;
+    if (busyKey) return;
+    setBusyKey(key);
+    setError(null);
+    setSuccess(null);
+    try {
+      await revokePropertyOwnerCabinetAccess(supabase, row.registry_people_id);
+      setSuccess(t('admin.uaRevokeOk'));
+      await load();
+    } catch (e) {
+      setError(ownerVisibleError(e, t('admin.uaRevokeFailed')));
+    } finally {
+      setBusyKey(null);
     }
   }
 
@@ -264,101 +388,17 @@ export function AdminUserActivation({
     return <AdminEmptyState title={t('admin.uaTitle')} text={t('admin.uaAccessDenied')} />;
   }
 
-  return (
-    <div className="space-y-4">
-      {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
-      {success ? (
-        <AdminInlineAlert tone="success" onDismiss={() => setSuccess(null)}>
-          {success}
-        </AdminInlineAlert>
-      ) : null}
-      {migrationNeeded ? (
-        <AdminInlineAlert tone="warning">{t('admin.uaMigrationNeeded')}</AdminInlineAlert>
-      ) : null}
+  const panelItems = [
+    { id: 'overview', label: t('admin.uaTabOverview') },
+    { id: 'activation', label: t('admin.uaTabActivation') },
+    { id: 'deactivation', label: t('admin.uaTabDeactivation') },
+  ];
 
-      {dashboard ? (
-        <div className="space-y-2">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryMetric
-              icon={Users}
-              label={t('admin.uaMetricTotal')}
-              value={String(dashboard.total_owners)}
-            />
-            <SummaryMetric
-              icon={UserPlus}
-              label={t('admin.uaMetricRegistered')}
-              value={String(dashboard.registered)}
-            />
-            <SummaryMetric
-              icon={CalendarDays}
-              label={t('admin.uaMetricActive30')}
-              value={String(dashboard.active_last_30_days)}
-            />
-            <SummaryMetric
-              icon={Zap}
-              label={t('admin.uaMetricActivationPct')}
-              value={`${dashboard.activation_percent}%`}
-              secondary={t('admin.uaMetricActiveApartments', {
-                n: String(dashboard.properties_with_active_owner),
-                total: String(dashboard.properties_total),
-              })}
-            />
-          </div>
-          <p className="px-0.5 text-xs leading-relaxed text-secondary">
-            <span>
-              {t('admin.uaMetricInvited')}{' '}
-              <span className="font-semibold tabular-nums text-foreground">{dashboard.invited}</span>
-            </span>
-            <span className="mx-1.5 text-muted" aria-hidden>
-              ·
-            </span>
-            <span>
-              {t('admin.uaMetricFirstLogin')}{' '}
-              <span className="font-semibold tabular-nums text-foreground">
-                {dashboard.first_login_completed}
-              </span>
-            </span>
-            <span className="mx-1.5 text-muted" aria-hidden>
-              ·
-            </span>
-            <span className={dashboard.never_logged_in > 0 ? 'text-danger' : undefined}>
-              {t('admin.uaMetricNeverLogin')}{' '}
-              <span className="font-semibold tabular-nums">
-                {dashboard.never_logged_in}
-              </span>
-            </span>
-            <span className="mx-1.5 text-muted" aria-hidden>
-              ·
-            </span>
-            <span className={dashboard.dormant > 0 ? 'text-danger' : undefined}>
-              {t('admin.uaMetricDormant')}{' '}
-              <span className="font-semibold tabular-nums">{dashboard.dormant}</span>
-            </span>
-          </p>
-          <p className="sr-only">
-            {t('admin.uaOnlineHint', { minutes: String(USER_ACTIVATION_ONLINE_MINUTES) })}
-          </p>
-        </div>
-      ) : null}
-
-      <section className={`${adminCardClass} overflow-hidden`}>
-        <div className="flex flex-col gap-2 border-b border-border px-3 py-3 sm:flex-row sm:items-center lg:px-4">
-          <label className="grid min-w-0 shrink-0 gap-1 text-[11px] text-muted sm:max-w-[13rem]">
-            <span className="sr-only">{t('admin.uaColState')}</span>
-            <select
-              className={adminFieldClass}
-              value={filter}
-              onChange={(e) => setFilter(e.target.value as UserActivationFilter)}
-              aria-label={t('admin.uaColState')}
-            >
-              {FILTERS.map((f) => (
-                <option key={f} value={f}>
-                  {filterLabel(f)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="relative grid min-w-0 flex-1 gap-1 text-[11px] text-muted">
+  function renderFilters(mode: 'activation' | 'deactivation') {
+    return (
+      <div className="flex flex-col gap-2 border-b border-border px-3 py-3 lg:px-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative min-w-[14rem] flex-1">
             <span className="sr-only">{t('admin.uaSearch')}</span>
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
@@ -369,161 +409,447 @@ export function AdminUserActivation({
               className={`${adminFieldClass} pl-9`}
               value={search}
               placeholder={t('admin.uaSearchPh')}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                persistFilters({ q: e.target.value });
+              }}
               aria-label={t('admin.uaSearch')}
             />
           </label>
-          <p className="flex min-w-0 items-start gap-1.5 text-[11px] leading-snug text-muted sm:max-w-[16rem] lg:max-w-[18rem]">
-            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
-            <span>{t('admin.uaInviteConditionsHint')}</span>
-          </p>
+          {mode === 'activation' ? (
+            <select
+              className={`${adminFieldClass} w-auto min-w-[9rem]`}
+              value={statusFilter}
+              onChange={(e) => {
+                const v = e.target.value as UserActivationLinkStatusFilter;
+                setStatusFilter(v);
+                persistFilters({ status: v });
+              }}
+              aria-label={t('admin.uaColState')}
+            >
+              <option value="all">{t('admin.uaFilterStatusAll')}</option>
+              <option value="not_invited">{t('admin.uaLinkState_NOT_INVITED')}</option>
+              <option value="invite_sent">{t('admin.uaLinkState_INVITE_SENT')}</option>
+              <option value="access_active">{t('admin.uaLinkState_ACCESS_ACTIVE')}</option>
+            </select>
+          ) : (
+            <select
+              className={`${adminFieldClass} w-auto min-w-[9rem]`}
+              value="access_active"
+              disabled
+              aria-label={t('admin.uaColAccess')}
+            >
+              <option value="access_active">{t('admin.uaAccessHas')}</option>
+            </select>
+          )}
+          <select
+            className={`${adminFieldClass} w-auto min-w-[8rem]`}
+            value={sectionFilter}
+            onChange={(e) => {
+              setSectionFilter(e.target.value);
+              setBlockFilter('');
+              persistFilters({ section: e.target.value, block: '' });
+            }}
+            aria-label={t('admin.uaColSection')}
+          >
+            <option value="">{t('admin.uaFilterSectionAll')}</option>
+            {sections.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          <select
+            className={`${adminFieldClass} w-auto min-w-[8rem]`}
+            value={blockFilter}
+            onChange={(e) => {
+              setBlockFilter(e.target.value);
+              persistFilters({ block: e.target.value });
+            }}
+            aria-label={t('admin.uaColBlock')}
+          >
+            <option value="">{t('admin.uaFilterBlockAll')}</option>
+            {blocks.map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+          </select>
+          <select
+            className={`${adminFieldClass} w-auto min-w-[8rem]`}
+            value={floorFilter}
+            onChange={(e) => {
+              setFloorFilter(e.target.value);
+              persistFilters({ floor: e.target.value });
+            }}
+            aria-label={t('admin.uaColFloor')}
+          >
+            <option value="">{t('admin.uaFilterFloorAll')}</option>
+            {floors.map((f) => (
+              <option key={f} value={String(f)}>
+                {f}
+              </option>
+            ))}
+          </select>
         </div>
+        <p className="text-xs text-muted">
+          {t('admin.uaFoundCount', { n: String(links.length) })}
+        </p>
+      </div>
+    );
+  }
 
-        {loading ? (
-          <p className="px-4 py-6 text-sm text-muted">{t('admin.loading')}</p>
-        ) : rows.length === 0 ? (
-          <div className="px-3 py-4">
-            <AdminEmptyState title={t('admin.uaEmpty')} text={t('admin.uaEmptyHint')} />
-          </div>
-        ) : (
-          <AdminTableShell className="!rounded-none !border-0 !shadow-none">
-            <table className="w-full table-fixed text-sm max-md:min-w-[640px]">
-              <colgroup>
-                <col style={{ width: '28%' }} />
-                <col style={{ width: '10%' }} />
-                <col style={{ width: '14%' }} />
-                <col style={{ width: '16%' }} />
-                <col style={{ width: '14%' }} />
-                <col style={{ width: '18%' }} />
-              </colgroup>
-              <thead>
-                <tr className={adminTableHeadRowClass}>
-                  <th scope="col" className={CELL}>
-                    {t('admin.uaColOwner')}
-                  </th>
-                  <th scope="col" className={CELL}>
-                    {t('admin.uaColApartment')}
-                  </th>
-                  <th scope="col" className={CELL}>
-                    {t('admin.uaColState')}
-                  </th>
-                  <th scope="col" className={CELL}>
-                    {t('admin.uaColLastLogin')}
-                  </th>
-                  <th scope="col" className={CELL}>
-                    {t('admin.uaColLastActivity')}
-                  </th>
-                  <th scope="col" className={`${CELL} text-right`}>
-                    <span className="sr-only">{t('admin.uaColActions')}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => {
-                  const apts = formatCompactApartments(row.properties);
-                  const lastLoginAt = formatCompactDateTime(row.last_login_at);
-                  const activityAt = formatCompactDateTime(row.last_activity_at);
-                  const action = resolveUserActivationRowAction(row, approvedPropertyIds);
-                  const actionLabel =
-                    action.kind === 'invite' ? t('admin.uaActionInvite') : t('admin.uaActionRemind');
-                  const unavailable =
-                    !action.enabled && action.blockReason
-                      ? t('admin.uaInviteUnavailable', {
-                          reason: blockReasonText(action.blockReason),
-                        })
-                      : null;
-
-                  return (
-                    <tr key={row.email} className={adminTableRowClass}>
-                      <td className={CELL}>
-                        <div className="min-w-0">
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            <span className="truncate font-medium leading-5 text-foreground">
-                              {row.display_name}
-                            </span>
-                            {row.needs_attention ? (
-                              <span
-                                className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
-                                title={t('admin.uaNeedsAttention')}
-                                aria-label={t('admin.uaNeedsAttention')}
-                              />
-                            ) : null}
-                          </div>
-                          <p
-                            className="mt-0.5 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] leading-4 text-muted"
-                            title={row.email}
-                          >
-                            {row.email}
-                          </p>
-                        </div>
-                      </td>
-                      <td className={CELL}>
-                        <p
-                          className="truncate text-xs leading-5 text-secondary"
-                          title={apts.title || undefined}
+  function renderActivationTable() {
+    if (loading) return <p className="px-4 py-6 text-sm text-muted">{t('admin.loading')}</p>;
+    if (links.length === 0) {
+      return (
+        <div className="px-3 py-4">
+          <AdminEmptyState title={t('admin.uaEmpty')} text={t('admin.uaEmptyHint')} />
+        </div>
+      );
+    }
+    return (
+      <AdminTableShell className="!rounded-none !border-0 !shadow-none">
+        <table className="w-full table-fixed text-sm max-md:min-w-[720px]">
+          <thead>
+            <tr className={adminTableHeadRowClass}>
+              <th className={CELL}>{t('admin.uaColApartment')}</th>
+              <th className={CELL}>{t('admin.uaColBlock')}</th>
+              <th className={CELL}>{t('admin.uaColSection')}</th>
+              <th className={CELL}>{t('admin.uaColOwner')}</th>
+              <th className={CELL}>{t('admin.uaColFloor')}</th>
+              <th className={CELL}>{t('admin.uaColState')}</th>
+              <th className={CELL}>{t('admin.uaColInvite')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {links.map((row) => {
+              const action = resolveUserActivationLinkInviteAction(
+                inviteSentLocal[row.registry_people_id] && row.link_state === 'NOT_INVITED'
+                  ? { ...row, link_state: 'INVITE_SENT', has_pending_invite: true }
+                  : row,
+              );
+              const unavailable =
+                !action.enabled && action.blockReason
+                  ? t('admin.uaInviteUnavailable', { reason: blockReasonText(action.blockReason) })
+                  : null;
+              return (
+                <tr
+                  key={`${row.property_id}-${row.registry_people_id}`}
+                  className={`${adminTableRowClass} cursor-pointer`}
+                  tabIndex={0}
+                  onClick={() => openBook(row.property_id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openBook(row.property_id);
+                    }
+                  }}
+                >
+                  <td className={`${CELL} font-medium text-foreground`}>{aptLabel(row, t)}</td>
+                  <td className={CELL}>{row.block_code || '—'}</td>
+                  <td className={CELL}>{row.section_code || '—'}</td>
+                  <td className={CELL}>
+                    <div className="min-w-0">
+                      <p className="truncate font-medium leading-5 text-foreground">{ownerName(row, t)}</p>
+                      <p className="mt-0.5 truncate text-[11px] leading-4 text-muted" title={row.email}>
+                        {row.email}
+                      </p>
+                    </div>
+                  </td>
+                  <td className={CELL}>{row.floor != null ? row.floor : '—'}</td>
+                  <td className={CELL}>
+                    <StatusBadge
+                      tone={activationStateTone(
+                        inviteSentLocal[row.registry_people_id] && row.link_state === 'NOT_INVITED'
+                          ? 'INVITE_SENT'
+                          : row.link_state,
+                      )}
+                      label={linkStateLabel(
+                        inviteSentLocal[row.registry_people_id] && row.link_state === 'NOT_INVITED'
+                          ? 'INVITE_SENT'
+                          : row.link_state,
+                      )}
+                    />
+                  </td>
+                  <td
+                    className={CELL}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  >
+                    {action.kind === 'invite' ? (
+                      <div className="flex items-center gap-1">
+                        <AdminSecondaryButton
+                          className="!min-h-0 !px-2.5 !py-1 !text-xs"
+                          disabled={busyKey != null || migrationNeeded || !action.enabled}
+                          title={unavailable ?? undefined}
+                          onClick={() => void handleInvite(row)}
                         >
-                          {apts.label === '—' ? '—' : `№${apts.label}`}
-                        </p>
-                      </td>
-                      <td className={CELL}>
-                        <div className="flex justify-start">
-                          <StatusBadge
-                            tone={activationStateTone(row.activation_state)}
-                            label={stateLabel(row.activation_state)}
-                          />
-                        </div>
-                      </td>
-                      <td className={CELL}>
-                        <span className="truncate text-xs leading-5 text-secondary">
-                          {lastLoginAt ?? '—'}
-                        </span>
-                      </td>
-                      <td className={CELL}>
-                        <div className="flex min-w-0 flex-col items-start gap-1">
-                          <span className="truncate text-xs leading-5 text-secondary">
-                            {activityAt ?? '—'}
-                          </span>
-                          {row.recently_active ? (
-                            <StatusBadge tone="success" label={t('admin.uaOnlineLabel')} />
-                          ) : null}
-                        </div>
-                      </td>
-                      <td className={CELL}>
-                        <div className="flex min-w-0 items-center justify-end gap-1.5">
-                          <AdminSecondaryButton
-                            className="!min-h-0 !shrink-0 !justify-center !rounded-lg !px-2.5 !py-1 !text-xs"
-                            disabled={
-                              busyEmail === row.email || migrationNeeded || !action.enabled
-                            }
-                            aria-disabled={
-                              busyEmail === row.email || migrationNeeded || !action.enabled
-                            }
-                            title={unavailable ?? undefined}
-                            onClick={() => void runRowAction(row)}
-                          >
-                            {actionLabel}
-                          </AdminSecondaryButton>
-                          {unavailable ? (
-                            <Tooltip content={unavailable}>
-                              <button
-                                type="button"
-                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-                                aria-label={unavailable}
-                              >
-                                <Info className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
-                              </button>
-                            </Tooltip>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </AdminTableShell>
-        )}
-      </section>
+                          {busyKey === `inv-${row.registry_people_id}`
+                            ? t('common.saving')
+                            : t('admin.uaActionInvite')}
+                        </AdminSecondaryButton>
+                        {unavailable ? (
+                          <Tooltip content={unavailable}>
+                            <button
+                              type="button"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover"
+                              aria-label={unavailable}
+                            >
+                              <Info className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                            </button>
+                          </Tooltip>
+                        ) : null}
+                      </div>
+                    ) : action.kind === 'sent' ? (
+                      <span className="inline-flex rounded-lg bg-surface-secondary px-2.5 py-1 text-xs font-medium text-secondary">
+                        {t('admin.uaInviteSentBtn')}
+                      </span>
+                    ) : (
+                      <span className="inline-flex rounded-lg bg-surface-secondary px-2.5 py-1 text-xs font-medium text-secondary">
+                        {t('admin.uaInviteAlreadyActive')}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </AdminTableShell>
+    );
+  }
+
+  function renderDeactivationTable() {
+    if (loading) return <p className="px-4 py-6 text-sm text-muted">{t('admin.loading')}</p>;
+    if (links.length === 0) {
+      return (
+        <div className="px-3 py-4">
+          <AdminEmptyState title={t('admin.uaDeactEmpty')} text={t('admin.uaDeactEmptyHint')} />
+        </div>
+      );
+    }
+    return (
+      <AdminTableShell className="!rounded-none !border-0 !shadow-none">
+        <table className="w-full table-fixed text-sm max-md:min-w-[720px]">
+          <thead>
+            <tr className={adminTableHeadRowClass}>
+              <th className={CELL}>{t('admin.uaColApartment')}</th>
+              <th className={CELL}>{t('admin.uaColBlock')}</th>
+              <th className={CELL}>{t('admin.uaColSection')}</th>
+              <th className={CELL}>{t('admin.uaColOwner')}</th>
+              <th className={CELL}>{t('admin.uaColFloor')}</th>
+              <th className={CELL}>{t('admin.uaColAccess')}</th>
+              <th className={CELL}>{t('admin.uaColRevoke')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {links.map((row) => (
+              <tr
+                key={`d-${row.property_id}-${row.registry_people_id}`}
+                className={`${adminTableRowClass} cursor-pointer`}
+                tabIndex={0}
+                onClick={() => openBook(row.property_id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openBook(row.property_id);
+                  }
+                }}
+              >
+                <td className={`${CELL} font-medium text-foreground`}>{aptLabel(row, t)}</td>
+                <td className={CELL}>{row.block_code || '—'}</td>
+                <td className={CELL}>{row.section_code || '—'}</td>
+                <td className={CELL}>
+                  <div className="min-w-0">
+                    <p className="truncate font-medium leading-5 text-foreground">{ownerName(row, t)}</p>
+                    <p className="mt-0.5 truncate text-[11px] leading-4 text-muted">{row.email}</p>
+                  </div>
+                </td>
+                <td className={CELL}>{row.floor != null ? row.floor : '—'}</td>
+                <td className={CELL}>
+                  <StatusBadge tone="success" label={t('admin.uaAccessHas')} />
+                </td>
+                <td
+                  className={CELL}
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  <AdminSecondaryButton
+                    className="!min-h-0 !px-2.5 !py-1 !text-xs"
+                    disabled={busyKey != null || migrationNeeded}
+                    onClick={() => void handleRevoke(row)}
+                  >
+                    {busyKey === `rev-${row.registry_people_id}`
+                      ? t('common.saving')
+                      : t('admin.uaRevokeAction')}
+                  </AdminSecondaryButton>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </AdminTableShell>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {dialog}
+      {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
+      {success ? (
+        <AdminInlineAlert tone="success" onDismiss={() => setSuccess(null)}>
+          {success}
+        </AdminInlineAlert>
+      ) : null}
+      {migrationNeeded ? (
+        <AdminInlineAlert tone="warning">{t('admin.uaMigrationNeeded')}</AdminInlineAlert>
+      ) : null}
+
+      <div className={`${adminCardClass} overflow-hidden p-4 md:p-5`}>
+        <SectionPanelTabs
+          aria-label={t('admin.uaTitle')}
+          value={panelTab}
+          onChange={(id) => {
+            const tab = id as PanelTab;
+            setPanelTab(tab);
+            setError(null);
+            setSuccess(null);
+            persistFilters({ tab });
+          }}
+          items={panelItems}
+        />
+
+        {panelTab === 'overview' ? (
+          <div className="mt-4 space-y-5">
+            {dashboard ? (
+              <>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                  <SummaryMetric
+                    icon={Users}
+                    label={t('admin.uaMetricTotal')}
+                    value={String(dashboard.total_owners)}
+                  />
+                  <SummaryMetric
+                    icon={UserPlus}
+                    label={t('admin.uaMetricRegistered')}
+                    value={String(dashboard.registered)}
+                  />
+                  <SummaryMetric
+                    icon={CalendarDays}
+                    label={t('admin.uaMetricActive30')}
+                    value={String(dashboard.active_last_30_days)}
+                  />
+                  <SummaryMetric
+                    icon={Zap}
+                    label={t('admin.uaMetricActivationPct')}
+                    value={`${dashboard.activation_percent}%`}
+                    secondary={t('admin.uaMetricActiveApartments', {
+                      n: String(dashboard.properties_with_active_owner),
+                      total: String(dashboard.properties_total),
+                    })}
+                  />
+                </div>
+
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">
+                    {t('admin.uaLinksGroupTitle')}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-secondary">{t('admin.uaLinksGroupLead')}</p>
+                  <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                    <SummaryMetric
+                      icon={Link2}
+                      label={t('admin.uaMetricLinksTotal')}
+                      value={String(dashboard.links_total)}
+                    />
+                    <SummaryMetric
+                      icon={Send}
+                      label={t('admin.uaMetricLinksNotInvited')}
+                      value={String(dashboard.links_not_invited)}
+                    />
+                    <SummaryMetric
+                      icon={Mail}
+                      label={t('admin.uaMetricLinksInviteSent')}
+                      value={String(dashboard.links_invite_sent)}
+                    />
+                    <SummaryMetric
+                      icon={Users}
+                      label={t('admin.uaMetricLinksActive')}
+                      value={String(dashboard.links_access_active)}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-3 md:grid-cols-2">
+                  <button
+                    type="button"
+                    className="rounded-xl border border-border bg-surface px-4 py-4 text-left hover:bg-hover/40"
+                    onClick={() => {
+                      setPanelTab('activation');
+                      persistFilters({ tab: 'activation' });
+                    }}
+                  >
+                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent/10 text-accent">
+                      <Send className="h-5 w-5" strokeWidth={1.75} aria-hidden />
+                    </div>
+                    <p className="mt-3 text-sm font-semibold text-foreground">{t('admin.uaNavInvitesTitle')}</p>
+                    <p className="mt-1 text-xs text-secondary">{t('admin.uaNavInvitesText')}</p>
+                    <p className="mt-3 text-sm font-medium text-accent">{t('admin.uaGoActivation')}</p>
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-xl border border-border bg-surface px-4 py-4 text-left hover:bg-hover/40"
+                    onClick={() => {
+                      setPanelTab('deactivation');
+                      persistFilters({ tab: 'deactivation' });
+                    }}
+                  >
+                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent/10 text-accent">
+                      <Users className="h-5 w-5" strokeWidth={1.75} aria-hidden />
+                    </div>
+                    <p className="mt-3 text-sm font-semibold text-foreground">{t('admin.uaNavAccessTitle')}</p>
+                    <p className="mt-1 text-xs text-secondary">{t('admin.uaNavAccessText')}</p>
+                    <p className="mt-3 text-sm font-medium text-accent">{t('admin.uaGoDeactivation')}</p>
+                  </button>
+                </div>
+
+                <p className="flex items-start gap-1.5 text-xs text-muted">
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
+                  <span>{t('admin.uaOneAccountManyApts')}</span>
+                </p>
+              </>
+            ) : loading ? (
+              <p className="text-sm text-muted">{t('admin.loading')}</p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {panelTab === 'activation' ? (
+          <div className="mt-4">
+            {renderFilters('activation')}
+            {renderActivationTable()}
+            <p className="flex items-start gap-1.5 px-3 py-3 text-xs text-muted lg:px-4">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
+              <span>{t('admin.uaRowOpensBook')}</span>
+            </p>
+          </div>
+        ) : null}
+
+        {panelTab === 'deactivation' ? (
+          <div className="mt-4">
+            <p className="mb-3 flex items-start gap-1.5 text-xs text-secondary">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
+              <span>{t('admin.uaDeactLead')}</span>
+            </p>
+            {renderFilters('deactivation')}
+            {renderDeactivationTable()}
+            <p className="flex items-start gap-1.5 px-3 py-3 text-xs text-muted lg:px-4">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
+              <span>{t('admin.uaRowOpensBook')}</span>
+            </p>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

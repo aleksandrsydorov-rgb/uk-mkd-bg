@@ -33,17 +33,22 @@ import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { buildInviteAbsoluteUrl } from '@/lib/publicAppUrl';
 import {
   canSeeUserActivationAdmin,
-  fetchUserActivationDashboard,
   fetchUserActivationLinks,
+  fetchUserActivationOverview,
+  formatActivationPercent,
   inviteUserActivationLink,
   resolveUserActivationLinkInviteAction,
   revokePropertyOwnerCabinetAccess,
   activationStateTone,
-  type UserActivationDashboard,
+  type UserActivationActivationApartmentRow,
   type UserActivationInviteBlockReason,
   type UserActivationLinkRow,
   type UserActivationLinkStatusFilter,
+  type UserActivationOverview,
+  type UserActivationOverviewMetric,
+  type UserActivationRow,
 } from '@/lib/userActivation';
+import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 
 type PanelTab = 'overview' | 'activation' | 'deactivation';
 
@@ -54,25 +59,46 @@ function SummaryMetric({
   label,
   value,
   secondary,
+  onOpen,
 }: {
   icon: typeof Users;
   label: string;
   value: string;
   secondary?: string;
+  onOpen?: () => void;
 }) {
-  return (
-    <div className="flex min-w-0 items-start gap-3 rounded-xl border border-border/80 bg-surface px-3 py-3 shadow-card sm:px-4">
+  const body = (
+    <>
       <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
         <Icon className="h-4 w-4" strokeWidth={1.75} aria-hidden />
       </span>
       <div className="min-w-0">
         <p className="truncate text-[11px] leading-tight text-muted">{label}</p>
-        <p className="mt-0.5 text-xl font-semibold tabular-nums leading-none text-foreground">{value}</p>
+        <p className="mt-0.5 text-xl font-semibold tabular-nums leading-none text-foreground underline-offset-2 group-hover:underline">
+          {value}
+        </p>
         {secondary ? (
           <p className="mt-1 truncate text-[11px] leading-tight text-secondary">{secondary}</p>
         ) : null}
       </div>
-    </div>
+    </>
+  );
+  if (!onOpen) {
+    return (
+      <div className="flex min-w-0 items-start gap-3 rounded-xl border border-border/80 bg-surface px-3 py-3 shadow-card sm:px-4">
+        {body}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="group flex min-w-0 w-full items-start gap-3 rounded-xl border border-border/80 bg-surface px-3 py-3 text-left shadow-card transition hover:border-accent/40 hover:bg-hover/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 sm:px-4"
+      aria-label={label}
+    >
+      {body}
+    </button>
   );
 }
 
@@ -162,7 +188,8 @@ export function AdminUserActivation({
   const initial = readUaParams();
 
   const [panelTab, setPanelTab] = useState<PanelTab>(initial.tab);
-  const [dashboard, setDashboard] = useState<UserActivationDashboard | null>(null);
+  const [overview, setOverview] = useState<UserActivationOverview | null>(null);
+  const [overviewMetric, setOverviewMetric] = useState<UserActivationOverviewMetric | null>(null);
   const [links, setLinks] = useState<UserActivationLinkRow[]>([]);
   const [filterOptions, setFilterOptions] = useState<UserActivationLinkRow[]>([]);
   const [statusFilter, setStatusFilter] = useState<UserActivationLinkStatusFilter>(initial.status);
@@ -177,6 +204,7 @@ export function AdminUserActivation({
   const [migrationNeeded, setMigrationNeeded] = useState(false);
   /** Local optimistic «sent» only after successful invite create/resend. */
   const [inviteSentLocal, setInviteSentLocal] = useState<Record<number, true>>({});
+  const dashboard = overview?.metrics ?? null;
 
   const blockReasonText = useCallback(
     (reason: UserActivationInviteBlockReason) => {
@@ -215,8 +243,8 @@ export function AdminUserActivation({
   );
 
   const loadDashboard = useCallback(async () => {
-    const dash = await fetchUserActivationDashboard(supabase);
-    setDashboard(dash);
+    const bundle = await fetchUserActivationOverview(supabase);
+    setOverview(bundle);
   }, [supabase]);
 
   const loadLinks = useCallback(async () => {
@@ -256,7 +284,10 @@ export function AdminUserActivation({
       if (
         isMissingRelation(err, 'user_activation') ||
         isMissingRelation(err, 'admin_user_activation_dashboard') ||
-        /admin_user_activation_links|cabinet_access_revoked/i.test(String(err?.message || ''))
+        isMissingRelation(err, 'admin_user_activation_overview') ||
+        /admin_user_activation_links|admin_user_activation_overview|cabinet_access_revoked/i.test(
+          String(err?.message || ''),
+        )
       ) {
         setMigrationNeeded(true);
         setError(t('admin.uaMigrationNeeded'));
@@ -638,6 +669,283 @@ export function AdminUserActivation({
     );
   }
 
+  function metricTitle(metric: UserActivationOverviewMetric) {
+    switch (metric) {
+      case 'owners':
+        return t('admin.uaMetricTotal');
+      case 'registered':
+        return t('admin.uaMetricRegistered');
+      case 'active_30':
+        return t('admin.uaMetricActive30');
+      case 'activation':
+        return t('admin.uaMetricActivationPct');
+      case 'links_total':
+        return t('admin.uaMetricLinksTotal');
+      case 'links_not_invited':
+        return t('admin.uaMetricLinksNotInvited');
+      case 'links_invite_sent':
+        return t('admin.uaMetricLinksInviteSent');
+      case 'links_access_active':
+        return t('admin.uaMetricLinksActive');
+    }
+  }
+
+  function metricDefinition(metric: UserActivationOverviewMetric) {
+    if (metric === 'active_30') {
+      return t('admin.uaDrillDef_active_30', {
+        days: String(dashboard?.inactive_days ?? 30),
+      });
+    }
+    return t(`admin.uaDrillDef_${metric}`);
+  }
+
+  function peopleAptLabel(p: UserActivationRow['properties'][number]) {
+    return formatPropertyIdentity(
+      {
+        apartment_number: p.apartment_number,
+        section_code: p.section,
+        block_code: p.block,
+      },
+      t,
+    );
+  }
+
+  function linkAptFull(row: UserActivationLinkRow | UserActivationActivationApartmentRow) {
+    const base = formatPropertyIdentity(
+      {
+        apartment_number: row.apartment_number,
+        section_code: row.section_code,
+        block_code: row.block_code,
+      },
+      t,
+    );
+    return row.floor != null ? `${base} · ${row.floor} ${t('common.floor')}` : base;
+  }
+
+  function renderOverviewDrilldown(metric: UserActivationOverviewMetric) {
+    if (!overview || !dashboard) return null;
+    const d = overview.drilldowns;
+    const people =
+      metric === 'owners'
+        ? d.owners
+        : metric === 'registered'
+          ? d.registered
+          : metric === 'active_30'
+            ? d.active_30
+            : null;
+    const apts = metric === 'activation' ? d.activation_apartments : null;
+    const linkRows =
+      metric === 'links_total'
+        ? d.links_total
+        : metric === 'links_not_invited'
+          ? d.links_not_invited
+          : metric === 'links_invite_sent'
+            ? d.links_invite_sent
+            : metric === 'links_access_active'
+              ? d.links_access_active
+              : null;
+
+    const count = people?.length ?? apts?.length ?? linkRows?.length ?? 0;
+    const expected =
+      metric === 'owners'
+        ? dashboard.total_owners
+        : metric === 'registered'
+          ? dashboard.registered
+          : metric === 'active_30'
+            ? dashboard.active_last_30_days
+            : metric === 'activation'
+              ? dashboard.properties_with_active_owner
+              : metric === 'links_total'
+                ? dashboard.links_total
+                : metric === 'links_not_invited'
+                  ? dashboard.links_not_invited
+                  : metric === 'links_invite_sent'
+                    ? dashboard.links_invite_sent
+                    : dashboard.links_access_active;
+
+    return (
+      <div className="space-y-3">
+        <button
+          type="button"
+          className="text-sm font-medium text-accent hover:underline"
+          onClick={() => setOverviewMetric(null)}
+        >
+          {t('admin.uaDrillBack')}
+        </button>
+        <div>
+          <h2 className="text-base font-semibold text-foreground">{metricTitle(metric)}</h2>
+          <p className="mt-1 text-xs text-secondary">{metricDefinition(metric)}</p>
+          {metric === 'activation' ? (
+            <p className="mt-1 text-xs text-secondary">
+              {t('admin.uaMetricActiveApartments', {
+                n: String(dashboard.properties_with_active_owner),
+                total: String(dashboard.properties_total),
+              })}{' '}
+              · {t('admin.uaDrillDenomHint', { total: String(dashboard.properties_total) })}
+            </p>
+          ) : null}
+          <p className="mt-1 text-xs text-muted">
+            {t('admin.uaDrillRecords', { n: String(count) })}
+            {count !== expected ? ` · KPI ${expected}` : ''}
+          </p>
+        </div>
+
+        {count === 0 ? (
+          <AdminEmptyState title={t('admin.uaDrillEmpty')} text={t('admin.uaDrillEmptyHint')} />
+        ) : people ? (
+          <AdminTableShell className="!rounded-xl">
+            <table className="w-full table-fixed text-sm max-md:min-w-[640px]">
+              <thead>
+                <tr className={adminTableHeadRowClass}>
+                  <th className={CELL}>{t('admin.uaColOwner')}</th>
+                  <th className={CELL}>{t('admin.uaColEmail')}</th>
+                  <th className={CELL}>{t('admin.uaColProperties')}</th>
+                  {metric === 'active_30' ? (
+                    <th className={CELL}>{t('admin.uaColLastActivity')}</th>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {people.map((row) => (
+                  <tr key={row.email} className={adminTableRowClass}>
+                    <td className={`${CELL} font-medium text-foreground`}>
+                      {row.display_name?.trim() || t('admin.uaNameMissing')}
+                    </td>
+                    <td className={`${CELL} text-muted`}>{row.email}</td>
+                    <td className={CELL}>
+                      {row.properties.length === 0 ? (
+                        '—'
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {row.properties.map((p) => (
+                            <button
+                              key={`${row.email}-${p.property_id}`}
+                              type="button"
+                              className="rounded-md border border-border bg-surface px-2 py-1 text-left text-xs text-accent hover:bg-hover"
+                              onClick={() => openBook(p.property_id)}
+                            >
+                              {peopleAptLabel(p)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    {metric === 'active_30' ? (
+                      <td className={`${CELL} text-muted`}>
+                        {row.last_activity_at
+                          ? new Date(row.last_activity_at).toLocaleString(locale)
+                          : '—'}
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </AdminTableShell>
+        ) : apts ? (
+          <AdminTableShell className="!rounded-xl">
+            <table className="w-full table-fixed text-sm max-md:min-w-[640px]">
+              <thead>
+                <tr className={adminTableHeadRowClass}>
+                  <th className={CELL}>{t('admin.uaColApartment')}</th>
+                  <th className={CELL}>{t('admin.uaColBlock')}</th>
+                  <th className={CELL}>{t('admin.uaColSection')}</th>
+                  <th className={CELL}>{t('admin.uaColFloor')}</th>
+                  <th className={CELL}>{t('admin.uaColAccessHolders')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {apts.map((row) => (
+                  <tr
+                    key={row.property_id}
+                    className={`${adminTableRowClass} cursor-pointer`}
+                    tabIndex={0}
+                    onClick={() => openBook(row.property_id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openBook(row.property_id);
+                      }
+                    }}
+                  >
+                    <td className={`${CELL} font-medium text-foreground`}>
+                      {linkAptFull(row)}
+                    </td>
+                    <td className={CELL}>{row.block_code || '—'}</td>
+                    <td className={CELL}>{row.section_code || '—'}</td>
+                    <td className={CELL}>{row.floor != null ? row.floor : '—'}</td>
+                    <td className={CELL}>
+                      <div className="space-y-0.5">
+                        {row.access_holders.map((h) => (
+                          <div key={`${row.property_id}-${h.registry_people_id}`} className="min-w-0">
+                            <p className="truncate text-sm text-foreground">
+                              {h.display_name?.trim() || t('admin.uaNameMissing')}
+                            </p>
+                            <p className="truncate text-[11px] text-muted">{h.email}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </AdminTableShell>
+        ) : linkRows ? (
+          <AdminTableShell className="!rounded-xl">
+            <table className="w-full table-fixed text-sm max-md:min-w-[720px]">
+              <thead>
+                <tr className={adminTableHeadRowClass}>
+                  <th className={CELL}>{t('admin.uaColApartment')}</th>
+                  <th className={CELL}>{t('admin.uaColBlock')}</th>
+                  <th className={CELL}>{t('admin.uaColSection')}</th>
+                  <th className={CELL}>{t('admin.uaColFloor')}</th>
+                  <th className={CELL}>{t('admin.uaColOwner')}</th>
+                  <th className={CELL}>{t('admin.uaColState')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {linkRows.map((row) => (
+                  <tr
+                    key={`${row.property_id}-${row.registry_people_id}`}
+                    className={`${adminTableRowClass} cursor-pointer`}
+                    tabIndex={0}
+                    onClick={() => openBook(row.property_id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openBook(row.property_id);
+                      }
+                    }}
+                  >
+                    <td className={`${CELL} font-medium text-foreground`}>{aptLabel(row, t)}</td>
+                    <td className={CELL}>{row.block_code || '—'}</td>
+                    <td className={CELL}>{row.section_code || '—'}</td>
+                    <td className={CELL}>{row.floor != null ? row.floor : '—'}</td>
+                    <td className={CELL}>
+                      <div className="min-w-0">
+                        <p className="truncate font-medium leading-5 text-foreground">
+                          {ownerName(row, t)}
+                        </p>
+                        <p className="mt-0.5 truncate text-[11px] leading-4 text-muted">{row.email}</p>
+                      </div>
+                    </td>
+                    <td className={CELL}>
+                      <StatusBadge
+                        tone={activationStateTone(row.link_state)}
+                        label={linkStateLabel(row.link_state)}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </AdminTableShell>
+        ) : null}
+      </div>
+    );
+  }
+
   function renderDeactivationTable() {
     if (loading) return <p className="px-4 py-6 text-sm text-muted">{t('admin.loading')}</p>;
     if (links.length === 0) {
@@ -734,6 +1042,7 @@ export function AdminUserActivation({
           onChange={(id) => {
             const tab = id as PanelTab;
             setPanelTab(tab);
+            setOverviewMetric(null);
             setError(null);
             setSuccess(null);
             persistFilters({ tab });
@@ -743,34 +1052,48 @@ export function AdminUserActivation({
 
         {panelTab === 'overview' ? (
           <div className="mt-4 space-y-5">
-            {dashboard ? (
+            {dashboard && overview ? (
+              overviewMetric ? (
+                renderOverviewDrilldown(overviewMetric)
+              ) : (
               <>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
                   <SummaryMetric
                     icon={Users}
                     label={t('admin.uaMetricTotal')}
                     value={String(dashboard.total_owners)}
+                    onOpen={() => setOverviewMetric('owners')}
                   />
                   <SummaryMetric
                     icon={UserPlus}
                     label={t('admin.uaMetricRegistered')}
                     value={String(dashboard.registered)}
+                    onOpen={() => setOverviewMetric('registered')}
                   />
                   <SummaryMetric
                     icon={CalendarDays}
                     label={t('admin.uaMetricActive30')}
                     value={String(dashboard.active_last_30_days)}
+                    onOpen={() => setOverviewMetric('active_30')}
                   />
                   <SummaryMetric
                     icon={Zap}
                     label={t('admin.uaMetricActivationPct')}
-                    value={`${dashboard.activation_percent}%`}
+                    value={`${formatActivationPercent(
+                      dashboard.properties_with_active_owner,
+                      dashboard.properties_total,
+                    )}%`}
                     secondary={t('admin.uaMetricActiveApartments', {
                       n: String(dashboard.properties_with_active_owner),
                       total: String(dashboard.properties_total),
                     })}
+                    onOpen={() => setOverviewMetric('activation')}
                   />
                 </div>
+                <p className="flex items-start gap-1.5 text-xs text-muted">
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
+                  <span>{t('admin.uaMetricActivationHint')}</span>
+                </p>
 
                 <div>
                   <h2 className="text-sm font-semibold text-foreground">
@@ -782,21 +1105,25 @@ export function AdminUserActivation({
                       icon={Link2}
                       label={t('admin.uaMetricLinksTotal')}
                       value={String(dashboard.links_total)}
+                      onOpen={() => setOverviewMetric('links_total')}
                     />
                     <SummaryMetric
                       icon={Send}
                       label={t('admin.uaMetricLinksNotInvited')}
                       value={String(dashboard.links_not_invited)}
+                      onOpen={() => setOverviewMetric('links_not_invited')}
                     />
                     <SummaryMetric
                       icon={Mail}
                       label={t('admin.uaMetricLinksInviteSent')}
                       value={String(dashboard.links_invite_sent)}
+                      onOpen={() => setOverviewMetric('links_invite_sent')}
                     />
                     <SummaryMetric
                       icon={Users}
                       label={t('admin.uaMetricLinksActive')}
                       value={String(dashboard.links_access_active)}
+                      onOpen={() => setOverviewMetric('links_access_active')}
                     />
                   </div>
                 </div>
@@ -839,6 +1166,7 @@ export function AdminUserActivation({
                   <span>{t('admin.uaOneAccountManyApts')}</span>
                 </p>
               </>
+              )
             ) : loading ? (
               <p className="text-sm text-muted">{t('admin.loading')}</p>
             ) : null}

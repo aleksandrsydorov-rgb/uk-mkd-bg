@@ -16,7 +16,7 @@ import type { Database, Json } from '@/lib/database.types';
 import { isUkAdminRole } from '@/lib/finance';
 
 export const USER_ACTIVATION_MODULE_KEY = 'user_activation' as const;
-export const USER_ACTIVATION_MIGRATION = '20261130347700_user_activation_link_revoke_and_metrics';
+export const USER_ACTIVATION_MIGRATION = '20261130347800_user_activation_overview_access_coverage';
 
 /** Inactivity → DORMANT (days). */
 export const USER_ACTIVATION_INACTIVE_DAYS = 30;
@@ -114,6 +114,7 @@ export type UserActivationDashboard = {
   dormant: number;
   activation_percent: number;
   properties_total: number;
+  /** Unique apartments with ≥1 active access link (activation numerator N). */
   properties_with_active_owner: number;
   inactive_days: number;
   online_minutes: number;
@@ -122,6 +123,44 @@ export type UserActivationDashboard = {
   links_not_invited: number;
   links_invite_sent: number;
   links_access_active: number;
+};
+
+/** Overview KPI keys that open an in-panel drilldown list. */
+export type UserActivationOverviewMetric =
+  | 'owners'
+  | 'registered'
+  | 'active_30'
+  | 'activation'
+  | 'links_total'
+  | 'links_not_invited'
+  | 'links_invite_sent'
+  | 'links_access_active';
+
+export type UserActivationActivationApartmentRow = {
+  property_id: number;
+  apartment_number: string | null;
+  section_code: string | null;
+  block_code: string | null;
+  floor: number | null;
+  access_holders: Array<{
+    email: string;
+    display_name: string;
+    registry_people_id: number;
+  }>;
+};
+
+export type UserActivationOverview = {
+  metrics: UserActivationDashboard;
+  drilldowns: {
+    owners: UserActivationRow[];
+    registered: UserActivationRow[];
+    active_30: UserActivationRow[];
+    activation_apartments: UserActivationActivationApartmentRow[];
+    links_total: UserActivationLinkRow[];
+    links_not_invited: UserActivationLinkRow[];
+    links_invite_sent: UserActivationLinkRow[];
+    links_access_active: UserActivationLinkRow[];
+  };
 };
 
 export type UserActivationReminderResult = {
@@ -262,6 +301,67 @@ export async function fetchUserActivationDashboard(supabase: SupabaseClient<Data
   const { data, error } = await supabase.rpc('admin_user_activation_dashboard');
   if (error) throw error;
   return parseUserActivationDashboard(data);
+}
+
+function parseActivationApartmentRow(raw: unknown): UserActivationActivationApartmentRow {
+  const r = asRecord(raw);
+  const holders = Array.isArray(r.access_holders)
+    ? r.access_holders.map((h) => {
+        const hr = asRecord(h);
+        return {
+          email: asString(hr.email),
+          display_name: asString(hr.display_name),
+          registry_people_id: asNumber(hr.registry_people_id),
+        };
+      })
+    : [];
+  return {
+    property_id: asNumber(r.property_id),
+    apartment_number: asNullableString(r.apartment_number),
+    section_code: asNullableString(r.section_code),
+    block_code: asNullableString(r.block_code),
+    floor: asNullableNumber(r.floor),
+    access_holders: holders,
+  };
+}
+
+export function parseUserActivationOverview(raw: unknown): UserActivationOverview {
+  const root = asRecord(raw);
+  const metrics = parseUserActivationDashboard(root.metrics ?? raw);
+  const d = asRecord(root.drilldowns);
+  const asPeople = (v: unknown) =>
+    Array.isArray(v) ? v.map(parseUserActivationRow) : [];
+  const asLinks = (v: unknown) =>
+    Array.isArray(v) ? v.map(parseUserActivationLinkRow) : [];
+  const asApts = (v: unknown) =>
+    Array.isArray(v) ? v.map(parseActivationApartmentRow) : [];
+  return {
+    metrics,
+    drilldowns: {
+      owners: asPeople(d.owners),
+      registered: asPeople(d.registered),
+      active_30: asPeople(d.active_30),
+      activation_apartments: asApts(d.activation_apartments),
+      links_total: asLinks(d.links_total),
+      links_not_invited: asLinks(d.links_not_invited),
+      links_invite_sent: asLinks(d.links_invite_sent),
+      links_access_active: asLinks(d.links_access_active),
+    },
+  };
+}
+
+/** Metrics + drilldown lists from one RPC (counts === array lengths). */
+export async function fetchUserActivationOverview(supabase: SupabaseClient<Database>) {
+  const { data, error } = await supabase.rpc('admin_user_activation_overview' as never);
+  if (error) throw error;
+  return parseUserActivationOverview(data);
+}
+
+/** Format activation % from N/M (same values shown as «N of M»). */
+export function formatActivationPercent(n: number, m: number): string {
+  if (!Number.isFinite(n) || !Number.isFinite(m) || m <= 0) return '0';
+  const pct = Math.round((n * 10000) / m) / 100;
+  return String(pct);
 }
 
 export async function fetchUserActivationList(

@@ -7297,6 +7297,10 @@ export interface Database {
         Args: Record<string, never>;
         Returns: Json;
       };
+      admin_user_activation_overview: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
       admin_user_activation_list: {
         Args: { p_filter?: string | null; p_search?: string | null };
         Returns: Json;

@@ -46,10 +46,12 @@ type PersonItem = { key: string; name: string; role: string; lines: string[] };
 function PersonCard({ name, role, lines }: { name: string; role: string; lines: string[] }) {
   return (
     <article className="rounded-xl border border-border bg-background px-3 py-3">
-      <p className="text-sm font-medium text-foreground">{name}</p>
+      <p className="truncate text-sm font-medium text-foreground" title={name}>
+        {name}
+      </p>
       <p className="mt-0.5 text-xs text-muted">{role}</p>
       {lines.map((line) => (
-        <p key={line} className="mt-0.5 text-sm text-secondary">
+        <p key={line} className="mt-0.5 truncate text-sm text-secondary" title={line}>
           {line}
         </p>
       ))}
@@ -180,11 +182,13 @@ export function OwnerApartment({
   } else {
     for (const o of displayedOwners) {
       const src = owners.find((p) => o.key === `reg-owner-${p.id}`);
+      const email = String(src?.email ?? '').trim();
       personItems.push({
         key: o.key,
         name: o.name || t('account.occOwnerNameMissing'),
         role: labelRegistryRelation('owner', t),
         lines: [
+          email,
           src && (src.entity_kind === 'legal_entity' || src.entity_kind === 'sole_trader')
             ? `${t('book.eik')}: ${src.eik_bulstat || '—'}`
             : '',

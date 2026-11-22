@@ -4714,7 +4714,6 @@ function AdminPortal() {
         return (
           <AdminOwnershipTransfers
             supabase={supabase}
-            transfers={ownerTransfers}
             properties={properties.map((p) => ({
               id: p.id,
               apartment_number: p.apartment_number,
@@ -4725,10 +4724,6 @@ function AdminPortal() {
             }))}
             canManage={canManageCriticalAccess}
             propertyLabel={propertyFullById}
-            propertyIdealParts={(id) => {
-              const p = properties.find((x) => x.id === id);
-              return Number(p?.ideal_parts_percent ?? 0);
-            }}
             sessionEmail={sessionEmail}
             onChanged={loadAll}
             onError={setError}

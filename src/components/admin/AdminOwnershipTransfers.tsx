@@ -109,7 +109,7 @@ export function AdminOwnershipTransfers({
   onError,
 }: Props) {
   const { t, locale } = useI18n();
-  const { ask, dialog } = useAppConfirm(t('common.close'));
+  const { confirm: ask, dialog } = useAppConfirm(t('common.close'));
   const [panelTab, setPanelTab] = useState<PanelTab>('requests');
   const [changes, setChanges] = useState<AccessChange[]>([]);
   const [owners, setOwners] = useState<OwnerRow[]>([]);
@@ -194,7 +194,7 @@ export function AdminOwnershipTransfers({
         })),
       );
       setInvites(
-        (invRes.data ?? []).map((r) => ({
+        ((invRes.data as unknown as Array<Record<string, unknown>> | null) ?? []).map((r) => ({
           id: String(r.id),
           property_id: Number(r.property_id),
           email: String(r.email).toLowerCase(),

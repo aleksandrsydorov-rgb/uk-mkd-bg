@@ -69,7 +69,7 @@ export async function GET(request: Request) {
     const { data } = await auth.supabase.rpc(
       'admin_list_email_template_override_keys' as never
     );
-    if (Array.isArray(data)) customKeys = data.map((k) => String(k));
+    if (Array.isArray(data)) customKeys = (data as unknown[]).map((k) => String(k));
   } catch {
     customKeys = [];
   }
@@ -211,8 +211,9 @@ export async function POST(request: Request) {
     try {
       const admin = createServiceRoleClient();
       const nameRes = await admin.rpc('admin_get_complex_display_name' as never);
-      if (typeof nameRes.data === 'string' && nameRes.data.trim()) {
-        complexName = `${nameRes.data.trim()} (пример)`;
+      const nameData = nameRes.data as unknown;
+      if (typeof nameData === 'string' && nameData.trim()) {
+        complexName = `${nameData.trim()} (пример)`;
       }
     } catch {
       /* demo label */

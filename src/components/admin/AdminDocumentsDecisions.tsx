@@ -172,7 +172,7 @@ export function AdminDocumentsDecisions({
   onLeaveConfirmed?: (nextSection: string) => void;
 }) {
   const { t, locale } = useI18n();
-  const { confirm, dialog: confirmDialog } = useAppConfirm(t('common.close'));
+  const { confirmDetailed: confirm, dialog: confirmDialog } = useAppConfirm(t('common.close'));
   const showMeetings = mode ? mode === 'meetings' : meetingsEnabled;
   const showDecisionsList = mode === 'decisions';
   const showDocuments = mode ? mode === 'documents' : documentsEnabled;

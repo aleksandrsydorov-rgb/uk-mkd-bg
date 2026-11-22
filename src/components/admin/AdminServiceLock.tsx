@@ -56,9 +56,9 @@ function ScopeTile({
 }: {
   label: string;
   selected?: boolean;
-  includedInAll?: boolean;
+  includedInAll?: boolean | string;
   disabled?: boolean;
-  soon?: boolean;
+  soon?: boolean | string;
   statusLabel?: string;
   statusTone?: 'success' | 'danger' | 'warning' | 'info' | 'neutral';
   onClick?: () => void;

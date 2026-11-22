@@ -374,7 +374,7 @@ export async function runOutboxWorker(opts: {
       row.module_key === 'pb1_invite' ||
       row.module_key === 'user_activation' ||
       row.module_key === 'auth' ||
-      getEmailEvent(eventKey)?.importance === 'security_mandatory';
+      (eventKey ? getEmailEvent(eventKey)?.importance : undefined) === 'security_mandatory';
 
     if (!allowBeforeRegistration) {
       try {
@@ -562,8 +562,9 @@ export async function runOutboxWorker(opts: {
         p_template_key: row.template_key,
         p_locale: EMAIL_OUTBOUND_LOCALE,
       } as never);
-      if (ovRes.data && typeof ovRes.data === 'object') {
-        override = ovRes.data as EmailTemplateOverride;
+      const ovData = ovRes.data as unknown;
+      if (ovData && typeof ovData === 'object') {
+        override = ovData as EmailTemplateOverride;
       }
     } catch {
       override = null;

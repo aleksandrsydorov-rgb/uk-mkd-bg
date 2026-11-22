@@ -102,10 +102,9 @@ export async function POST(request: Request) {
       { status: 503 }
     );
   }
+  const ctxRaw = ctxRes.data as unknown;
   const ctx =
-    ctxRes.data && typeof ctxRes.data === 'object'
-      ? (ctxRes.data as Record<string, unknown>)
-      : {};
+    ctxRaw && typeof ctxRaw === 'object' ? (ctxRaw as Record<string, unknown>) : {};
   const gate = canWorkerSend(process.env as Record<string, string | undefined>, {
     dbProvider: String(ctx.mail_provider ?? ''),
     dbHasToken: ctx.has_provider_token === true,

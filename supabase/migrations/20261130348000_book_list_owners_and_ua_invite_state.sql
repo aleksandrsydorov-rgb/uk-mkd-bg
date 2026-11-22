@@ -119,6 +119,9 @@ grant execute on function public.admin_list_property_book(integer) to authentica
 grant execute on function public.admin_list_property_book(integer) to service_role;
 
 -- Pending invite must not appear as «Не приглашён» while the action column says «Отправлено».
+-- DROP first: CREATE OR REPLACE cannot change OUT/RETURNS TABLE shape.
+drop function if exists public.user_activation_link_base();
+
 create or replace function public.user_activation_link_base()
 returns table (
   registry_people_id bigint,

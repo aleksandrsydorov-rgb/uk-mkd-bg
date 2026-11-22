@@ -98,7 +98,7 @@ export function computeSupportFeeObligationBreakdown(input: {
   // Display totals always include eligible discount (form is not a ledger write).
   const obligation = round2(base + surchargeAmount - discountAmount);
   const amountNeededForEarly =
-    (discountBasis === 'policy_preview' || discountBasis === 'policy_eligible') &&
+    (discountBasis === 'policy_eligible' || (discountBasis as string) === 'policy_preview') &&
     input.earlyAmount != null
       ? round2(Math.max(0, Number(input.earlyAmount) - paid))
       : null;

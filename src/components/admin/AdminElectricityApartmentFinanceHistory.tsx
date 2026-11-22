@@ -95,7 +95,7 @@ export function AdminElectricityApartmentFinanceHistory({
       setRows([]);
       return;
     }
-    setRows((data ?? []) as LedgerRow[]);
+    setRows((data as unknown as LedgerRow[] | null) ?? []);
   }, [propertyId, supabase, t]);
 
   useEffect(() => {

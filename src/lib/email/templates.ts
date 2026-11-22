@@ -272,7 +272,9 @@ export function previewTransactionalEmail(opts: {
     templateKey: opts.templateKey,
     locale,
     payload: demoPayload,
-    complexName: opts.complexName ?? demoPayload.complex,
+    complexName:
+      opts.complexName ??
+      (typeof demoPayload.complex === 'string' ? demoPayload.complex : null),
     override: opts.override,
     demo: true,
   });

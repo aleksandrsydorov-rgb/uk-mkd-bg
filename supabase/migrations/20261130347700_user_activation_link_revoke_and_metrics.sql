@@ -259,7 +259,10 @@ grant execute on function public.admin_revoke_property_owner_cabinet_access(bigi
 
 -- ---------------------------------------------------------------------------
 -- Link rows helper (Book owners with email; one row = one email↔apartment link)
+-- DROP first: CREATE OR REPLACE cannot change OUT/RETURNS TABLE shape.
 -- ---------------------------------------------------------------------------
+drop function if exists public.user_activation_link_base();
+
 create or replace function public.user_activation_link_base()
 returns table (
   registry_people_id bigint,

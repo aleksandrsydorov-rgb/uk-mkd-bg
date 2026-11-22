@@ -521,7 +521,8 @@ export async function fetchUserActivationLinks(
     p_floor: args.floor ?? null,
   } as never);
   if (error) throw error;
-  return Array.isArray(data) ? data.map(parseUserActivationLinkRow) : [];
+  const rows = data as unknown;
+  return Array.isArray(rows) ? rows.map(parseUserActivationLinkRow) : [];
 }
 
 export async function revokePropertyOwnerCabinetAccess(

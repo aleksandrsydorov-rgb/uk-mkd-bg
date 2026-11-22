@@ -16,7 +16,7 @@ import type { Database, Json } from '@/lib/database.types';
 import { isUkAdminRole } from '@/lib/finance';
 
 export const USER_ACTIVATION_MODULE_KEY = 'user_activation' as const;
-export const USER_ACTIVATION_MIGRATION = '20261130347800_user_activation_overview_access_coverage';
+export const USER_ACTIVATION_MIGRATION = '20261130347900_user_activation_invite_gate_align';
 
 /** Inactivity → DORMANT (days). */
 export const USER_ACTIVATION_INACTIVE_DAYS = 30;
@@ -96,7 +96,12 @@ export type UserActivationLinkRow = {
   email: string;
   display_name: string;
   name_missing: boolean;
+  /** Display: formal approve or legacy access badge. Not the invite gate. */
   card_approved: boolean;
+  /** Same as property_book_card_is_approved — formal Book card approval. */
+  invite_card_ok: boolean;
+  /** Confirmed access-email transfer — server allows invite without card approve. */
+  invite_transfer_ok: boolean;
   access_active: boolean;
   access_revoked: boolean;
   has_pending_invite: boolean;
@@ -256,6 +261,13 @@ export function parseUserActivationRow(raw: unknown): UserActivationRow {
 export function parseUserActivationLinkRow(raw: unknown): UserActivationLinkRow {
   const r = asRecord(raw);
   const state = asString(r.link_state, 'NOT_INVITED') as UserActivationLinkState;
+  const cardApproved = asBoolean(r.card_approved);
+  // Fall back: older payloads without invite_* used card_approved (legacy-inclusive) —
+  // treat missing invite_card_ok as formal-only false unless explicitly present.
+  const inviteCardOk =
+    'invite_card_ok' in r ? asBoolean(r.invite_card_ok) : false;
+  const inviteTransferOk =
+    'invite_transfer_ok' in r ? asBoolean(r.invite_transfer_ok) : false;
   return {
     registry_people_id: asNumber(r.registry_people_id),
     property_id: asNumber(r.property_id),
@@ -266,7 +278,9 @@ export function parseUserActivationLinkRow(raw: unknown): UserActivationLinkRow 
     email: asString(r.email),
     display_name: asString(r.display_name),
     name_missing: asBoolean(r.name_missing, !asString(r.display_name).trim()),
-    card_approved: asBoolean(r.card_approved),
+    card_approved: cardApproved,
+    invite_card_ok: inviteCardOk,
+    invite_transfer_ok: inviteTransferOk,
     access_active: asBoolean(r.access_active),
     access_revoked: asBoolean(r.access_revoked),
     has_pending_invite: asBoolean(r.has_pending_invite),
@@ -578,7 +592,10 @@ export function formatOwnerProperties(properties: UserActivationPropertyRef[]): 
     .join(', ');
 }
 
-/** Why invite/resend is blocked in UI (mirrors Book + admin_create_property_invite). */
+/**
+ * Why invite is blocked in UI — mirrors admin_create_property_invite:
+ * formal card approval OR confirmed access-email transfer (not legacy alone).
+ */
 export type UserActivationInviteBlockReason =
   | 'card_not_approved'
   | 'no_email'
@@ -591,16 +608,19 @@ export function resolveUserActivationLinkInviteAction(link: UserActivationLinkRo
   enabled: boolean;
   blockReason: UserActivationInviteBlockReason | null;
 } {
-  if (link.link_state === 'ACCESS_ACTIVE') {
+  if (link.link_state === 'ACCESS_ACTIVE' || link.access_active) {
     return { kind: 'active', enabled: false, blockReason: 'already_active' };
   }
-  if (link.link_state === 'INVITE_SENT') {
+  if (link.link_state === 'INVITE_SENT' || link.has_pending_invite) {
     return { kind: 'sent', enabled: false, blockReason: 'already_sent' };
   }
   const emailOk = Boolean(link.email?.trim()) && link.email.includes('@');
   if (!emailOk) return { kind: 'invite', enabled: false, blockReason: 'no_email' };
   if (!link.property_id) return { kind: 'invite', enabled: false, blockReason: 'no_property' };
-  if (!link.card_approved) return { kind: 'invite', enabled: false, blockReason: 'card_not_approved' };
+  // Same OR as server: formal approve OR confirmed transfer (legacy alone is NOT enough).
+  if (!link.invite_card_ok && !link.invite_transfer_ok) {
+    return { kind: 'invite', enabled: false, blockReason: 'card_not_approved' };
+  }
   return { kind: 'invite', enabled: true, blockReason: null };
 }
 

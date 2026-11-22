@@ -28,7 +28,6 @@ import {
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
-import { Tooltip } from '@/components/ui/Tooltip';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { buildInviteAbsoluteUrl } from '@/lib/publicAppUrl';
 import {
@@ -204,24 +203,35 @@ export function AdminUserActivation({
   const [migrationNeeded, setMigrationNeeded] = useState(false);
   /** Local optimistic «sent» only after successful invite create/resend. */
   const [inviteSentLocal, setInviteSentLocal] = useState<Record<number, true>>({});
+  /** Per-row invite failure message (does not flip status to «sent»). */
+  const [inviteRowError, setInviteRowError] = useState<Record<number, string>>({});
   const dashboard = overview?.metrics ?? null;
 
   const blockReasonText = useCallback(
-    (reason: UserActivationInviteBlockReason) => {
-      if (reason === 'no_email') return t('admin.bookInviteMissingEmail');
+    (reason: UserActivationInviteBlockReason, row?: UserActivationLinkRow) => {
+      if (reason === 'no_email') return t('admin.uaInviteReasonNoEmailAction');
       if (reason === 'no_property') return t('admin.uaInviteReasonNoProperty');
       if (reason === 'already_active') return t('admin.uaInviteAlreadyActive');
       if (reason === 'already_sent') return t('admin.uaInviteAlreadySent');
-      return t('admin.bookInviteAfterApprove');
+      // card_not_approved — only when neither formal approve nor transfer exception.
+      if (row?.invite_transfer_ok) return t('admin.uaInviteReasonUnexpected');
+      return t('admin.uaInviteReasonApproveCardAction');
     },
     [t],
   );
 
   const linkStateLabel = useCallback(
-    (state: string) => {
-      if (state === 'NOT_INVITED' || state === 'ACCESS_REVOKED') return t('admin.uaLinkState_NOT_INVITED');
-      if (state === 'INVITE_SENT') return t('admin.uaLinkState_INVITE_SENT');
+    (
+      state: string,
+      action?: { kind: string; enabled: boolean; blockReason: UserActivationInviteBlockReason | null },
+    ) => {
       if (state === 'ACCESS_ACTIVE') return t('admin.uaLinkState_ACCESS_ACTIVE');
+      if (state === 'INVITE_SENT') return t('admin.uaLinkState_INVITE_SENT');
+      if (state === 'NOT_INVITED' || state === 'ACCESS_REVOKED') {
+        if (action?.kind === 'invite' && action.enabled) return t('admin.uaLinkState_READY_TO_INVITE');
+        if (action?.kind === 'invite' && !action.enabled) return t('admin.uaLinkState_NOT_READY');
+        return t('admin.uaLinkState_NOT_INVITED');
+      }
       return state;
     },
     [t],
@@ -346,11 +356,10 @@ export function AdminUserActivation({
   async function handleInvite(row: UserActivationLinkRow) {
     const action = resolveUserActivationLinkInviteAction(row);
     if (!action.enabled) {
-      setError(
-        t('admin.uaInviteUnavailable', {
-          reason: action.blockReason ? blockReasonText(action.blockReason) : t('admin.uaInviteConditionsHint'),
-        }),
-      );
+      const reason = action.blockReason
+        ? blockReasonText(action.blockReason, row)
+        : t('admin.uaInviteConditionsHint');
+      setInviteRowError((prev) => ({ ...prev, [row.registry_people_id]: reason }));
       return;
     }
     const key = `inv-${row.registry_people_id}`;
@@ -358,14 +367,25 @@ export function AdminUserActivation({
     setBusyKey(key);
     setError(null);
     setSuccess(null);
+    setInviteRowError((prev) => {
+      const next = { ...prev };
+      delete next[row.registry_people_id];
+      return next;
+    });
     try {
       const result = await inviteUserActivationLink(supabase, row, locale);
-      if (result.delivery_status === 'FAILED' || !result.invite_id) {
-        setError(t('admin.uaInviteSendFailed'));
+      // Invite token/id means create succeeded — do not treat email delivery FAIL as «not sent».
+      if (!result.invite_id) {
+        const msg = t('admin.uaInviteSendFailedDetail', {
+          detail: result.delivery_status || 'no_invite_id',
+        });
+        setInviteRowError((prev) => ({ ...prev, [row.registry_people_id]: msg }));
         return;
       }
       setInviteSentLocal((prev) => ({ ...prev, [row.registry_people_id]: true }));
-      if (result.invite_token) {
+      if (result.delivery_status === 'FAILED') {
+        setSuccess(t('admin.uaInviteCreatedEmailFailed'));
+      } else if (result.invite_token) {
         try {
           await navigator.clipboard.writeText(buildInviteAbsoluteUrl(result.invite_token));
           setSuccess(`${t('admin.bookInviteLinkCopied')} ${t('admin.uaInviteQueued')}`);
@@ -377,12 +397,28 @@ export function AdminUserActivation({
       }
       await load();
     } catch (e) {
-      const raw = e instanceof Error ? e.message : String(e ?? '');
+      const errObj = e && typeof e === 'object' ? (e as Record<string, unknown>) : null;
+      const raw = [
+        e instanceof Error ? e.message : '',
+        errObj && typeof errObj.message === 'string' ? errObj.message : '',
+        errObj && typeof errObj.details === 'string' ? errObj.details : '',
+        errObj && typeof errObj.hint === 'string' ? errObj.hint : '',
+        String(e ?? ''),
+      ].join(' ');
+      let msg: string;
       if (/card_not_approved/i.test(raw)) {
-        setError(t('admin.uaInviteUnavailable', { reason: t('admin.bookInviteAfterApprove') }));
+        msg = t('admin.uaInviteReasonApproveCardAction');
+      } else if (/email required/i.test(raw)) {
+        msg = t('admin.uaInviteReasonNoEmailAction');
+      } else if (/not a current Book owner/i.test(raw)) {
+        msg = t('admin.uaInviteReasonNotOwner');
       } else {
-        setError(ownerVisibleError(e, t('admin.uaInviteSendFailed')));
+        const visible = ownerVisibleError(e, '');
+        msg = visible.trim()
+          ? t('admin.uaInviteSendFailedDetail', { detail: visible })
+          : t('admin.uaInviteSendFailed');
       }
+      setInviteRowError((prev) => ({ ...prev, [row.registry_people_id]: msg }));
       // Do not flip status to «Приглашение отправлено» on failure.
     } finally {
       setBusyKey(null);
@@ -570,15 +606,22 @@ export function AdminUserActivation({
           </thead>
           <tbody>
             {links.map((row) => {
-              const action = resolveUserActivationLinkInviteAction(
-                inviteSentLocal[row.registry_people_id] && row.link_state === 'NOT_INVITED'
-                  ? { ...row, link_state: 'INVITE_SENT', has_pending_invite: true }
-                  : row,
-              );
-              const unavailable =
-                !action.enabled && action.blockReason
-                  ? t('admin.uaInviteUnavailable', { reason: blockReasonText(action.blockReason) })
+              const effectiveRow =
+                inviteSentLocal[row.registry_people_id] &&
+                (row.link_state === 'NOT_INVITED' || row.link_state === 'ACCESS_REVOKED')
+                  ? { ...row, link_state: 'INVITE_SENT' as const, has_pending_invite: true }
+                  : row;
+              const action = resolveUserActivationLinkInviteAction(effectiveRow);
+              const gateReason =
+                action.kind === 'invite' && !action.enabled && action.blockReason
+                  ? blockReasonText(action.blockReason, row)
                   : null;
+              const rowErr = inviteRowError[row.registry_people_id] ?? null;
+              const stateForBadge =
+                inviteSentLocal[row.registry_people_id] &&
+                (row.link_state === 'NOT_INVITED' || row.link_state === 'ACCESS_REVOKED')
+                  ? 'INVITE_SENT'
+                  : row.link_state;
               return (
                 <tr
                   key={`${row.property_id}-${row.registry_people_id}`}
@@ -606,16 +649,14 @@ export function AdminUserActivation({
                   <td className={CELL}>{row.floor != null ? row.floor : '—'}</td>
                   <td className={CELL}>
                     <StatusBadge
-                      tone={activationStateTone(
-                        inviteSentLocal[row.registry_people_id] && row.link_state === 'NOT_INVITED'
-                          ? 'INVITE_SENT'
-                          : row.link_state,
-                      )}
-                      label={linkStateLabel(
-                        inviteSentLocal[row.registry_people_id] && row.link_state === 'NOT_INVITED'
-                          ? 'INVITE_SENT'
-                          : row.link_state,
-                      )}
+                      tone={
+                        stateForBadge === 'NOT_INVITED' || stateForBadge === 'ACCESS_REVOKED'
+                          ? action.enabled
+                            ? 'neutral'
+                            : 'warning'
+                          : activationStateTone(stateForBadge)
+                      }
+                      label={linkStateLabel(stateForBadge, action)}
                     />
                   </td>
                   <td
@@ -624,11 +665,10 @@ export function AdminUserActivation({
                     onKeyDown={(e) => e.stopPropagation()}
                   >
                     {action.kind === 'invite' ? (
-                      <div className="flex items-center gap-1">
+                      <div className="min-w-0 space-y-1">
                         <AdminSecondaryButton
                           className="!min-h-0 !px-2.5 !py-1 !text-xs"
                           disabled={busyKey != null || migrationNeeded || !action.enabled}
-                          title={unavailable ?? undefined}
                           onClick={(e) => {
                             e.stopPropagation();
                             void handleInvite(row);
@@ -638,16 +678,11 @@ export function AdminUserActivation({
                             ? t('common.saving')
                             : t('admin.uaActionInvite')}
                         </AdminSecondaryButton>
-                        {unavailable ? (
-                          <Tooltip content={unavailable}>
-                            <button
-                              type="button"
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover"
-                              aria-label={unavailable}
-                            >
-                              <Info className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
-                            </button>
-                          </Tooltip>
+                        {gateReason ? (
+                          <p className="text-[11px] leading-snug text-warning">{gateReason}</p>
+                        ) : null}
+                        {rowErr ? (
+                          <p className="text-[11px] leading-snug text-danger">{rowErr}</p>
                         ) : null}
                       </div>
                     ) : action.kind === 'sent' ? (

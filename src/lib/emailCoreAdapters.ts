@@ -14,7 +14,7 @@ import {
   type EmailTemplateLocale,
   type ModuleHonestyStatus,
 } from '@/lib/emailCore';
-import { isNonPublicInviteUrl } from '@/lib/publicAppUrl';
+import { isPublicInviteUrl } from '@/lib/publicAppUrl';
 
 type Sb = SupabaseClient<Database>;
 
@@ -41,10 +41,16 @@ export async function emailCoreNotifyPb1Invite(
     installationLocale?: EmailTemplateLocale | string | null;
   }
 ) {
-  const inviteLink =
-    input.inviteLink && !isNonPublicInviteUrl(input.inviteLink)
-      ? input.inviteLink
-      : null;
+  const inviteLink = String(input.inviteLink ?? '').trim();
+  // Fail closed: never enqueue a cabinet invite email without a usable public accept URL.
+  // (Previously localhost links were stripped to null and the mail still went out without a button.)
+  if (!isPublicInviteUrl(inviteLink)) {
+    return {
+      result: null,
+      honesty: 'FAILED' as ModuleHonestyStatus,
+      errorCode: 'invite_link_missing_or_non_public',
+    };
+  }
   const locale = resolveEmailLocale(input.locale, input.installationLocale);
   const result = await safeEnqueue(supabase, {
     consumer: 'pb1',
@@ -61,6 +67,7 @@ export async function emailCoreNotifyPb1Invite(
   return {
     result,
     honesty: result?.honesty ?? EMAIL_CORE_CONSUMERS.pb1.honestyWhenNotReady,
+    errorCode: null as string | null,
   };
 }
 
@@ -98,10 +105,15 @@ export async function emailCoreNotifyUserActivation(
     installationLocale?: EmailTemplateLocale | string | null;
   }
 ) {
-  const inviteLink =
-    input.inviteLink && !isNonPublicInviteUrl(input.inviteLink)
-      ? input.inviteLink
-      : null;
+  const rawLink = String(input.inviteLink ?? '').trim();
+  const inviteLink = rawLink && isPublicInviteUrl(rawLink) ? rawLink : null;
+  // Reminders may omit a link; when a link is provided it must be public.
+  if (rawLink && !inviteLink) {
+    return {
+      result: null,
+      honesty: 'FAILED' as ModuleHonestyStatus,
+    };
+  }
   const locale = resolveEmailLocale(input.locale, input.installationLocale);
   const result = await safeEnqueue(supabase, {
     consumer: 'userActivation',

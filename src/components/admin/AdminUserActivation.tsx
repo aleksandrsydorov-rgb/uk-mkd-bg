@@ -404,25 +404,31 @@ export function AdminUserActivation({
     });
     try {
       const result = await inviteUserActivationLink(supabase, row, locale);
-      // Invite token/id means create succeeded — do not treat email delivery FAIL as «not sent».
-      if (!result.invite_id) {
+      if (!result.invite_id || !result.invite_token) {
         const msg = t('admin.uaInviteSendFailedDetail', {
           detail: result.delivery_status || 'no_invite_id',
         });
         setInviteRowError((prev) => ({ ...prev, [row.registry_people_id]: msg }));
         return;
       }
-      setInviteSentLocal((prev) => ({ ...prev, [row.registry_people_id]: true }));
       if (result.delivery_status === 'FAILED') {
-        setSuccess(t('admin.uaInviteCreatedEmailFailed'));
-      } else if (result.invite_token) {
-        try {
-          await navigator.clipboard.writeText(buildInviteAbsoluteUrl(result.invite_token));
-          setSuccess(`${t('admin.bookInviteLinkCopied')} ${t('admin.uaInviteQueued')}`);
-        } catch {
-          setSuccess(t('admin.uaInviteQueued'));
-        }
-      } else {
+        // Email not sent — do not mark local «Отправлено».
+        setInviteRowError((prev) => ({
+          ...prev,
+          [row.registry_people_id]: t('admin.uaInviteCreatedEmailFailed'),
+        }));
+        await load();
+        return;
+      }
+      setInviteSentLocal((prev) => ({ ...prev, [row.registry_people_id]: true }));
+      try {
+        const origin =
+          typeof window !== 'undefined' ? String(window.location?.origin ?? '') : null;
+        await navigator.clipboard.writeText(
+          buildInviteAbsoluteUrl(result.invite_token, undefined, origin),
+        );
+        setSuccess(`${t('admin.bookInviteLinkCopied')} ${t('admin.uaInviteQueued')}`);
+      } catch {
         setSuccess(t('admin.uaInviteQueued'));
       }
       await load();
@@ -442,6 +448,8 @@ export function AdminUserActivation({
         msg = t('admin.uaInviteReasonNoEmailAction');
       } else if (/not a current Book owner/i.test(raw)) {
         msg = t('admin.uaInviteReasonNotOwner');
+      } else if (/invite_link_not_public|invite_link_missing|localhost/i.test(raw)) {
+        msg = t('admin.uaInviteLinkNotPublic');
       } else {
         const visible = ownerVisibleError(e, '');
         msg = visible.trim()

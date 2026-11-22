@@ -3509,6 +3509,8 @@ export const ru = {
     uaInviteAlreadySent: 'приглашение уже отправлено',
     uaInviteQueued: 'Приглашение создано.',
     uaInviteSendFailed: 'Не удалось отправить приглашение.',
+    uaInviteLinkNotPublic:
+      'Не удалось сформировать публичную ссылку приглашения. Письмо не отправлено. Задайте NEXT_PUBLIC_SITE_URL (например https://amadeus11.online) и повторите отправку.',
     uaAccessHas: 'Есть доступ',
     uaDeactLead: 'Отключение доступа действует только для выбранного апартамента.',
     uaDeactEmpty: 'Нет действующих доступов',
@@ -10156,6 +10158,8 @@ export const en: Messages = {
     uaInviteAlreadySent: 'invitation already sent',
     uaInviteQueued: 'Invitation created.',
     uaInviteSendFailed: 'Could not send the invitation.',
+    uaInviteLinkNotPublic:
+      'Could not build a public invite link. The email was not sent. Set NEXT_PUBLIC_SITE_URL (e.g. https://amadeus11.online) and resend.',
     uaAccessHas: 'Has access',
     uaDeactLead: 'Disabling access applies only to the selected apartment.',
     uaDeactEmpty: 'No active access links',
@@ -16811,6 +16815,8 @@ export const bg: Messages = {
     uaInviteAlreadySent: 'поканата вече е изпратена',
     uaInviteQueued: 'Поканата е създадена.',
     uaInviteSendFailed: 'Неуспешно изпращане на поканата.',
+    uaInviteLinkNotPublic:
+      'Не може да се създаде публична връзка за покана. Имейлът не е изпратен. Задайте NEXT_PUBLIC_SITE_URL (напр. https://amadeus11.online) и изпратете отново.',
     uaAccessHas: 'Има достъп',
     uaDeactLead: 'Изключването на достъпа важи само за избрания апартамент.',
     uaDeactEmpty: 'Няма активни достъпи',

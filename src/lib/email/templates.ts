@@ -189,15 +189,30 @@ export function renderTransactionalEmail(opts: {
       : subSubject.text;
 
   const inviteLink = values.invite_link || values.link || '';
+  const isPb1Invite =
+    opts.templateKey === 'pb1_property_invite' || opts.templateKey.startsWith('pb1_');
   const usesLink =
     used.includes('invite_link') ||
     used.includes('link') ||
-    Boolean(inviteLink && (opts.templateKey.startsWith('pb1_') || opts.templateKey.startsWith('ua_')));
+    Boolean(inviteLink && (isPb1Invite || opts.templateKey.startsWith('ua_')));
 
+  // PB1 invites always require a real accept URL — treat missing link as render failure.
+  if (isPb1Invite && !String(inviteLink).trim()) {
+    missingRequired.push('invite_link');
+  }
+
+  const ctaLabel = (subCta.text || '').trim() || 'Accept invitation';
   const ctaHtml =
     usesLink && inviteLink
-      ? `<p style="margin:20px 0;"><a href="${escapeAttr(inviteLink)}" style="display:inline-block;background:#0f3d4c;color:#fff;text-decoration:none;padding:10px 16px;border-radius:999px;font-weight:600;">${escapeHtml(subCta.text)}</a></p>
-  <p style="color:#667085;font-size:12px;word-break:break-all;">${escapeHtml(inviteLink)}</p>`
+      ? `<p style="margin:24px 0 12px;"><a href="${escapeAttr(inviteLink)}" style="display:inline-block;background:#0f3d4c;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;font-size:15px;font-family:Arial,Helvetica,sans-serif;">${escapeHtml(ctaLabel)}</a></p>
+  <p style="margin:0 0 8px;color:#667085;font-size:12px;">${escapeHtml(
+    locale === 'ru'
+      ? 'Если кнопка не работает, откройте эту ссылку:'
+      : locale === 'bg'
+        ? 'Ако бутонът не работи, отворете тази връзка:'
+        : 'If the button does not work, open this link:',
+  )}</p>
+  <p style="margin:0;color:#14202a;font-size:12px;word-break:break-all;"><a href="${escapeAttr(inviteLink)}" style="color:#0f3d4c;">${escapeHtml(inviteLink)}</a></p>`
       : '';
 
   const html = `<!doctype html>
@@ -279,11 +294,15 @@ function resolveBuiltinParts(
       }),
       greeting: greeting(locale),
       body: t(locale, {
-        bg: 'Получихте покана за достъп до апартамент {{apartment}} в {{complex}}. Отворете връзката, задайте парола и потвърдете имейла.',
-        ru: 'Вас пригласили к доступу в апартамент {{apartment}} комплекса {{complex}}. Откройте ссылку, задайте пароль и подтвердите email.',
-        en: 'You are invited to access apartment {{apartment}} at {{complex}}. Open the link, set a password, and confirm your email.',
+        bg: 'Получихте покана за достъп до апартамент {{apartment}} в {{complex}}. Натиснете бутона «Приеми поканата», задайте парола и потвърдете имейла. Ако бутонът не се отваря, копирайте връзката по-долу.',
+        ru: 'Вас пригласили к доступу в апартамент {{apartment}} комплекса {{complex}}. Нажмите кнопку «Принять приглашение», задайте пароль и подтвердите email. Если кнопка не открывается, скопируйте ссылку ниже.',
+        en: 'You are invited to access apartment {{apartment}} at {{complex}}. Press «Accept invitation», set a password, and confirm your email. If the button does not open, copy the link below.',
       }),
-      cta: t(locale, { bg: 'Отвори поканата', ru: 'Открыть приглашение', en: 'Open invitation' }),
+      cta: t(locale, {
+        bg: 'Приеми поканата',
+        ru: 'Принять приглашение',
+        en: 'Accept invitation',
+      }),
       footer: footer(locale),
     };
   }

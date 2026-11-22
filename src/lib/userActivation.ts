@@ -649,30 +649,80 @@ export async function inviteUserActivationLink(
   const token = asNullableString(payload.token);
   let honesty = asString(payload.delivery_status, 'COPY_LINK');
 
-  try {
-    const { emailCoreNotifyPb1Invite } = await import('@/lib/emailCoreAdapters');
-    const { buildInviteAbsoluteUrl } = await import('@/lib/publicAppUrl');
-    if (inviteId && token) {
-      const notify = await emailCoreNotifyPb1Invite(supabase, {
-        inviteId,
-        toEmail: link.email,
-        inviteLink: buildInviteAbsoluteUrl(token),
-        apartment: null,
-        locale: locale ?? null,
-      });
-      honesty = String(notify.honesty ?? honesty);
-      try {
-        await supabase.rpc('admin_set_property_invite_delivery' as never, {
-          p_invite_id: inviteId,
-          p_delivery_status: honesty,
-          p_delivery_channel: honesty === 'COPY_LINK' ? 'copy_link' : 'email',
-        } as never);
-      } catch {
-        /* delivery badge may stay COPY_LINK */
-      }
+  if (!inviteId || !token) {
+    const err = new Error('invite_link_missing: invite token was not created');
+    (err as { code?: string }).code = 'invite_link_missing';
+    throw err;
+  }
+
+  const { emailCoreNotifyPb1Invite } = await import('@/lib/emailCoreAdapters');
+  const { buildInviteAbsoluteUrl, isPublicInviteUrl } = await import('@/lib/publicAppUrl');
+  const browserOrigin =
+    typeof window !== 'undefined' ? String(window.location?.origin ?? '') : null;
+  const inviteLink = buildInviteAbsoluteUrl(token, undefined, browserOrigin);
+
+  if (!isPublicInviteUrl(inviteLink)) {
+    try {
+      await supabase.rpc('admin_set_property_invite_delivery' as never, {
+        p_invite_id: inviteId,
+        p_delivery_status: 'FAILED',
+        p_delivery_channel: 'email',
+      } as never);
+    } catch {
+      /* ignore */
     }
-  } catch {
+    const err = new Error(
+      'invite_link_not_public: cannot email a localhost/private invite URL — set NEXT_PUBLIC_SITE_URL',
+    );
+    (err as { code?: string }).code = 'invite_link_not_public';
+    throw err;
+  }
+
+  try {
+    const notify = await emailCoreNotifyPb1Invite(supabase, {
+      inviteId,
+      toEmail: link.email,
+      inviteLink,
+      apartment: null,
+      locale: locale ?? null,
+    });
+    honesty = String(notify.honesty ?? honesty);
+    if (notify.honesty === 'FAILED' || notify.errorCode) {
+      honesty = 'FAILED';
+    }
+    try {
+      await supabase.rpc('admin_set_property_invite_delivery' as never, {
+        p_invite_id: inviteId,
+        p_delivery_status: honesty,
+        p_delivery_channel: honesty === 'COPY_LINK' ? 'copy_link' : 'email',
+      } as never);
+    } catch {
+      /* delivery badge may stay COPY_LINK */
+    }
+    if (honesty === 'FAILED') {
+      const err = new Error(
+        notify.errorCode === 'invite_link_missing_or_non_public'
+          ? 'invite_link_not_public: email was not sent'
+          : 'invite_email_failed: email was not sent',
+      );
+      (err as { code?: string }).code = notify.errorCode || 'invite_email_failed';
+      throw err;
+    }
+  } catch (e) {
+    if (e && typeof e === 'object' && 'code' in e) throw e;
     honesty = 'FAILED';
+    try {
+      await supabase.rpc('admin_set_property_invite_delivery' as never, {
+        p_invite_id: inviteId,
+        p_delivery_status: 'FAILED',
+        p_delivery_channel: 'email',
+      } as never);
+    } catch {
+      /* ignore */
+    }
+    const err = new Error('invite_email_failed: email was not sent');
+    (err as { code?: string }).code = 'invite_email_failed';
+    throw err;
   }
 
   return {

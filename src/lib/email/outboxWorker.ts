@@ -332,11 +332,12 @@ export async function runOutboxWorker(opts: {
   for (const row of rows) {
     const payload = asRecord(row.payload);
     const inviteLink = String(payload.invite_link ?? payload.inviteLink ?? '').trim();
-    if (
-      (row.module_key === 'pb1_invite' || row.module_key === 'user_activation') &&
-      inviteLink &&
-      isNonPublicInviteUrl(inviteLink)
-    ) {
+    const isInviteMail =
+      row.module_key === 'pb1_invite' ||
+      row.template_key === 'pb1_property_invite' ||
+      String(row.template_key ?? '').startsWith('pb1_');
+    // Cabinet invite must always carry a public /auth/invite?token=… URL.
+    if (isInviteMail && (!inviteLink || isNonPublicInviteUrl(inviteLink))) {
       await opts.supabase.rpc('email_core_complete_outbox_send', {
         p_outbox_id: row.id,
         p_ok: false,

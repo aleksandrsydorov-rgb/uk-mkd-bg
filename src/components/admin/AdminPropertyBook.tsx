@@ -953,21 +953,33 @@ export function AdminPropertyBook({
     delivery_status?: string;
   }) {
     const token = String(payload.token ?? '');
-    const link = buildInviteAbsoluteUrl(token);
+    const browserOrigin =
+      typeof window !== 'undefined' ? String(window.location?.origin ?? '') : null;
+    const link = buildInviteAbsoluteUrl(token, undefined, browserOrigin);
     const inviteId = String(payload.id ?? '');
     setInviteLink(link);
     let honesty = 'COPY_LINK';
     const mailOn = emailModuleReady === true;
     if (mailOn) {
       try {
-        const notify = await emailCoreNotifyPb1Invite(supabase, {
-          inviteId: inviteId || token,
-          toEmail: String(payload.email ?? ''),
-          inviteLink: link,
-          apartment: apartmentNumber || null,
-          locale: 'bg',
-        });
-        honesty = String(notify.honesty ?? 'QUEUED');
+        const { isPublicInviteUrl } = await import('@/lib/publicAppUrl');
+        if (!token || !isPublicInviteUrl(link)) {
+          honesty = 'FAILED';
+          setError(t('admin.uaInviteLinkNotPublic'));
+        } else {
+          const notify = await emailCoreNotifyPb1Invite(supabase, {
+            inviteId: inviteId || token,
+            toEmail: String(payload.email ?? ''),
+            inviteLink: link,
+            apartment: apartmentNumber || null,
+            locale: 'bg',
+          });
+          honesty = String(notify.honesty ?? 'QUEUED');
+          if (notify.honesty === 'FAILED' || notify.errorCode) {
+            honesty = 'FAILED';
+            setError(t('admin.uaInviteLinkNotPublic'));
+          }
+        }
       } catch {
         honesty = 'FAILED';
       }

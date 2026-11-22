@@ -433,7 +433,9 @@ export function AdminOwnershipTransfers({
     const inviteId = String(payload.id ?? '');
     const token = String(payload.token ?? '');
     if (!inviteId || !token) return 'failed';
-    const link = buildInviteAbsoluteUrl(token);
+    const browserOrigin =
+      typeof window !== 'undefined' ? String(window.location?.origin ?? '') : null;
+    const link = buildInviteAbsoluteUrl(token, undefined, browserOrigin);
     let honesty = 'COPY_LINK';
     let mailOn = false;
     try {
@@ -445,15 +447,21 @@ export function AdminOwnershipTransfers({
     }
     if (mailOn) {
       try {
-        const prop = properties.find((p) => p.id === ch.property_id);
-        const notify = await emailCoreNotifyPb1Invite(supabase, {
-          inviteId,
-          toEmail: String(payload.email ?? ch.new_email),
-          inviteLink: link,
-          apartment: prop?.apartment_number != null ? String(prop.apartment_number) : null,
-          locale,
-        });
-        honesty = String(notify.honesty ?? 'QUEUED');
+        const { isPublicInviteUrl } = await import('@/lib/publicAppUrl');
+        if (!isPublicInviteUrl(link)) {
+          honesty = 'FAILED';
+        } else {
+          const prop = properties.find((p) => p.id === ch.property_id);
+          const notify = await emailCoreNotifyPb1Invite(supabase, {
+            inviteId,
+            toEmail: String(payload.email ?? ch.new_email),
+            inviteLink: link,
+            apartment: prop?.apartment_number != null ? String(prop.apartment_number) : null,
+            locale,
+          });
+          honesty = String(notify.honesty ?? 'QUEUED');
+          if (notify.honesty === 'FAILED' || notify.errorCode) honesty = 'FAILED';
+        }
       } catch {
         honesty = 'FAILED';
       }

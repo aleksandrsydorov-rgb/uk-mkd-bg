@@ -69,8 +69,11 @@ function isProductionDeploy(env: EnvProbe): boolean {
  *
  * Priority:
  * 1. NEXT_PUBLIC_SITE_URL / NEXT_PUBLIC_APP_URL (installation config)
- * 2. Local browser origin when it is localhost (dev without config)
- * 3. https://VERCEL_URL for preview deploys without SITE_URL
+ * 2. Explicit browserOrigin argument
+ * 3. window.location.origin in the browser (so production admin UI does not
+ *    fall back to localhost:3000 when SITE_URL was not inlined)
+ * 4. https://VERCEL_URL for preview deploys without SITE_URL
+ * 5. http://localhost:3000 (dev only — never enqueue invite mail with this)
  */
 export function getPublicAppOrigin(
   envOverride?: EnvProbe,
@@ -89,9 +92,19 @@ export function getPublicAppOrigin(
     );
   }
 
-  const browser = (browserOrigin ?? '').trim();
-  if (browser && isLocalhostOrigin(browser)) {
-    return stripTrailingSlash(browser);
+  const browserArg = (browserOrigin ?? '').trim();
+  if (browserArg) {
+    const parsed = parseSiteUrl(browserArg);
+    if (parsed) return parsed;
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      const winOrigin = String(window.location?.origin ?? '').trim();
+      if (winOrigin) return stripTrailingSlash(winOrigin);
+    } catch {
+      /* ignore */
+    }
   }
 
   const vercelHost = (env.NEXT_PUBLIC_VERCEL_URL ?? env.VERCEL_URL ?? '')
@@ -101,11 +114,24 @@ export function getPublicAppOrigin(
     return `https://${vercelHost.split('/')[0]}`;
   }
 
-  if (browser) {
-    return stripTrailingSlash(browser);
-  }
-
   return 'http://localhost:3000';
+}
+
+/** True when an invite absolute URL is safe to put in outbound email. */
+export function isPublicInviteUrl(url: string): boolean {
+  const raw = String(url ?? '').trim();
+  if (!raw) return false;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    if (isLocalhostOrigin(u.origin)) return false;
+    // Must be the invite acceptance route — never a bare login page.
+    if (!u.pathname.includes('/auth/invite')) return false;
+    if (!u.searchParams.get('token')) return false;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function buildAbsoluteAppUrl(
@@ -127,11 +153,7 @@ export function buildInviteAbsoluteUrl(
   return buildAbsoluteAppUrl(`/auth/invite?token=${token}`, envOverride, browserOrigin);
 }
 
-/** True when an absolute URL is unsafe to send (localhost / private). */
+/** True when an absolute URL is unsafe to send (localhost / private / empty). */
 export function isNonPublicInviteUrl(url: string): boolean {
-  try {
-    return isLocalhostOrigin(url);
-  } catch {
-    return true;
-  }
+  return !isPublicInviteUrl(url);
 }

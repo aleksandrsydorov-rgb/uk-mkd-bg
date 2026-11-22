@@ -225,12 +225,10 @@ export function formatOwnerApartmentContext(
   t: (key: string, vars?: Record<string, string | number>) => string,
 ): string {
   const apt = String(property.apartment_number ?? '—');
+  const parts = [t('onboarding.aptOnly', { apt })];
   const section = String(property.section_code ?? '').trim();
   const block = String(property.block_code ?? '').trim();
-  if (section && block) {
-    return `${t('onboarding.aptWithSection', { apt, section })} · ${block}`;
-  }
-  if (section) return t('onboarding.aptWithSection', { apt, section });
-  if (block) return `${t('onboarding.aptOnly', { apt })} · ${block}`;
-  return t('onboarding.aptOnly', { apt });
+  if (section) parts.push(t('property.identitySection', { section }));
+  if (block) parts.push(t('property.identityBlock', { block }));
+  return parts.join(' · ');
 }

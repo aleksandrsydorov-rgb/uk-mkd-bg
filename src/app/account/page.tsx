@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useState, useRef, useCallback, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useState, useRef, useCallback, type ReactNode } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { signOutFully } from '@/lib/authSession';
 import type { Database } from '@/lib/database.types';
@@ -204,10 +204,21 @@ function expenseYearOf(dateStr: string) {
 }
 
 export default function AccountPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-sm text-muted">…</div>}>
+      <AccountPageInner />
+    </Suspense>
+  );
+}
+
+function AccountPageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { locale, t, dateLocale } = useI18n();
   const { confirm, dialog } = useAppConfirm(t('common.close'));
   const [supabase] = useState(() => createClient());
+  /** Skip one URL write after applying section/tab from the address bar. */
+  const skipNavPersistRef = useRef(false);
   // ---------- DEV-ЛОГИН ----------
   const [devEmail, setDevEmail] = useState<string>('');
   const [authReady, setAuthReady] = useState(false);
@@ -424,8 +435,26 @@ export default function AccountPage() {
   const chatPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // ---------- МЕНЮ ----------
-  const [activeMenu, setActiveMenu] = useState<MenuSection>('обзор');
-  const [managementTab, setManagementTab] = useState<ManagementTab>('заявки');
+  const [activeMenu, setActiveMenu] = useState<MenuSection>(() => {
+    try {
+      const nav = parseOwnerNav(
+        new URL(`http://local.invalid${typeof window !== 'undefined' ? window.location.search : `?${searchParams.toString()}`}`),
+      );
+      return nav.menu ?? 'обзор';
+    } catch {
+      return 'обзор';
+    }
+  });
+  const [managementTab, setManagementTab] = useState<ManagementTab>(() => {
+    try {
+      const nav = parseOwnerNav(
+        new URL(`http://local.invalid${typeof window !== 'undefined' ? window.location.search : `?${searchParams.toString()}`}`),
+      );
+      return nav.mgmt ?? 'заявки';
+    } catch {
+      return 'заявки';
+    }
+  });
   const inMgmtChat = activeMenu === 'ук' && managementTab === 'чат';
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [expenseYearFilter, setExpenseYearFilter] = useState<number>(
@@ -870,9 +899,14 @@ export default function AccountPage() {
     try {
       const url = new URL(window.location.href);
       const nav = parseOwnerNav(url);
-      if (nav.menu) setActiveMenu(nav.menu);
+      let applied = false;
+      if (nav.menu) {
+        setActiveMenu(nav.menu);
+        applied = true;
+      }
       if (nav.mgmt) {
         setManagementTab(nav.mgmt);
+        applied = true;
         if (!nav.menu) setActiveMenu('ук');
       }
       const fromFinance = url.searchParams.get('financeTab');
@@ -884,7 +918,8 @@ export default function AccountPage() {
         || fromFinance === 'internet'
       ) {
         setFinanceTab(fromFinance);
-      } else {
+        applied = true;
+      } else if (!searchParams.toString()) {
         const storedFinance = sessionStorage.getItem('amadeus-finance-tab');
         if (
           storedFinance === 'support'
@@ -897,18 +932,20 @@ export default function AccountPage() {
         }
       }
       const fromMeter = url.searchParams.get('meterTab');
-      const storedMeter = sessionStorage.getItem('amadeus-meter-tab');
-      const candidate =
-        fromMeter === 'water' || fromMeter === 'electricity'
-          ? fromMeter
-          : storedMeter === 'water' || storedMeter === 'electricity'
-            ? storedMeter
-            : null;
-      if (candidate) setMeterTab(candidate);
+      if (fromMeter === 'water' || fromMeter === 'electricity') {
+        setMeterTab(fromMeter);
+        applied = true;
+      } else if (!searchParams.get('meterTab')) {
+        const storedMeter = sessionStorage.getItem('amadeus-meter-tab');
+        if (storedMeter === 'water' || storedMeter === 'electricity') {
+          setMeterTab(storedMeter);
+        }
+      }
+      if (applied) skipNavPersistRef.current = true;
     } catch {
       /* ignore */
     }
-  }, []);
+  }, [searchParams]);
 
   const reloadMeterReadings = useCallback(async (propertyId: number) => {
     if (guestContext) {
@@ -1909,6 +1946,10 @@ export default function AccountPage() {
   }
 
   useEffect(() => {
+    if (skipNavPersistRef.current) {
+      skipNavPersistRef.current = false;
+      return;
+    }
     persistSearchParam('section', ownerSectionParam(activeMenu));
     persistSearchParam('tab', activeMenu === 'ук' ? ownerMgmtParam(managementTab) : null);
   }, [activeMenu, managementTab]);
@@ -3065,6 +3106,7 @@ export default function AccountPage() {
             onClick={() => setSidebarOpen(!sidebarOpen)}
             className="hidden rounded-lg bg-hover p-1.5 text-secondary md:block"
             title={sidebarOpen ? t('common.collapse') : t('common.expand')}
+            aria-label={sidebarOpen ? t('common.collapse') : t('common.expand')}
           >
             {sidebarOpen ? '◀' : '▶'}
           </button>

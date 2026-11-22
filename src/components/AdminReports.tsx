@@ -987,7 +987,7 @@ export function AdminReports({
               });
               return [
                 escapeHtml(p.apartment_number),
-                `${escapeHtml(p.owner_name)}<div style="color:#777;font-size:10px;">${escapeHtml(p.owner_email)}</div>`,
+                `<div style="white-space:pre-line;">${escapeHtml(p.owner_name || '—')}</div>`,
                 escapeHtml(money(br.supportFee)),
                 escapeHtml(moneyOrDash(br.capital, money, dash)),
                 escapeHtml(moneyOrDash(br.utilities.water, money, dash)),

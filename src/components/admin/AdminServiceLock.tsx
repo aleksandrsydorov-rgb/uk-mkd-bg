@@ -542,7 +542,12 @@ export function AdminServiceLock({
               <AdminEmptyState title={t('admin.serviceLockEmpty')} />
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">
-                {activeLocks.map((row) => (
+                {activeLocks.map((row) => {
+                  const propOwner =
+                    properties.find((p) => Number(p.id) === Number(row.property_id))
+                      ?.owner_name ?? null;
+                  const ownerLabel = propOwner || row.owner_name || '—';
+                  return (
                   <div
                     key={row.lock_id}
                     className="rounded-xl border border-border bg-background px-3 py-3"
@@ -553,7 +558,7 @@ export function AdminServiceLock({
                           № {row.apartment_number}
                         </p>
                         <p className="whitespace-pre-line break-words text-xs text-muted">
-                          {row.owner_name || '—'}
+                          {ownerLabel}
                         </p>
                       </div>
                       <StatusBadge label={t('admin.serviceLockActive')} tone="danger" />
@@ -589,7 +594,8 @@ export function AdminServiceLock({
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

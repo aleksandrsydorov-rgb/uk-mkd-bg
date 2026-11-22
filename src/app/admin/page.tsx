@@ -87,6 +87,7 @@ import {
   apartmentBookOwnerShareLabel,
   apartmentBookOwnersAreOfficial,
   apartmentBookOwnersSearchBlob,
+  formatApartmentOwnersInline,
   formatApartmentOwnersMultiline,
   groupApartmentBookOwnersByProperty,
   parseApartmentBookOwnerRows,
@@ -2260,7 +2261,11 @@ function AdminPortal() {
     const p = properties.find((x) => x.id === id);
     if (!p) return id ? `#${id}` : '—';
     const identity = formatPropertyIdentity(p, t);
-    const owner = (p.owner_name ?? '').trim();
+    const bookLabel = formatApartmentOwnersInline(
+      bookOwnersByProperty.get(id),
+      t('admin.aptOwnerUnnamed'),
+    );
+    const owner = (bookLabel || p.owner_name || '').trim();
     return owner ? `${identity} — ${owner}` : identity;
   }
 
@@ -2482,19 +2487,24 @@ function AdminPortal() {
       t('registry.household'),
       t('registry.colDogs'),
     ];
+    const unnamed = t('admin.aptOwnerUnnamed');
     const data = rows.map((p) => {
       const guests = guestsForProperty(p.id);
       const pets = petsForProperty(p.id);
       const kind = normalizeOccupantKind(p.occupant_kind);
+      const ownersLabel =
+        formatApartmentOwnersInline(bookOwnersByProperty.get(p.id), unnamed) ||
+        p.owner_name ||
+        '';
       const occupant =
         kind === 'owner'
-          ? (p.owner_name ?? '')
-          : (p.occupant_name || p.owner_name || '');
+          ? ownersLabel
+          : (p.occupant_name || ownersLabel || '');
       return [
         String(p.apartment_number ?? ''),
         String(p.floor ?? ''),
         p.area_sqm != null ? String(p.area_sqm) : '',
-        p.owner_name ?? '',
+        ownersLabel,
         occupant,
         labelOccupantKind(kind, t),
         String(householdPeople(guests).length),
@@ -7431,7 +7441,7 @@ function AdminPortal() {
         return (
           <AdminReports
             supabase={supabase}
-            properties={properties}
+            properties={propertiesForApartmentRegisters}
             requests={requests}
             ukExpenses={ukExpenses}
             ledger={ledger}

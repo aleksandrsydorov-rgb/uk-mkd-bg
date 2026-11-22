@@ -24,7 +24,6 @@ import {
   AdminTableShell,
   StatusBadge,
   adminCardClass,
-  adminFieldClass,
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
@@ -395,10 +394,22 @@ export function AdminUserActivation({
   ];
 
   function renderFilters(mode: 'activation' | 'deactivation') {
+    // Compact toolbar: do not use adminFieldClass `w-full` on selects — it stacks them
+    // as full-width rows. Search keeps w-full inside flex-1; selects are fixed/shrink-0.
+    const selectClass =
+      'h-10 min-h-10 w-full shrink-0 rounded-lg border border-border bg-surface px-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent/30 disabled:opacity-50 sm:w-auto sm:min-w-[8.5rem] sm:max-w-[12rem]';
+    const searchClass =
+      'h-10 min-h-10 w-full min-w-0 rounded-lg border border-border bg-surface py-2 pl-9 pr-3 text-sm text-foreground placeholder:text-placeholder focus:outline-none focus:ring-2 focus:ring-accent/30';
+
     return (
-      <div className="flex flex-col gap-2 border-b border-border px-3 py-3 lg:px-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="relative min-w-[14rem] flex-1">
+      <div className="border-b border-border px-3 pt-3 pb-2 lg:px-4">
+        {/*
+          ≥lg: one row via lg:contents on the select group.
+          md: search row + compact filter row.
+          <sm: 2×2 grid of selects under search.
+        */}
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-2">
+          <label className="relative min-w-0 w-full lg:min-w-[12rem] lg:flex-1">
             <span className="sr-only">{t('admin.uaSearch')}</span>
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
@@ -406,7 +417,7 @@ export function AdminUserActivation({
               aria-hidden
             />
             <input
-              className={`${adminFieldClass} pl-9`}
+              className={searchClass}
               value={search}
               placeholder={t('admin.uaSearchPh')}
               onChange={(e) => {
@@ -416,83 +427,85 @@ export function AdminUserActivation({
               aria-label={t('admin.uaSearch')}
             />
           </label>
-          {mode === 'activation' ? (
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center lg:contents">
+            {mode === 'activation' ? (
+              <select
+                className={selectClass}
+                value={statusFilter}
+                onChange={(e) => {
+                  const v = e.target.value as UserActivationLinkStatusFilter;
+                  setStatusFilter(v);
+                  persistFilters({ status: v });
+                }}
+                aria-label={t('admin.uaColState')}
+              >
+                <option value="all">{t('admin.uaFilterStatusAll')}</option>
+                <option value="not_invited">{t('admin.uaLinkState_NOT_INVITED')}</option>
+                <option value="invite_sent">{t('admin.uaLinkState_INVITE_SENT')}</option>
+                <option value="access_active">{t('admin.uaLinkState_ACCESS_ACTIVE')}</option>
+              </select>
+            ) : (
+              <select
+                className={selectClass}
+                value="access_active"
+                disabled
+                aria-label={t('admin.uaColAccess')}
+              >
+                <option value="access_active">{t('admin.uaAccessHas')}</option>
+              </select>
+            )}
             <select
-              className={`${adminFieldClass} w-auto min-w-[9rem]`}
-              value={statusFilter}
+              className={selectClass}
+              value={sectionFilter}
               onChange={(e) => {
-                const v = e.target.value as UserActivationLinkStatusFilter;
-                setStatusFilter(v);
-                persistFilters({ status: v });
+                setSectionFilter(e.target.value);
+                setBlockFilter('');
+                persistFilters({ section: e.target.value, block: '' });
               }}
-              aria-label={t('admin.uaColState')}
+              aria-label={t('admin.uaColSection')}
             >
-              <option value="all">{t('admin.uaFilterStatusAll')}</option>
-              <option value="not_invited">{t('admin.uaLinkState_NOT_INVITED')}</option>
-              <option value="invite_sent">{t('admin.uaLinkState_INVITE_SENT')}</option>
-              <option value="access_active">{t('admin.uaLinkState_ACCESS_ACTIVE')}</option>
+              <option value="">{t('admin.uaFilterSectionAll')}</option>
+              {sections.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
             </select>
-          ) : (
             <select
-              className={`${adminFieldClass} w-auto min-w-[9rem]`}
-              value="access_active"
-              disabled
-              aria-label={t('admin.uaColAccess')}
+              className={selectClass}
+              value={blockFilter}
+              onChange={(e) => {
+                setBlockFilter(e.target.value);
+                persistFilters({ block: e.target.value });
+              }}
+              aria-label={t('admin.uaColBlock')}
             >
-              <option value="access_active">{t('admin.uaAccessHas')}</option>
+              <option value="">{t('admin.uaFilterBlockAll')}</option>
+              {blocks.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
             </select>
-          )}
-          <select
-            className={`${adminFieldClass} w-auto min-w-[8rem]`}
-            value={sectionFilter}
-            onChange={(e) => {
-              setSectionFilter(e.target.value);
-              setBlockFilter('');
-              persistFilters({ section: e.target.value, block: '' });
-            }}
-            aria-label={t('admin.uaColSection')}
-          >
-            <option value="">{t('admin.uaFilterSectionAll')}</option>
-            {sections.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-          <select
-            className={`${adminFieldClass} w-auto min-w-[8rem]`}
-            value={blockFilter}
-            onChange={(e) => {
-              setBlockFilter(e.target.value);
-              persistFilters({ block: e.target.value });
-            }}
-            aria-label={t('admin.uaColBlock')}
-          >
-            <option value="">{t('admin.uaFilterBlockAll')}</option>
-            {blocks.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
-            ))}
-          </select>
-          <select
-            className={`${adminFieldClass} w-auto min-w-[8rem]`}
-            value={floorFilter}
-            onChange={(e) => {
-              setFloorFilter(e.target.value);
-              persistFilters({ floor: e.target.value });
-            }}
-            aria-label={t('admin.uaColFloor')}
-          >
-            <option value="">{t('admin.uaFilterFloorAll')}</option>
-            {floors.map((f) => (
-              <option key={f} value={String(f)}>
-                {f}
-              </option>
-            ))}
-          </select>
+            <select
+              className={selectClass}
+              value={floorFilter}
+              onChange={(e) => {
+                setFloorFilter(e.target.value);
+                persistFilters({ floor: e.target.value });
+              }}
+              aria-label={t('admin.uaColFloor')}
+            >
+              <option value="">{t('admin.uaFilterFloorAll')}</option>
+              {floors.map((f) => (
+                <option key={f} value={String(f)}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        <p className="text-xs text-muted">
+        <p className="mt-1.5 text-xs tabular-nums text-muted">
           {t('admin.uaFoundCount', { n: String(links.length) })}
         </p>
       </div>
@@ -825,10 +838,10 @@ export function AdminUserActivation({
         ) : null}
 
         {panelTab === 'activation' ? (
-          <div className="mt-4">
+          <div className="mt-3">
             {renderFilters('activation')}
             {renderActivationTable()}
-            <p className="flex items-start gap-1.5 px-3 py-3 text-xs text-muted lg:px-4">
+            <p className="flex items-start gap-1.5 px-3 py-2.5 text-xs text-muted lg:px-4">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
               <span>{t('admin.uaRowOpensBook')}</span>
             </p>
@@ -836,14 +849,14 @@ export function AdminUserActivation({
         ) : null}
 
         {panelTab === 'deactivation' ? (
-          <div className="mt-4">
-            <p className="mb-3 flex items-start gap-1.5 text-xs text-secondary">
+          <div className="mt-3">
+            <p className="mb-2 flex items-start gap-1.5 px-0.5 text-xs text-secondary">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
               <span>{t('admin.uaDeactLead')}</span>
             </p>
             {renderFilters('deactivation')}
             {renderDeactivationTable()}
-            <p className="flex items-start gap-1.5 px-3 py-3 text-xs text-muted lg:px-4">
+            <p className="flex items-start gap-1.5 px-3 py-2.5 text-xs text-muted lg:px-4">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
               <span>{t('admin.uaRowOpensBook')}</span>
             </p>

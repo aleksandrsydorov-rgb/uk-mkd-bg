@@ -44,6 +44,7 @@ scripts/portal-legal-stage2-invite-stub.sql
 agent-transcripts
 
 # Local verification / demo artifacts (keep on host, never bake)
+opt
 .local-screenshots
 .local-verify
 .release

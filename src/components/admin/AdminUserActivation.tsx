@@ -104,7 +104,10 @@ function SummaryMetric({
   );
 }
 
-function aptLabel(row: UserActivationLinkRow, t: (k: string, v?: Record<string, string>) => string) {
+function aptLabel(
+  row: UserActivationLinkRow,
+  t: (k: string, v?: Record<string, string | number>) => string,
+) {
   return formatPropertyIdentity(
     {
       apartment_number: row.apartment_number,

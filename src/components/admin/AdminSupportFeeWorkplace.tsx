@@ -1645,7 +1645,7 @@ export function AdminSupportFeeWorkplace({
 
   function renderActionPanel(
     kind: 'void' | 'restore',
-    target: SupportFeeVoidTarget,
+    target: SupportFeeVoidTarget | SupportFeeRestoreTarget,
     amount: number,
   ) {
     const isVoid = kind === 'void';

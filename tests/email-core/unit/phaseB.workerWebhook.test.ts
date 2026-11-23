@@ -195,7 +195,7 @@ describe('Email Core Phase B · worker gates / retry / idempotency', () => {
             {
               id: 1,
               idempotency_key: 'k1',
-              module_key: 'system',
+              module_key: 'email_test',
               template_key: 'email_test',
               locale: 'bg',
               to_email: 'owner@example.com',

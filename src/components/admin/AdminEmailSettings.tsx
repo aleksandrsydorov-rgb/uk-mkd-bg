@@ -93,6 +93,9 @@ export function AdminEmailSettings({
   const [settings, setSettings] = useState<ComplexEmailSettings | null>(null);
   const [hostSendingEnabled, setHostSendingEnabled] = useState<boolean | null>(null);
   const [encryptionConfigured, setEncryptionConfigured] = useState<boolean | null>(null);
+  const [workerSecretConfigured, setWorkerSecretConfigured] = useState<boolean | null>(null);
+  const [tokenDecryptOk, setTokenDecryptOk] = useState<boolean | null>(null);
+  const [sendBlockReason, setSendBlockReason] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<EmailDiagnosticRow[]>([]);
   const [summary, setSummary] = useState<EmailQueueSummary | null>(null);
 
@@ -122,6 +125,9 @@ export function AdminEmailSettings({
         const health = (await healthRes.json()) as {
           host_sending_enabled?: unknown;
           encryption_configured?: unknown;
+          worker_secret_configured?: unknown;
+          token_decrypt_ok?: unknown;
+          send_block_reason?: unknown;
         };
         setHostSendingEnabled(
           typeof health.host_sending_enabled === 'boolean' ? health.host_sending_enabled : null
@@ -129,9 +135,25 @@ export function AdminEmailSettings({
         setEncryptionConfigured(
           typeof health.encryption_configured === 'boolean' ? health.encryption_configured : null
         );
+        setWorkerSecretConfigured(
+          typeof health.worker_secret_configured === 'boolean'
+            ? health.worker_secret_configured
+            : null
+        );
+        setTokenDecryptOk(
+          typeof health.token_decrypt_ok === 'boolean' ? health.token_decrypt_ok : null
+        );
+        setSendBlockReason(
+          typeof health.send_block_reason === 'string' && health.send_block_reason
+            ? health.send_block_reason
+            : null
+        );
       } catch {
         setHostSendingEnabled(null);
         setEncryptionConfigured(null);
+        setWorkerSecretConfigured(null);
+        setTokenDecryptOk(null);
+        setSendBlockReason(null);
       }
       try {
         setDiagnostics(await listEmailDiagnostics(supabase, 50));
@@ -303,11 +325,30 @@ export function AdminEmailSettings({
                     ? t('admin.emailKeyStored')
                     : t('admin.emailKeyMissing')}
                 </li>
+                <li>
+                  {t('admin.emailWorkerSecret', {
+                    state:
+                      workerSecretConfigured === null
+                        ? t('admin.emailFlagUnknown')
+                        : workerSecretConfigured
+                          ? t('admin.emailFlagOn')
+                          : t('admin.emailFlagOff'),
+                  })}
+                </li>
+                {tokenDecryptOk === false ? (
+                  <li className="text-danger">{t('admin.emailTokenDecryptFailed')}</li>
+                ) : null}
                 {hostSendingEnabled === false ? (
                   <li className="text-danger">{t('admin.emailHostGateHint')}</li>
                 ) : null}
                 {encryptionConfigured === false ? (
                   <li className="text-danger">{t('admin.emailEncryptionMissing')}</li>
+                ) : null}
+                {workerSecretConfigured === false ? (
+                  <li className="text-danger">{t('admin.emailWorkerSecretMissing')}</li>
+                ) : null}
+                {sendBlockReason === 'host_sending_disabled' ? (
+                  <li className="text-danger">{t('admin.emailHostGateBlocked')}</li>
                 ) : null}
               </ul>
             </div>

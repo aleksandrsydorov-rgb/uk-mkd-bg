@@ -142,8 +142,9 @@ describe('EML-4 · event integration matrix', () => {
     }
   });
 
-  it('sending stays OFF by default; catalog has no rental events', () => {
-    expect(isEmailSendingEnvEnabled({})).toBe(false);
+  it('host kill-switch defaults on; complex catalog has no rental events', () => {
+    expect(isEmailSendingEnvEnabled({})).toBe(true);
+    expect(isEmailSendingEnvEnabled({ EMAIL_SENDING_ENABLED: 'false' })).toBe(false);
     expect(EMAIL_EVENT_CATALOG.some((e) => e.moduleKey === 'rental_management')).toBe(false);
   });
 });

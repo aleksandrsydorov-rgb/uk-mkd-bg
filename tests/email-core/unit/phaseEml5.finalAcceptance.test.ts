@@ -157,8 +157,9 @@ describe('EML-5 · 12-module matrix + packaging', () => {
     expect(EMAIL_EVENT_CATALOG.some((e) => e.moduleKey === 'rental_management')).toBe(false);
   });
 
-  it('fresh-install packages EML-5 authz; sending remains OFF', () => {
-    expect(isEmailSendingEnvEnabled({})).toBe(false);
+  it('fresh-install packages EML-5 authz; complex email_enabled still defaults off', () => {
+    expect(isEmailSendingEnvEnabled({})).toBe(true);
+    expect(isEmailSendingEnvEnabled({ EMAIL_SENDING_ENABLED: 'false' })).toBe(false);
     expect(FRESH_INSTALL_ORDERED_FILES).toContain('88_email_core_baseline.sql');
     expect(FRESH_INSTALL_ORDERED_FILES).toContain('89_email_notification_policy.sql');
     const manifest = JSON.parse(

@@ -1,5 +1,7 @@
 /**
- * Email Core — Phase B foundation (worker/webhook exist; host send gate default off).
+ * Email Core — Phase B foundation (worker/webhook exist).
+ * Host kill-switch EMAIL_SENDING_ENABLED defaults on when unset; set false for emergency stop.
+ * Complex UI enable (`email_enabled`) still defaults off until admin Save and enable.
  * One installation = one complex = one email configuration.
  * Secrets stay in host env only (never client / never public tables).
  */
@@ -20,12 +22,19 @@ export const EMAIL_CORE_NOTIFICATION_PHASE = 'EML-3' as const;
 
 type EnvProbe = Record<string, string | undefined>;
 
-/** Host kill-switch — Phase A default false. */
+/**
+ * Host emergency kill-switch for outbound Email Core.
+ * Default allows sending at host level (unset / empty → enabled).
+ * Set EMAIL_SENDING_ENABLED=false only for operator emergency stop.
+ * Complex UI enable (`email_enabled`) still gates actual outbound.
+ */
 export function isEmailSendingEnvEnabled(
   env: EnvProbe = process.env as EnvProbe
 ): boolean {
-  const raw = (env.EMAIL_SENDING_ENABLED ?? 'false').trim().toLowerCase();
-  return raw === '1' || raw === 'true' || raw === 'yes';
+  const raw = (env.EMAIL_SENDING_ENABLED ?? '').trim().toLowerCase();
+  if (!raw) return true;
+  if (raw === '0' || raw === 'false' || raw === 'no' || raw === 'off') return false;
+  return raw === '1' || raw === 'true' || raw === 'yes' || raw === 'on';
 }
 
 export type EmailMailProviderName = 'resend' | 'lettermint';

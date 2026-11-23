@@ -4,6 +4,10 @@
 #
 #   docker compose -f docker-compose.r1-rc8-vps.yml --env-file /etc/amadeus11/env up -d
 #
+# One-time email host env (encryption key + worker secret + kill-switch default):
+#   sudo bash scripts/ensure-amadeus11-email-host-env.sh /etc/amadeus11/env
+# Then re-run compose up -d so app + amadeus11-email-worker reload env.
+#
 # Do NOT use docker-compose.r1-vps.yml (RC7) for this release.
 
 services:

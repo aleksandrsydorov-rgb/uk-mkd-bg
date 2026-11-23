@@ -269,6 +269,7 @@ function NotificationsOverview({
   const [settings, setSettings] = useState<ComplexEmailSettings | null>(null);
   const [hostSendingEnabled, setHostSendingEnabled] = useState<boolean | null>(null);
   const [encryptionConfigured, setEncryptionConfigured] = useState<boolean | null>(null);
+  const [workerSecretConfigured, setWorkerSecretConfigured] = useState<boolean | null>(null);
   const [sendBlockReason, setSendBlockReason] = useState<string | null>(null);
   const [deliveryWebhookReachable, setDeliveryWebhookReachable] = useState<boolean | null>(null);
   const [recent, setRecent] = useState<EmailHistoryRow[]>([]);
@@ -306,6 +307,7 @@ function NotificationsOverview({
         const health = (await healthRes.json()) as {
           host_sending_enabled?: unknown;
           encryption_configured?: unknown;
+          worker_secret_configured?: unknown;
           send_block_reason?: unknown;
           token_decrypt_ok?: unknown;
           delivery_webhook_reachable?: unknown;
@@ -315,6 +317,11 @@ function NotificationsOverview({
         );
         setEncryptionConfigured(
           typeof health.encryption_configured === 'boolean' ? health.encryption_configured : null
+        );
+        setWorkerSecretConfigured(
+          typeof health.worker_secret_configured === 'boolean'
+            ? health.worker_secret_configured
+            : null
         );
         if (health.token_decrypt_ok === false) {
           setError(t('admin.emailTokenDecryptFailed'));
@@ -330,6 +337,7 @@ function NotificationsOverview({
       } catch {
         setHostSendingEnabled(null);
         setEncryptionConfigured(null);
+        setWorkerSecretConfigured(null);
         setSendBlockReason(null);
         setDeliveryWebhookReachable(null);
       }
@@ -567,12 +575,34 @@ function NotificationsOverview({
                 </dd>
               </div>
             </dl>
+            <p className="text-xs text-muted">
+              {t('admin.emailSendingHost', {
+                state:
+                  hostSendingEnabled === null
+                    ? t('admin.emailFlagUnknown')
+                    : hostSendingEnabled
+                      ? t('admin.emailFlagOn')
+                      : t('admin.emailFlagOff'),
+              })}
+              {' · '}
+              {t('admin.emailWorkerSecret', {
+                state:
+                  workerSecretConfigured === null
+                    ? t('admin.emailFlagUnknown')
+                    : workerSecretConfigured
+                      ? t('admin.emailFlagOn')
+                      : t('admin.emailFlagOff'),
+              })}
+            </p>
             {hostSendingEnabled === false || sendBlockReason === 'host_sending_disabled' ? (
               <p className="text-xs text-danger">{t('admin.emailHostGateHint')}</p>
             ) : null}
             {encryptionConfigured === false ||
             sendBlockReason === 'encryption_key_not_configured' ? (
               <p className="text-xs text-danger">{t('admin.emailEncryptionMissing')}</p>
+            ) : null}
+            {workerSecretConfigured === false ? (
+              <p className="text-xs text-danger">{t('admin.emailWorkerSecretMissing')}</p>
             ) : null}
             {hostSendingEnabled === true && settings.email_enabled !== true ? (
               <p className="text-xs text-danger">{t('admin.emailComplexSendingOff')}</p>

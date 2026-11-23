@@ -13,9 +13,11 @@ import {
 } from '@/lib/emailCore';
 
 describe('Email Core Phase A · configuration & honesty', () => {
-  it('defaults EMAIL_SENDING_ENABLED to false', () => {
-    expect(isEmailSendingEnvEnabled({})).toBe(false);
+  it('defaults EMAIL_SENDING_ENABLED to enabled; false only when explicit', () => {
+    expect(isEmailSendingEnvEnabled({})).toBe(true);
+    expect(isEmailSendingEnvEnabled({ EMAIL_SENDING_ENABLED: '' })).toBe(true);
     expect(isEmailSendingEnvEnabled({ EMAIL_SENDING_ENABLED: 'false' })).toBe(false);
+    expect(isEmailSendingEnvEnabled({ EMAIL_SENDING_ENABLED: '0' })).toBe(false);
     expect(isEmailSendingEnvEnabled({ EMAIL_SENDING_ENABLED: '1' })).toBe(true);
   });
 
@@ -154,9 +156,12 @@ describe('Email Core Phase A · configuration & honesty', () => {
     expect(parsed.delivery_status).not.toBe('ready');
   });
 
-  it('serverSecretPresent is false without both key and send flag', () => {
+  it('serverSecretPresent requires credential; host kill-switch can still block', () => {
     expect(serverSecretPresent({})).toBe(false);
-    expect(serverSecretPresent({ RESEND_API_KEY: 'x' })).toBe(false);
+    expect(serverSecretPresent({ RESEND_API_KEY: 'x' })).toBe(true);
+    expect(
+      serverSecretPresent({ RESEND_API_KEY: 'x', EMAIL_SENDING_ENABLED: 'false' })
+    ).toBe(false);
     expect(
       serverSecretPresent({ RESEND_API_KEY: 'x', EMAIL_SENDING_ENABLED: '1' })
     ).toBe(true);

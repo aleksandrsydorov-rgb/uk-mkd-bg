@@ -104,9 +104,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const admin = createServiceRoleClient();
-    const { data, error } = await admin.rpc(
-      'email_core_service_save_lettermint_connection' as never,
+    // Prefer authenticated-admin RPC (SECURITY DEFINER + has_staff_role).
+    // Avoids 42501 when the app process lacks a usable service_role JWT;
+    // ciphertext is still produced only in this server route.
+    const { data, error } = await supabase.rpc(
+      'admin_save_lettermint_connection' as never,
       {
         p_sender_email: senderEmail || 'noreply@invalid.local',
         p_sender_name: complexName,
@@ -117,8 +119,17 @@ export async function POST(request: Request) {
       } as never
     );
     if (error) {
+      const code = error.code ?? null;
+      const msg = String(error.message ?? '');
+      const reason = /permission denied for function/i.test(msg)
+        ? 'rpc_permission_denied'
+        : /not allowed|service_role only/i.test(msg)
+          ? 'rpc_not_allowed'
+          : /token required|ciphertext required|invalid sender/i.test(msg)
+            ? 'rpc_validation'
+            : null;
       return NextResponse.json(
-        { ok: false, error: 'save_failed', code: error.code ?? null },
+        { ok: false, error: 'save_failed', code, reason },
         { status: 400 }
       );
     }

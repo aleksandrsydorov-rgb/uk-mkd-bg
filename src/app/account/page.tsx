@@ -79,6 +79,7 @@ import { OwnerOccupancy, type OccupancySavePayload, type GuestInsertPayload, typ
 import { OwnerDocumentsDecisions } from '@/components/account/OwnerDocumentsDecisions';
 import { OwnerLegalAcknowledgements } from '@/components/account/OwnerLegalAcknowledgements';
 import { formatOwnerApartmentContext, OwnerWorkPanel, PillTabs } from '@/components/account/ownerUi';
+import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { OwnerElectricity } from '@/components/account/OwnerElectricity';
 import type { WaterMode, CurrentWaterTariffView } from '@/lib/utilities';
 import {
@@ -2393,7 +2394,7 @@ function AccountPageInner() {
                     <OwnerGuestMode
                       supabase={supabase}
                       propertyId={property.id}
-                      apartmentLabel={property.apartment_number ? `№${property.apartment_number}` : undefined}
+                      apartmentLabel={formatOwnerApartmentContext(property, t)}
                       buildingModules={buildingModules}
                     />
                   ) : null}
@@ -2765,7 +2766,8 @@ function AccountPageInner() {
             requestForm={
               <form onSubmit={handleCreateRequest} className="space-y-3 rounded-[14px] border border-border bg-surface px-4 py-3">
                 <h3 className="text-sm font-semibold">
-                  {t('account.newRequest')}{property ? ` · ${t('picker.apt', { n: property.apartment_number })}` : ''}
+                  {t('account.newRequest')}
+                  {property ? ` · ${formatPropertyIdentity(property, t)}` : ''}
                 </h3>
                 <div>
                   <label className="mb-1 block text-sm text-secondary">{t('account.subject')}</label>
@@ -2845,6 +2847,8 @@ function AccountPageInner() {
               fileRef: chatFileRef,
               scrollRef: chatScrollRef,
               apartmentNumber: property?.apartment_number,
+              sectionCode: property?.section_code,
+              blockCode: property?.block_code,
               ownerName: property?.owner_name,
             }}
           />
@@ -3246,11 +3250,11 @@ function AccountPageInner() {
               <p className="truncate text-xs font-bold tracking-[0.02em] text-foreground">{t('brand.name')}</p>
               <h1 className="truncate text-base font-semibold md:text-lg">
                 {MENU_ITEMS.find((m) => m.key === activeMenu)?.label
-                  ?? (property ? `№ ${property.apartment_number}` : t('account.navHome'))}
+                  ?? (property ? formatOwnerApartmentContext(property, t) : t('account.navHome'))}
                 {cabinetOwnerName ? ` · ${cabinetOwnerName}` : ''}
               </h1>
-              {property ? (
-                <p className="truncate text-xs text-secondary">
+              {property && MENU_ITEMS.find((m) => m.key === activeMenu)?.label ? (
+                <p className="whitespace-normal break-words text-xs text-secondary">
                   {formatOwnerApartmentContext(property, t)}
                 </p>
               ) : null}

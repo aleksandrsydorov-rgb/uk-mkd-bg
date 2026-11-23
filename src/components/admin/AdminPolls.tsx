@@ -63,10 +63,13 @@ import {
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
+import { formatPropertyIdentityFromList } from '@/lib/propertyIdentity';
 
 type PropertyLite = {
   id: number;
   apartment_number: string;
+  section_code?: string | null;
+  block_code?: string | null;
   area_sqm?: number | null;
 };
 
@@ -116,10 +119,6 @@ export function AdminPolls({
 
   const areaProps = useMemo(
     () => properties.map((p) => ({ id: p.id, area_sqm: p.area_sqm ?? null })),
-    [properties],
-  );
-  const aptById = useMemo(
-    () => new Map(properties.map((p) => [p.id, p.apartment_number])),
     [properties],
   );
 
@@ -674,8 +673,8 @@ export function AdminPolls({
                           <td className={adminTableCellClass}>
                             {formatOwnerDateTime(h.created_at, locale)}
                           </td>
-                          <td className={adminTableCellClass}>
-                            {aptById.get(h.property_id) ?? h.property_id}
+                          <td className={`${adminTableCellClass} min-w-0 max-w-[16rem] whitespace-normal break-words`}>
+                            {formatPropertyIdentityFromList(properties, h.property_id, t)}
                           </td>
                           <td className={adminTableCellClass}>
                             {detailOptions.find((o) => o.id === h.option_id)?.label ?? h.option_id}

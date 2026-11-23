@@ -4557,12 +4557,7 @@ function AdminPortal() {
             <div className="space-y-1.5 md:hidden">
               {filteredProperties.map((p) => {
                 const debtN = sfDebtOf(p);
-                const aptNo = String(p.apartment_number ?? '').trim();
-                const aptShort = aptNo ? t('property.identityApt', { n: aptNo }) : formatPropertyIdentity(p, t);
-                const sectionBlock = formatSupportFeeSectionBlock(
-                  String(p.section_code ?? ''),
-                  String(p.block_code ?? ''),
-                );
+                const identityFull = formatPropertyIdentity(p, t);
                 return (
                   <div
                     key={p.id}
@@ -4580,12 +4575,11 @@ function AdminPortal() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div
-                          className="text-sm font-semibold text-foreground"
-                          title={formatPropertyIdentity(p, t)}
+                          className="whitespace-normal break-words text-sm font-semibold text-foreground"
+                          title={identityFull}
                         >
-                          {aptShort}
+                          {identityFull}
                         </div>
-                        <div className="text-xs text-muted tabular-nums">{sectionBlock}</div>
                         <div className="mt-0.5 text-xs text-secondary">{renderApartmentOwnersListCell(p, { compact: true })}</div>
                         <div className={`mt-0.5 text-[11px] tabular-nums whitespace-nowrap ${debtN > 0 ? 'font-medium text-danger' : 'text-muted'}`}>
                           {money(debtN)}
@@ -4655,8 +4649,6 @@ function AdminPortal() {
                 <tbody>
                   {filteredProperties.map((p) => {
                     const debtN = sfDebtOf(p);
-                    const aptNo = String(p.apartment_number ?? '').trim();
-                    const aptShort = aptNo ? t('property.identityApt', { n: aptNo }) : formatPropertyIdentity(p, t);
                     const identityFull = formatPropertyIdentity(p, t);
                     const sectionBlock = formatSupportFeeSectionBlock(
                       String(p.section_code ?? ''),
@@ -4669,9 +4661,9 @@ function AdminPortal() {
                         className={`${adminTableRowClass} cursor-pointer`}
                         onClick={() => openApartmentCard(p)}
                       >
-                        <td className={`${adminTableCellClass} text-left font-semibold text-foreground`}>
-                          <span className="break-words" title={identityFull} aria-label={identityFull}>
-                            {aptShort}
+                        <td className={`${adminTableCellClass} min-w-0 max-w-[18rem] text-left font-semibold text-foreground`}>
+                          <span className="whitespace-normal break-words" title={identityFull} aria-label={identityFull}>
+                            {identityFull}
                           </span>
                           {p.archived_at ? (
                             <span className="ml-2 text-xs font-medium text-warning">{t('admin.aptArchivedBadge')}</span>
@@ -5173,7 +5165,9 @@ function AdminPortal() {
       }
 
       case 'мои_задачи':
-        return <AdminMyTasks supabase={supabase} locale={locale} />;
+        return (
+          <AdminMyTasks supabase={supabase} locale={locale} properties={properties} />
+        );
 
       // =============================================================
       // СЧЁТЧИКИ
@@ -6089,6 +6083,7 @@ function AdminPortal() {
               supabase={supabase}
               staffRole={staffRole}
               staffActive={staffActive}
+              properties={propertiesForApartmentRegisters}
               showFilter
               filterOn={elPendingOnly}
               onFilterChange={setElPendingOnly}
@@ -7467,7 +7462,7 @@ function AdminPortal() {
           property: Property;
           guestAccessId: string | null;
         }) =>
-          `${t('account.overviewAptTitle', { n: item.property.apartment_number })} · ${
+          `${formatPropertyIdentity(item.property, t)} · ${
             item.guestAccessId ? t('account.guestChatSender') : t('account.ownerChatSender')
           }`;
         const chatThreadTime = (iso: string | null | undefined) => {

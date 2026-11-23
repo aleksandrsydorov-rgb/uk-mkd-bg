@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 
 export function SectionHeader({
   title,
@@ -224,11 +225,5 @@ export function formatOwnerApartmentContext(
   },
   t: (key: string, vars?: Record<string, string | number>) => string,
 ): string {
-  const apt = String(property.apartment_number ?? '—');
-  const parts = [t('onboarding.aptOnly', { apt })];
-  const section = String(property.section_code ?? '').trim();
-  const block = String(property.block_code ?? '').trim();
-  if (section) parts.push(t('property.identitySection', { section }));
-  if (block) parts.push(t('property.identityBlock', { block }));
-  return parts.join(' · ');
+  return formatPropertyIdentity(property, t);
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatPropertyIdentity,
   formatPropertyIdentityCompact,
+  formatPropertyIdentityFromList,
   highlightPropertyMatch,
   rankPropertySearch,
 } from '@/lib/propertyIdentity';
@@ -77,6 +78,19 @@ describe('rankPropertySearch', () => {
     expect(hitsA.map((h) => h.property.id)).toEqual([10]);
     const hitsCyr = rankPropertySearch(mixed, 'а');
     expect(hitsCyr.map((h) => h.property.id)).toEqual([11]);
+  });
+});
+
+describe('formatPropertyIdentityFromList', () => {
+  it('resolves by id and falls back to apartment number', () => {
+    const list = [
+      { id: 5, apartment_number: '1', section_code: 'A', block_code: '1' },
+      { id: 41, apartment_number: '1', section_code: 'Б', block_code: '2' },
+    ];
+    expect(formatPropertyIdentityFromList(list, 41, t)).toBe(
+      'Апартамент №1 · Секция Б · Блок 2',
+    );
+    expect(formatPropertyIdentityFromList(list, 999, t, '7')).toBe('Апартамент №7');
   });
 });
 

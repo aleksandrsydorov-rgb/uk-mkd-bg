@@ -20,6 +20,7 @@ import {
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
 import { ApartmentCombobox } from '@/components/admin/ApartmentCombobox';
+import { formatPropertyIdentityFromList } from '@/lib/propertyIdentity';
 import {
   formatAgendaLine,
   inPersonRegistrationOpen,
@@ -47,6 +48,8 @@ type PropertyOption = {
   apartment_number: string | number | null;
   owner_name: string | null;
   ideal_parts_percent?: number | string | null;
+  section_code?: string | null;
+  block_code?: string | null;
 };
 
 function idealPartsLabel(raw: number | string | null | undefined, locale: string) {
@@ -230,7 +233,7 @@ export function AdminMeetingConduct({
                     const existing = votes.find((v) => v.property_id === p.property_id && v.decision_id === decision?.id);
                     return (
                       <tr key={p.id} className={adminTableRowClass}>
-                        <td className={adminTableCellClass}>{t('picker.apt', { n: String(p.property_number_snapshot ?? p.property_id) })} {existing ? `· ${labelVoteChoice(existing.vote, t)}` : ''}</td>
+                        <td className={adminTableCellClass}>{formatPropertyIdentityFromList(properties, p.property_id, t, p.property_number_snapshot)} {existing ? `· ${labelVoteChoice(existing.vote, t)}` : ''}</td>
                         <td className={adminTableCellClass}>
                           <div className="flex flex-wrap gap-1">
                             {(['for', 'against', 'abstain'] as const).map((choice) => (
@@ -371,7 +374,7 @@ export function AdminMeetingConduct({
               {pending.map((p) => (
                 <div key={p.id} className="rounded-xl border border-border px-3 py-2 text-sm">
                   <p className="font-medium">
-                    {t('picker.apt', { n: String(p.property_number_snapshot ?? p.property_id) })} · {p.participant_name}
+                    {formatPropertyIdentityFromList(properties, p.property_id, t, p.property_number_snapshot)} · {p.participant_name}
                   </p>
                   <p className="text-xs text-muted">
                     {p.attendance_mode === 'online' ? t('docs.attendOnline') : t('docs.attendInPerson')}

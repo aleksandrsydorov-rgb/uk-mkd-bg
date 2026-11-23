@@ -85,6 +85,7 @@ import {
 } from '@/lib/modules';
 import { FirstRunStageActions } from '@/components/admin/FirstRunFrame';
 import { AppFilePicker } from '@/components/ui/AppFilePicker';
+import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import styles from './FirstRunFrame.module.css';
 
 type T = (key: string, params?: Record<string, string | number>) => string;
@@ -987,7 +988,16 @@ function FirstRunMetersPreviewTable({
                 const clarify = clarifyByRow?.get(index);
                 return (
                   <tr key={`${row.meter_number ?? ''}-${row.apartment_number ?? ''}-${index}`}>
-                    <td>{row.apartment_number?.trim() || '—'}</td>
+                    <td>
+                      {formatPropertyIdentity(
+                        {
+                          apartment_number: row.apartment_number,
+                          section_code: row.section_code,
+                          block_code: row.block_code,
+                        },
+                        t,
+                      )}
+                    </td>
                     <td>{row.meter_number?.trim() || '—'}</td>
                     {isElectricity ? (
                       <>

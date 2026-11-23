@@ -59,6 +59,24 @@ export function formatPropertyIdentity(
   return parts.join(' · ');
 }
 
+/**
+ * Resolve display identity by property id from a local list (no API change).
+ * Falls back to apartment number only when the row is missing from `properties`.
+ */
+export function formatPropertyIdentityFromList(
+  properties: PropertyIdentityFields[],
+  propertyId: number | null | undefined,
+  t: PropertyIdentityTranslator,
+  fallbackApartmentNumber?: string | number | null,
+): string {
+  if (propertyId != null && Number.isFinite(Number(propertyId))) {
+    const hit = properties.find((p) => Number(p.id) === Number(propertyId));
+    if (hit) return formatPropertyIdentity(hit, t);
+  }
+  const n = trimCode(fallbackApartmentNumber);
+  return n ? t('property.identityApt', { n }) : t('property.identityAptUnknown');
+}
+
 /** Compact title for tight table cells: №32 · Б · блок 3 */
 export function formatPropertyIdentityCompact(
   property: PropertyIdentityFields,

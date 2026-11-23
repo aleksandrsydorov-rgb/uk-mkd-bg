@@ -27,6 +27,10 @@ import {
 } from '@/components/admin/AdminUi';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import {
+  formatPropertyIdentityFromList,
+  type PropertyIdentityFields,
+} from '@/lib/propertyIdentity';
 
 function statusTone(status: string): 'warning' | 'info' | 'success' | 'danger' | 'neutral' {
   if (status === 'open') return 'warning';
@@ -64,9 +68,12 @@ function TaskStatusIcon({ status }: { status: string }) {
 export function AdminMyTasks({
   supabase,
   locale,
+  properties = [],
 }: {
   supabase: SupabaseClient<Database>;
   locale: string;
+  /** Optional Book properties for unambiguous apt labels (claimable requests). */
+  properties?: PropertyIdentityFields[];
 }) {
   const { t } = useI18n();
   const [rows, setRows] = useState<MyWorkOrderRow[]>([]);
@@ -300,9 +307,23 @@ export function AdminMyTasks({
 
   function placeLine(row: Pick<MyWorkOrderRow, 'apartment_number' | 'location_description'>) {
     const parts: string[] = [];
-    if (row.apartment_number) parts.push(`№ ${row.apartment_number}`);
+    // list_my_work_orders does not return property_id/section — number-only until API extends.
+    if (row.apartment_number) {
+      parts.push(
+        formatPropertyIdentityFromList(properties, null, t, row.apartment_number),
+      );
+    }
     if (row.location_description) parts.push(row.location_description);
     return parts.length > 0 ? parts.join(' · ') : null;
+  }
+
+  function claimableAptLabel(row: ClaimableRequestRow) {
+    return formatPropertyIdentityFromList(
+      properties,
+      row.property_id,
+      t,
+      row.apartment_number,
+    );
   }
 
   function rowTimestamp(row: MyWorkOrderRow) {
@@ -374,7 +395,9 @@ export function AdminMyTasks({
                         <p className="truncate text-sm font-medium text-foreground">{row.title}</p>
                         <p className="mt-0.5 text-xs text-muted">
                           {priorityLabel(row.priority)}
-                          {row.apartment_number ? ` · № ${row.apartment_number}` : ''}
+                          {row.apartment_number
+                            ? ` · ${formatPropertyIdentityFromList(properties, null, t, row.apartment_number)}`
+                            : ''}
                         </p>
                         {instructionsLine(row.instructions) ? (
                           <p className="mt-0.5 truncate text-xs text-secondary">
@@ -607,7 +630,9 @@ export function AdminMyTasks({
                         <p className="mt-1 text-xs text-muted">
                           {row.category ? labelCategory(row.category, t) : '—'}
                           {row.priority ? ` · ${labelPriority(row.priority, t)}` : ''}
-                          {row.apartment_number ? ` · № ${row.apartment_number}` : ''}
+                          {row.property_id || row.apartment_number
+                            ? ` · ${claimableAptLabel(row)}`
+                            : ''}
                         </p>
                       </div>
                       <p className="text-xs text-muted">

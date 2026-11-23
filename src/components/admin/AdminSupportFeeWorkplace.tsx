@@ -1667,7 +1667,14 @@ export function AdminSupportFeeWorkplace({
         <dl className="mt-3 grid gap-1 rounded-lg border border-border bg-background px-3 py-2 text-xs">
           <div className="flex justify-between gap-2">
             <dt className="text-muted">{t('form.colApt')}</dt>
-            <dd className="font-semibold tabular-nums">№ {target.apartmentNumber}</dd>
+            <dd className="font-semibold break-words text-right">
+              {(() => {
+                const prop = properties.find((p) => p.id === target.propertyId);
+                return prop
+                  ? formatPropertyIdentity(prop, t)
+                  : formatPropertyIdentity({ apartment_number: target.apartmentNumber }, t);
+              })()}
+            </dd>
           </div>
           <div className="flex justify-between gap-2">
             <dt className="text-muted">{t('admin.sfYear')}</dt>
@@ -2044,7 +2051,14 @@ export function AdminSupportFeeWorkplace({
                           {property ? (
                             <PropertyIdentityLink property={property} module="support" />
                           ) : (
-                            `№ ${row.apartmentNumber}`
+                            formatPropertyIdentity(
+                              {
+                                apartment_number: row.apartmentNumber,
+                                section_code: row.sectionCode,
+                                block_code: row.blockCode,
+                              },
+                              t,
+                            )
                           )}
                         </td>
                         <td className={adminTableCellClass}>
@@ -2098,7 +2112,14 @@ export function AdminSupportFeeWorkplace({
                         {property ? (
                           <PropertyIdentityLink property={property} module="support" numberOnly />
                         ) : (
-                          `№ ${row.apartmentNumber}`
+                          formatPropertyIdentity(
+                            {
+                              apartment_number: row.apartmentNumber,
+                              section_code: row.sectionCode,
+                              block_code: row.blockCode,
+                            },
+                            t,
+                          )
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-muted">
@@ -2557,9 +2578,14 @@ export function AdminSupportFeeWorkplace({
                       {property ? (
                         <PropertyIdentityLink property={property} module="support" aptOnly />
                       ) : (
-                        row.apartmentNumber
-                          ? t('property.identityApt', { n: row.apartmentNumber })
-                          : '—'
+                        formatPropertyIdentity(
+                          {
+                            apartment_number: row.apartmentNumber,
+                            section_code: row.sectionCode,
+                            block_code: row.blockCode,
+                          },
+                          t,
+                        )
                       )}
                     </td>
                     <td className={cellCenter}>
@@ -2597,9 +2623,14 @@ export function AdminSupportFeeWorkplace({
                       <PropertyIdentityLink property={property} module="support" aptOnly />
                     ) : (
                       <span className="font-medium">
-                        {row.apartmentNumber
-                          ? t('property.identityApt', { n: row.apartmentNumber })
-                          : '—'}
+                        {formatPropertyIdentity(
+                          {
+                            apartment_number: row.apartmentNumber,
+                            section_code: row.sectionCode,
+                            block_code: row.blockCode,
+                          },
+                          t,
+                        )}
                       </span>
                     )}
                     <p className="mt-0.5 text-xs text-muted">

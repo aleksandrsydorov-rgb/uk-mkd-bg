@@ -18,8 +18,15 @@ import {
   type MeetingVoteRecord,
 } from '@/lib/buildingDocuments';
 import { labelAttendanceStatus, labelVoteChoice, openAgendaItem, VOTE_CHOICES } from '@/lib/generalMeetingWorkflow';
+import { formatPropertyIdentity, formatPropertyIdentityFromList } from '@/lib/propertyIdentity';
 
-type Owned = { id: number; apartment_number: string | number | null; ideal_parts_percent?: number | string | null };
+type Owned = {
+  id: number;
+  apartment_number: string | number | null;
+  ideal_parts_percent?: number | string | null;
+  section_code?: string | null;
+  block_code?: string | null;
+};
 type LocalVote = { property_id: number; agenda_item_id: string; vote: string };
 
 export function OwnerMeetingLive({
@@ -154,7 +161,7 @@ export function OwnerMeetingLive({
           return (
             <div key={`${item.id}-${p.id}`} className="space-y-1">
               <p className="text-xs text-muted">
-                {t('picker.apt', { n: String(p.property_number_snapshot ?? p.property_id) })} · {formatIdealPartsPercent(p.ideal_parts_percent_snapshot, locale)}%
+                {formatPropertyIdentityFromList(owned, p.property_id, t, p.property_number_snapshot)} · {formatIdealPartsPercent(p.ideal_parts_percent_snapshot, locale)}%
                 {mineVote ? ` · ${t('docs.yourVote')}: ${labelVoteChoice(mineVote.vote, t)}` : ''}
               </p>
               {!mineVote && (!applyAll || confirmed.length === 1) ? (
@@ -194,7 +201,7 @@ export function OwnerMeetingLive({
           <p className="text-xs text-secondary">{t('docs.youRepresent')}</p>
           {owned.map((o) => (
             <p key={o.id} className="text-xs text-muted">
-              {t('picker.apt', { n: String(o.apartment_number) })} — {formatIdealPartsPercent(o.ideal_parts_percent, locale)}%
+              {formatPropertyIdentity(o, t)} — {formatIdealPartsPercent(o.ideal_parts_percent, locale)}%
             </p>
           ))}
           <div className="flex flex-wrap gap-2">
@@ -223,7 +230,7 @@ export function OwnerMeetingLive({
 
       {mine.map((p) => (
         <p key={p.id} className="text-xs text-secondary">
-          {t('picker.apt', { n: String(p.property_number_snapshot ?? p.property_id) })} · {labelAttendanceStatus(p.attendance_status ?? '', t)}
+          {formatPropertyIdentityFromList(owned, p.property_id, t, p.property_number_snapshot)} · {labelAttendanceStatus(p.attendance_status ?? '', t)}
           {p.attendance_mode === 'online' ? ` · ${t('docs.modeOnline')}` : ` · ${t('docs.modeInPerson')}`}
         </p>
       ))}

@@ -15,6 +15,10 @@ import {
   AdminSecondaryButton,
 } from '@/components/admin/AdminUi';
 import { toUserFacingMessage } from '@/lib/userFacingError';
+import {
+  formatPropertyIdentityFromList,
+  type PropertyIdentityFields,
+} from '@/lib/propertyIdentity';
 
 type OwnerOption = {
   picker_key: string;
@@ -66,6 +70,7 @@ function pickerKeyForCandidate(c: CandidateRow): string {
 function SlotPickers({
   label,
   options,
+  properties,
   values,
   disabled,
   onChange,
@@ -73,6 +78,7 @@ function SlotPickers({
 }: {
   label: string;
   options: OwnerOption[];
+  properties: PropertyIdentityFields[];
   values: [string, string, string];
   disabled?: boolean;
   onChange: (next: [string, string, string]) => void;
@@ -100,7 +106,7 @@ function SlotPickers({
                 <option key={o.picker_key} value={o.picker_key}>
                   {o.source === 'admin'
                     ? `${t('docs.elecAdminBadge')} · ${o.display_name}`
-                    : `${o.apartment_number ? `№${o.apartment_number} · ` : ''}${o.display_name}`}
+                    : `${formatPropertyIdentityFromList(properties, o.property_id, t, o.apartment_number)} · ${o.display_name}`}
                 </option>
               ))}
             </select>
@@ -115,6 +121,7 @@ export function AdminMeetingElectionCandidates({
   supabase,
   meetingId,
   agenda,
+  properties = [],
   canWrite,
   locked,
   t,
@@ -124,6 +131,7 @@ export function AdminMeetingElectionCandidates({
   supabase: SupabaseClient<Database>;
   meetingId: string;
   agenda: ReadonlyArray<{ title?: string | null }>;
+  properties?: PropertyIdentityFields[];
   canWrite: boolean;
   locked: boolean;
   t: Translate;
@@ -306,6 +314,7 @@ export function AdminMeetingElectionCandidates({
           <SlotPickers
             label={t('docs.elecChair')}
             options={owners}
+            properties={properties}
             values={chair}
             disabled={!editable || busy}
             onChange={setChair}
@@ -328,6 +337,7 @@ export function AdminMeetingElectionCandidates({
           <SlotPickers
             label={t('docs.elecSecretary')}
             options={owners}
+            properties={properties}
             values={secretary}
             disabled={!editable || busy}
             onChange={setSecretary}
@@ -372,6 +382,7 @@ export function AdminMeetingElectionCandidates({
               <SlotPickers
                 label={t('docs.elecController')}
                 options={owners}
+                properties={properties}
                 values={controller}
                 disabled={!editable || busy}
                 onChange={setController}
@@ -419,6 +430,7 @@ export function AdminMeetingElectionCandidates({
                         <SlotPickers
                           label={t('docs.elecSeatN', { n: String(seat) })}
                           options={owners}
+                          properties={properties}
                           values={values}
                           disabled={!editable || busy}
                           onChange={(next) => setBoardSlots((prev) => ({ ...prev, [key]: next }))}
@@ -475,6 +487,7 @@ export function AdminMeetingElectionCandidates({
                   <SlotPickers
                     label={t('docs.elecSeatN', { n: String(seat) })}
                     options={owners}
+                    properties={properties}
                     values={values}
                     disabled={!editable || busy}
                     onChange={(next) => setBoardSlots((prev) => ({ ...prev, [key]: next }))}

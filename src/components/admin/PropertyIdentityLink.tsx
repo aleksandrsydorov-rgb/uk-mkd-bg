@@ -15,6 +15,8 @@ import {
   formatPropertyIdentity,
   formatPropertyIdentityCompact,
   propertyApartmentNumber,
+  propertyBlockCode,
+  propertySectionCode,
   type PropertyIdentityFields,
 } from '@/lib/propertyIdentity';
 
@@ -85,18 +87,26 @@ export function PropertyIdentityLink({
   const searchParams = useSearchParams();
   const fullIdentity = formatPropertyIdentity(property, t);
   const n = propertyApartmentNumber(property);
+  const hasSectionOrBlock = Boolean(propertySectionCode(property) || propertyBlockCode(property));
+  // numberOnly / aptOnly used to hide section when a neighbour column had it.
+  // When section/block exist, always keep them in the visible label so duplicate
+  // apartment numbers stay distinguishable (title/aria already used full identity).
   const label = aptOnly
-    ? n
-      ? t('property.identityApt', { n })
-      : t('property.identityAptUnknown')
+    ? hasSectionOrBlock
+      ? fullIdentity
+      : n
+        ? t('property.identityApt', { n })
+        : t('property.identityAptUnknown')
     : numberOnly
-      ? n
-        ? `№${n}`
-        : '—'
+      ? hasSectionOrBlock
+        ? formatPropertyIdentityCompact(property, t)
+        : n
+          ? `№${n}`
+          : '—'
       : compact
         ? formatPropertyIdentityCompact(property, t)
         : fullIdentity;
-  const a11yLabel = aptOnly || numberOnly ? fullIdentity : label;
+  const a11yLabel = fullIdentity;
   const tab = cardTab ?? (module ? cardTabForModule(module) : 'инфо');
   const path = pathname || '/admin';
   // Prefer the live browser query: register filters may be written via replaceState

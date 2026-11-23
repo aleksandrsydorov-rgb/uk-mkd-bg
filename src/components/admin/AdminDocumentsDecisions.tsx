@@ -78,7 +78,14 @@ import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { MAJORITY_PRESETS, labelAttendanceStatus, labelMajorityRule, labelMeetingWorkflowStatus } from '@/lib/generalMeetingWorkflow';
 import { buildInvitationDraft, isMandatoryAgendaItem, labelMandatoryAgendaTemplate, labelMeetingType, mandatoryAgendaForType, matchesMandatoryTemplate, parseMeetingElectionReady } from '@/lib/meetingCore';
 
-type PropertyOption = { id: number; apartment_number: string | number | null; owner_name: string | null; ideal_parts_percent?: number | string | null };
+type PropertyOption = {
+  id: number;
+  apartment_number: string | number | null;
+  owner_name: string | null;
+  ideal_parts_percent?: number | string | null;
+  section_code?: string | null;
+  block_code?: string | null;
+};
 
 function MeetingFileSlot({
   type: _type,
@@ -2277,6 +2284,7 @@ export function AdminDocumentsDecisions({
                 supabase={supabase}
                 meetingId={selected.id}
                 agenda={selectedAgenda}
+                properties={properties}
                 canWrite={canWrite && (selected.status === 'draft' || selected.status === 'published')}
                 locked={Boolean(selected.invitation_locked_at)}
                 t={t}

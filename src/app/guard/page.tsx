@@ -40,6 +40,10 @@ import {
   adminFieldClass,
 } from '@/components/admin/AdminUi';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
+import {
+  formatPropertyIdentityFromList,
+  type PropertyIdentityFields,
+} from '@/lib/propertyIdentity';
 
 function GuardCabinetInner() {
   const { t, locale } = useI18n();
@@ -52,6 +56,7 @@ function GuardCabinetInner() {
   const [posts, setPosts] = useState<SecurityPostOption[]>([]);
   const [shift, setShift] = useState<GuardShiftView | null>(null);
   const [queue, setQueue] = useState<GuardQueueRow[]>([]);
+  const [properties, setProperties] = useState<PropertyIdentityFields[]>([]);
   const [selectedPostId, setSelectedPostId] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -168,9 +173,23 @@ function GuardCabinetInner() {
       if (shiftRow) {
         const qRes = await supabase.rpc('guard_list_post_queue');
         if (qRes.error) throw qRes.error;
-        setQueue((qRes.data as GuardQueueRow[] | null) ?? []);
+        const nextQueue = (qRes.data as GuardQueueRow[] | null) ?? [];
+        setQueue(nextQueue);
+        const ids = [...new Set(nextQueue.map((r) => r.property_id).filter(Boolean))];
+        if (ids.length > 0) {
+          const propsRes = await supabase
+            .from('properties')
+            .select('id,apartment_number,section_code,block_code')
+            .in('id', ids);
+          if (!propsRes.error) {
+            setProperties((propsRes.data as PropertyIdentityFields[] | null) ?? []);
+          }
+        } else {
+          setProperties([]);
+        }
       } else {
         setQueue([]);
+        setProperties([]);
       }
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('guard.errGeneric')));
@@ -528,8 +547,13 @@ function GuardCabinetInner() {
                           <li key={row.id} className={`${adminCardClass} space-y-3 p-4`}>
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div>
-                                <p className="text-sm font-semibold text-foreground">
-                                  {t('guard.apt')} {row.apartment_number}
+                                <p className="text-sm font-semibold text-foreground break-words">
+                                  {formatPropertyIdentityFromList(
+                                    properties,
+                                    row.property_id,
+                                    t,
+                                    row.apartment_number,
+                                  )}
                                 </p>
                                 <p className="mt-0.5 text-xs text-muted">
                                   {formatOwnerDateTime(row.created_at, locale)}

@@ -26,6 +26,7 @@ import { formatOwnerDate } from '@/lib/ownerFormat';
 import { ownerVisibleError } from '@/lib/ownerError';
 import { OwnerField, PillTabs } from '@/components/account/ownerUi';
 import type { Database } from '@/lib/database.types';
+import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { useEffect, useState, type ReactNode } from 'react';
 
 type Property = Database['public']['Tables']['properties']['Row'];
@@ -297,20 +298,16 @@ export function OwnerApartment({
     }
   }
 
-  const section = String(property.section_code ?? '').trim();
-  const block = String(property.block_code ?? '').trim();
   const locationBits = [
     property.area_sqm != null ? `${property.area_sqm} ${t('common.sqm')}` : t('account.areaUnknown'),
     property.floor != null ? t('account.floorN', { n: property.floor }) : t('account.floorUnknown'),
-    section || null,
-    block || null,
   ].filter(Boolean);
 
   return (
     <div className="space-y-3">
       <header className="rounded-xl border border-border bg-surface px-4 py-3">
-        <h2 className="text-xl font-semibold tracking-tight text-foreground md:text-2xl">
-          {t('book.aptTitle', { n: String(property.apartment_number ?? '—') })}
+        <h2 className="whitespace-normal break-words text-xl font-semibold tracking-tight text-foreground md:text-2xl">
+          {formatPropertyIdentity(property, t)}
         </h2>
         <p className="mt-1 text-sm text-secondary">{locationBits.join(' · ')}</p>
         <dl className="mt-3 space-y-1.5 text-sm">

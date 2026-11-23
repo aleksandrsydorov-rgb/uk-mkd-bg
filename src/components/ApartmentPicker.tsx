@@ -1,6 +1,10 @@
 'use client';
 
 import { useI18n } from '@/i18n/I18nProvider';
+import {
+  comparePropertyIdentityOrder,
+  formatPropertyIdentity,
+} from '@/lib/propertyIdentity';
 
 export type Apt = {
   id: number;
@@ -10,16 +14,6 @@ export type Apt = {
   block_code?: string | null;
   floor?: number | null;
 };
-
-function aptMeta(p: Apt): string | null {
-  const parts: string[] = [];
-  const section = String(p.section_code ?? '').trim();
-  const block = String(p.block_code ?? '').trim();
-  if (section) parts.push(section);
-  if (block) parts.push(block);
-  if (p.floor != null) parts.push(String(p.floor));
-  return parts.length > 0 ? parts.join(' · ') : null;
-}
 
 export function ApartmentPicker({
   properties,
@@ -33,8 +27,9 @@ export function ApartmentPicker({
   const { t } = useI18n();
   if (properties.length <= 1) return null;
 
-  const selected = properties.find((p) => p.id === selectedId) ?? null;
-  const selectedMeta = selected ? aptMeta(selected) : null;
+  const sorted = [...properties].sort(comparePropertyIdentityOrder);
+  const selected = sorted.find((p) => p.id === selectedId) ?? null;
+  const selectedLabel = selected ? formatPropertyIdentity(selected, t) : null;
 
   // Compact sticky-header control: native select (scales for many apts).
   return (
@@ -49,21 +44,15 @@ export function ApartmentPicker({
             if (Number.isFinite(id)) onSelect(id);
           }}
         >
-          {properties.map((p) => {
-            const meta = aptMeta(p);
-            const label = meta
-              ? `${t('picker.apt', { n: String(p.apartment_number) })} · ${meta}`
-              : t('picker.apt', { n: String(p.apartment_number) });
-            return (
-              <option key={p.id} value={p.id}>
-                {label}
-              </option>
-            );
-          })}
+          {sorted.map((p) => (
+            <option key={p.id} value={p.id}>
+              {formatPropertyIdentity(p, t)}
+            </option>
+          ))}
         </select>
       </div>
-      {selectedMeta ? (
-        <p className="truncate text-[11px] text-muted">{selectedMeta}</p>
+      {selectedLabel ? (
+        <p className="whitespace-normal break-words text-[11px] text-muted">{selectedLabel}</p>
       ) : selected?.area_sqm != null ? (
         <p className="truncate text-[11px] text-muted">
           {Number(selected.area_sqm).toFixed(1)} {t('common.sqm')}

@@ -177,7 +177,7 @@ import { formatOwnerDateTime } from '@/lib/ownerFormat';
 import { normalizeFirstRunErrors, type FirstRunErrorRow } from '@/lib/firstRun';
 import { presentImportReason } from '@/lib/firstRunUserMessage';
 import { FirstRunErrorTable } from '@/components/admin/FirstRunSteps';
-import { formatPropertyIdentity } from '@/lib/propertyIdentity';
+import { formatPropertyIdentity, formatPropertyIdentityFromList } from '@/lib/propertyIdentity';
 
 type PropertyOption = {
   id: number;
@@ -1766,7 +1766,7 @@ export function AdminPropertyBook({
           .filter((c) => c.token)
           .map(
             (c) =>
-              `${c.apartment_number}\t${c.email}\t${buildInviteAbsoluteUrl(String(c.token))}`,
+              `${formatPropertyIdentityFromList(sortedProps, c.property_id, t, c.apartment_number)}\t${c.email}\t${buildInviteAbsoluteUrl(String(c.token))}`,
           )
           .join('\n');
         if (links) {
@@ -2015,17 +2015,14 @@ export function AdminPropertyBook({
             <div className="space-y-1.5 md:hidden">
               {filtered.map((row) => {
                 const active = selectedId === row.property_id;
-                const aptNo = String(row.apartment_number ?? '').trim();
-                const aptShort = aptNo
-                  ? t('property.identityApt', { n: aptNo })
-                  : formatPropertyIdentity(
-                      {
-                        apartment_number: row.apartment_number,
-                        section_code: row.section_code,
-                        block_code: row.block_code,
-                      },
-                      t,
-                    );
+                const aptShort = formatPropertyIdentity(
+                  {
+                    apartment_number: row.apartment_number,
+                    section_code: row.section_code,
+                    block_code: row.block_code,
+                  },
+                  t,
+                );
                 const issueTip = bookRowClarificationTooltip(row, t);
                 const status = bookStatusBadge(row, t);
                 return (
@@ -2109,16 +2106,13 @@ export function AdminPropertyBook({
                 <tbody>
                   {filtered.map((row) => {
                     const active = selectedId === row.property_id;
-                    const aptNo = String(row.apartment_number ?? '').trim();
                     const identity = {
                       apartment_number: row.apartment_number,
                       section_code: row.section_code,
                       block_code: row.block_code,
                     };
-                    const aptShort = aptNo
-                      ? t('property.identityApt', { n: aptNo })
-                      : formatPropertyIdentity(identity, t);
-                    const aptFull = formatPropertyIdentity(identity, t);
+                    const aptShort = formatPropertyIdentity(identity, t);
+                    const aptFull = aptShort;
                     const issueTip = bookRowClarificationTooltip(row, t);
                     const status = bookStatusBadge(row, t);
                     return (
@@ -2443,7 +2437,14 @@ export function AdminPropertyBook({
                           key={`${row.property_id}-${row.email}-${idx}`}
                           className={adminTableRowClass}
                         >
-                          <td className={adminTableCellClass}>{row.apartment_number}</td>
+                          <td className={adminTableCellClass}>
+                            {formatPropertyIdentityFromList(
+                              sortedProps,
+                              row.property_id,
+                              t,
+                              row.apartment_number,
+                            )}
+                          </td>
                           <td className={adminTableCellClass}>{row.email}</td>
                           <td className={adminTableCellClass}>
                             {massResult.dry_run
@@ -2463,7 +2464,7 @@ export function AdminPropertyBook({
                     .slice(0, 12)
                     .map(
                       (s) =>
-                        `${s.apartment_number}${s.email ? ` (${s.email})` : ''} — ${s.reason}`,
+                        `${formatPropertyIdentityFromList(sortedProps, s.property_id, t, s.apartment_number)}${s.email ? ` (${s.email})` : ''} — ${s.reason}`,
                     )
                     .join('; ')}
                   {massResult.skipped.length > 12 ? '…' : ''}

@@ -7,6 +7,7 @@ import { BrandMark } from '@/components/BrandMark';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { PublicFooter } from '@/components/public/PublicFooter';
 import { useI18n } from '@/i18n/I18nProvider';
+import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { createClient } from '@/lib/supabase/client';
 import { signOutFully } from '@/lib/authSession';
 import { acceptPath } from '@/lib/portalLegal/acceptance';
@@ -50,11 +51,11 @@ function Field({
   );
 }
 
-function propertyHeading(p: OwnerOnboardingProperty, t: (k: string, v?: Record<string, string>) => string) {
-  const apt = p.apartment_number || '—';
-  const section = p.section_code ? String(p.section_code) : '';
-  if (section) return t('onboarding.aptWithSection', { apt, section });
-  return t('onboarding.aptOnly', { apt });
+function propertyHeading(
+  p: OwnerOnboardingProperty,
+  t: (k: string, v?: Record<string, string | number>) => string,
+) {
+  return formatPropertyIdentity(p, t);
 }
 
 export function OwnerOnboardingScreen() {

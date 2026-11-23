@@ -30,14 +30,12 @@ import {
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
-import { ApartmentCombobox } from '@/components/admin/ApartmentCombobox';
+import { ApartmentCombobox, type ApartmentOption } from '@/components/admin/ApartmentCombobox';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
+import { formatPropertyIdentityFromList } from '@/lib/propertyIdentity';
 
-type PropertyOption = {
-  id: number;
-  apartment_number: string | number | null;
-};
+type PropertyOption = ApartmentOption;
 
 type StaffOption = {
   id: number;
@@ -57,6 +55,7 @@ function statusTone(status: string): 'warning' | 'info' | 'success' | 'danger' |
 function SourceContextBlock({
   ctx,
   locale,
+  apartmentLabel,
 }: {
   ctx: {
     request_id: number;
@@ -67,6 +66,7 @@ function SourceContextBlock({
     category?: string | null;
   };
   locale: string;
+  apartmentLabel: string;
 }) {
   const { t } = useI18n();
   void locale;
@@ -91,7 +91,7 @@ function SourceContextBlock({
         </div>
         <div>
           <dt className="text-xs text-muted">{t('admin.woLocation')}</dt>
-          <dd>{ctx.apartment_number ? `№ ${ctx.apartment_number}` : '—'}</dd>
+          <dd className="whitespace-normal break-words">{apartmentLabel || '—'}</dd>
         </div>
         {ctx.category ? (
           <div>
@@ -209,7 +209,16 @@ export function AdminWorkOrders({
           assigned_staff_id: '',
           scheduled_for: '',
           target_property_id: row?.property_id ?? '',
-          location_description: row?.apartment_number ? `№ ${row.apartment_number}` : '',
+          location_description: row?.property_id
+            ? formatPropertyIdentityFromList(
+                properties,
+                row.property_id,
+                t,
+                row.apartment_number,
+              )
+            : row?.apartment_number
+              ? formatPropertyIdentityFromList(properties, null, t, row.apartment_number)
+              : '',
           request_id: fromRequestId,
         });
       } catch (e: unknown) {
@@ -221,7 +230,7 @@ export function AdminWorkOrders({
     return () => {
       cancelled = true;
     };
-  }, [fromRequestId, supabase, t]);
+  }, [fromRequestId, properties, supabase, t]);
 
   const visible = useMemo(() => {
     if (statusTab === 'all') return rows;
@@ -452,6 +461,12 @@ export function AdminWorkOrders({
               {sourceCtx ? (
                 <SourceContextBlock
                   locale={locale}
+                  apartmentLabel={formatPropertyIdentityFromList(
+                    properties,
+                    sourceCtx.property_id,
+                    t,
+                    sourceCtx.apartment_number,
+                  )}
                   ctx={{
                     request_id: sourceCtx.request_id,
                     request_subject: sourceCtx.subject,
@@ -620,7 +635,14 @@ export function AdminWorkOrders({
                   ) : null}
                   <p className="mt-1 text-xs text-secondary">
                     {row.assignee_name ?? t('admin.woUnassigned')}
-                    {row.apartment_number ? ` · № ${row.apartment_number}` : ''}
+                    {row.target_property_id || row.apartment_number
+                      ? ` · ${formatPropertyIdentityFromList(
+                          properties,
+                          row.target_property_id,
+                          t,
+                          row.apartment_number,
+                        )}`
+                      : ''}
                     {row.location_description ? ` · ${row.location_description}` : ''}
                   </p>
                   {row.scheduled_for ? (
@@ -724,8 +746,15 @@ export function AdminWorkOrders({
                           ? formatOwnerDateTime(row.scheduled_for, locale)
                           : '—'}
                       </td>
-                      <td className={adminTableCellClass}>
-                        {row.apartment_number ? `№ ${row.apartment_number}` : '—'}
+                      <td className={`${adminTableCellClass} min-w-0 max-w-[16rem] whitespace-normal break-words`}>
+                        {row.target_property_id || row.apartment_number
+                          ? formatPropertyIdentityFromList(
+                              properties,
+                              row.target_property_id,
+                              t,
+                              row.apartment_number,
+                            )
+                          : '—'}
                         {row.location_description ? (
                           <div className="text-xs text-secondary">{row.location_description}</div>
                         ) : null}

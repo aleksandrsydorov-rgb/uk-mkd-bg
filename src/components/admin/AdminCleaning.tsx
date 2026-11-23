@@ -29,12 +29,14 @@ import {
 } from '@/components/admin/AdminUi';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import { ApartmentCombobox, type ApartmentOption } from '@/components/admin/ApartmentCombobox';
+import {
+  comparePropertyIdentityOrder,
+  formatPropertyIdentityFromList,
+} from '@/lib/propertyIdentity';
 import { BrushCleaning } from 'lucide-react';
 
-type PropertyOption = {
-  id: number;
-  apartment_number: string | number | null;
-};
+type PropertyOption = ApartmentOption;
 
 type PanelTab = 'orders' | 'new';
 
@@ -51,10 +53,7 @@ export function AdminCleaning({
   const canSee = canSeeCleaningAdmin(staffRole);
 
   const sorted = useMemo(
-    () =>
-      [...properties].sort(
-        (a, b) => Number(a.apartment_number) - Number(b.apartment_number),
-      ),
+    () => [...properties].sort(comparePropertyIdentityOrder),
     [properties],
   );
 
@@ -326,8 +325,15 @@ export function AdminCleaning({
                   <tbody>
                     {rows.map((row) => (
                       <tr key={row.id} className={adminTableRowClass}>
-                        <td className={adminTableCellClass}>
-                          № {row.apartment_number}
+                        <td className={`${adminTableCellClass} min-w-0 max-w-[18rem]`}>
+                          <span className="block whitespace-normal break-words">
+                            {formatPropertyIdentityFromList(
+                              properties,
+                              row.property_id,
+                              t,
+                              row.apartment_number,
+                            )}
+                          </span>
                           <div className="text-xs text-muted">
                             {formatOwnerDateTime(row.created_at, locale)}
                           </div>
@@ -457,25 +463,17 @@ export function AdminCleaning({
         ) : (
           <form onSubmit={(e) => void handleCreate(e)} className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <label className="grid gap-1 text-sm text-secondary">
-                {t('admin.pickProperty')}
-                <select
-                  className={adminFieldClass}
-                  value={propertyId === '' ? '' : String(propertyId)}
-                  onChange={(e) =>
-                    setPropertyId(e.target.value ? Number(e.target.value) : '')
-                  }
+              <div className="grid min-w-0 gap-1 text-sm text-secondary">
+                <span id="cleaning-pick-property">{t('admin.pickProperty')}</span>
+                <ApartmentCombobox
+                  properties={sorted}
+                  value={propertyId}
+                  onChange={(id) => setPropertyId(id)}
                   required
                   disabled={busy}
-                >
-                  <option value="">{t('admin.pickProperty')}</option>
-                  {sorted.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      № {p.apartment_number}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  aria-labelledby="cleaning-pick-property"
+                />
+              </div>
               <label className="grid gap-1 text-sm text-secondary">
                 {t('admin.cleanServiceKind')}
                 <select

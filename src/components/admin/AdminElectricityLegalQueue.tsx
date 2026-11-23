@@ -9,6 +9,10 @@ import { formatOwnerDate } from '@/lib/ownerFormat';
 import { formatEur, formatKwh } from '@/lib/utilities';
 import { toUserFacingMessage } from '@/lib/userFacingError';
 import { adminCardClass, adminFieldClass } from '@/components/admin/AdminUi';
+import {
+  formatPropertyIdentityFromList,
+  type PropertyIdentityFields,
+} from '@/lib/propertyIdentity';
 
 type PendingReading = Database['public']['Functions']['admin_list_pending_electricity_readings']['Returns'][number];
 
@@ -32,6 +36,7 @@ export function AdminElectricityLegalQueue({
   supabase,
   staffRole,
   staffActive,
+  properties = [],
   showFilter,
   filterOn,
   onFilterChange,
@@ -41,6 +46,7 @@ export function AdminElectricityLegalQueue({
   supabase: SupabaseClient<Database>;
   staffRole: string;
   staffActive: boolean;
+  properties?: PropertyIdentityFields[];
   showFilter?: boolean;
   filterOn?: boolean;
   onFilterChange?: (on: boolean) => void;
@@ -108,6 +114,7 @@ export function AdminElectricityLegalQueue({
           key={`${row.day_reading_id}-${row.night_reading_id}`}
           supabase={supabase}
           row={row}
+          properties={properties}
           canConfirm={canConfirm}
           locale={locale}
           onDone={async (message) => {
@@ -124,12 +131,14 @@ export function AdminElectricityLegalQueue({
 function LegalChargeCard({
   supabase,
   row,
+  properties,
   canConfirm,
   locale,
   onDone,
 }: {
   supabase: SupabaseClient<Database>;
   row: PendingReading;
+  properties: PropertyIdentityFields[];
   canConfirm: boolean;
   locale: string;
   onDone: (message: string) => Promise<void>;
@@ -198,7 +207,8 @@ function LegalChargeCard({
     <div className={`${adminCardClass} space-y-3 p-4 md:p-5`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-medium text-foreground">
-          {t('admin.pickProperty')} {row.apartment_number}
+          {t('admin.pickProperty')}{' '}
+          {formatPropertyIdentityFromList(properties, row.property_id, t, row.apartment_number)}
           {row.meter_number ? ` · ${t('account.elMeter')} ${row.meter_number}` : ''}
         </p>
         <span className="rounded-full border border-border px-2 py-0.5 text-xs text-secondary">

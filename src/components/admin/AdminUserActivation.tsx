@@ -105,8 +105,14 @@ function SummaryMetric({
 }
 
 function aptLabel(row: UserActivationLinkRow, t: (k: string, v?: Record<string, string>) => string) {
-  const n = row.apartment_number?.trim();
-  return n ? t('property.identityApt', { n }) : t('property.identityAptUnknown');
+  return formatPropertyIdentity(
+    {
+      apartment_number: row.apartment_number,
+      section_code: row.section_code,
+      block_code: row.block_code,
+    },
+    t,
+  );
 }
 
 function ownerName(row: UserActivationLinkRow, t: (k: string) => string) {

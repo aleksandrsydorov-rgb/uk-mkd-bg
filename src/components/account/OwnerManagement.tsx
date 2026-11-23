@@ -19,10 +19,16 @@ import {
   TextLinkButton,
 } from '@/components/account/ownerUi';
 import { AppFilePicker } from '@/components/ui/AppFilePicker';
+import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 
 export type ManagementTab = 'заявки' | 'объявления' | 'расходы' | 'чат';
 
-type Apt = { id: number; apartment_number: string | number | null };
+type Apt = {
+  id: number;
+  apartment_number: string | number | null;
+  section_code?: string | null;
+  block_code?: string | null;
+};
 type RequestRow = {
   id: number;
   property_id: number | null;
@@ -131,6 +137,8 @@ export function OwnerManagement({
     fileRef?: RefObject<HTMLInputElement | null>;
     scrollRef: RefObject<HTMLDivElement | null>;
     apartmentNumber: string | number | null | undefined;
+    sectionCode?: string | null;
+    blockCode?: string | null;
     ownerName: string | null | undefined;
   };
 }) {
@@ -257,7 +265,10 @@ export function OwnerManagement({
                     <div className="min-w-0">
                       <p className="font-medium text-foreground">{r.subject}</p>
                       <p className="mt-0.5 text-xs text-muted">
-                        {t('picker.apt', { n: String(apt?.apartment_number ?? r.property_id ?? '') })} · {labelCategory(r.category, t)}
+                        {apt
+                          ? formatPropertyIdentity(apt, t)
+                          : t('property.identityAptUnknown')}{' '}
+                        · {labelCategory(r.category, t)}
                       </p>
                     </div>
                     <StatusBadge label={requestHuman(r.status, t)} tone={requestTone(r.status)} />
@@ -375,7 +386,15 @@ export function OwnerManagement({
           <div className="shrink-0 border-b border-border px-4 py-2.5">
             <p className="text-sm font-semibold">{t('account.tabChat')}</p>
             <p className="truncate text-xs text-muted">
-              {t('common.uk')} · {t('common.apt')} {chat.apartmentNumber}
+              {t('common.uk')} ·{' '}
+              {formatPropertyIdentity(
+                {
+                  apartment_number: chat.apartmentNumber,
+                  section_code: chat.sectionCode,
+                  block_code: chat.blockCode,
+                },
+                t,
+              )}
               {guestContext
                 ? ` · ${t('account.guestChatContext')}${guestRelationLabel ? ` · ${guestRelationLabel}` : ''}`
                 : chat.ownerName

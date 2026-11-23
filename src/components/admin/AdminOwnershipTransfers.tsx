@@ -456,7 +456,9 @@ export function AdminOwnershipTransfers({
             inviteId,
             toEmail: String(payload.email ?? ch.new_email),
             inviteLink: link,
-            apartment: prop?.apartment_number != null ? String(prop.apartment_number) : null,
+            apartment: prop
+              ? formatPropertyIdentity(prop, t)
+              : null,
             locale,
           });
           honesty = String(notify.honesty ?? 'QUEUED');
@@ -783,7 +785,12 @@ export function AdminOwnershipTransfers({
           <div className="space-y-3 text-sm">
             <p>
               <span className="text-secondary">{t('admin.aptLabel')}: </span>
-              {propertyLabel(detail.property_id)}
+              {(() => {
+                const prop = properties.find((p) => p.id === detail.property_id);
+                return prop
+                  ? formatPropertyIdentity(prop, t)
+                  : propertyLabel(detail.property_id);
+              })()}
             </p>
             <p>
               <span className="text-secondary">{t('xfer.colTransfer')}: </span>

@@ -72,6 +72,7 @@ import {
 import { formatOwnerDateTime } from '@/lib/ownerFormat';
 import { emptyBalance, formatEur, type UtilityBalance } from '@/lib/utilities';
 import { toUserFacingMessage } from '@/lib/userFacingError';
+import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 
 const REPORT_NAV_ORDER = [
   'summary',
@@ -319,7 +320,10 @@ export function AdminReports({
   const aptFilterLabel =
     propertyScope === 'all'
       ? t('admin.reportsAptAll')
-      : allApts.find((p) => p.id === propertyScope)?.apartment_number ?? String(propertyScope);
+      : (() => {
+          const hit = allApts.find((p) => p.id === propertyScope);
+          return hit ? formatPropertyIdentity(hit, t) : String(propertyScope);
+        })();
   const expenseCategoryOptions = useMemo(() => {
     const ids = new Set<string>();
     for (const e of ukExpenses) {
@@ -749,7 +753,7 @@ export function AdminReports({
           table(
             [t('form.colApt'), t('form.colOwner'), t('admin.sfOutstandingLabel'), t('admin.sfOverpaymentLabel')],
             apts.map((p) => [
-              escapeHtml(p.apartment_number),
+              escapeHtml(formatPropertyIdentity(p, t)),
               escapeHtml(p.owner_name),
               escapeHtml(money(sfDebt(p))),
               escapeHtml(money(supportOverpayment(p.overpayment))),
@@ -785,7 +789,7 @@ export function AdminReports({
           table(
             [t('form.colApt'), t('form.colOwner'), t('form.colFloor'), t('admin.sfOutstandingLabel')],
             rows.map((p) => [
-              escapeHtml(p.apartment_number),
+              escapeHtml(formatPropertyIdentity(p, t)),
               escapeHtml(p.owner_name),
               escapeHtml(p.floor ?? '—'),
               escapeHtml(money(sfDebt(p))),
@@ -821,7 +825,7 @@ export function AdminReports({
               const apt = byId.get(e.property_id);
               return [
                 escapeHtml(e.created_at.slice(0, 10)),
-                escapeHtml(apt?.apartment_number ?? e.property_id),
+                escapeHtml(apt ? formatPropertyIdentity(apt, t) : String(e.property_id)),
                 escapeHtml(t(supportLedgerKindLabelKey(e.kind))),
                 escapeHtml(money(Number(e.amount ?? 0))),
                 escapeHtml(e.note),
@@ -869,7 +873,7 @@ export function AdminReports({
               const apt = byId.get(e.property_id);
               return [
                 escapeHtml(e.created_at.slice(0, 10)),
-                escapeHtml(apt?.apartment_number ?? e.property_id),
+                escapeHtml(apt ? formatPropertyIdentity(apt, t) : String(e.property_id)),
                 escapeHtml(t(capitalOpsHistoryTitleKey(e.kind))),
                 escapeHtml(money(Number(e.amount_eur ?? 0))),
                 escapeHtml(e.note),
@@ -912,7 +916,7 @@ export function AdminReports({
           table(
             [t('form.colApt'), t('admin.water'), t('admin.electricity'), t('admin.internet')],
             apts.map((p) => [
-              escapeHtml(p.apartment_number),
+              escapeHtml(formatPropertyIdentity(p, t)),
               escapeHtml(moneyOrDash(scopedWater ? outstandingFromUtilityBalance(scopedWater.get(p.id)) : null, money, dash)),
               escapeHtml(moneyOrDash(scopedElectricity ? outstandingFromUtilityBalance(scopedElectricity.get(p.id)) : null, money, dash)),
               escapeHtml(moneyOrDash(scopedInternet ? outstandingFromUtilityBalance(scopedInternet.get(p.id)) : null, money, dash)),
@@ -926,7 +930,7 @@ export function AdminReports({
               return [
                 escapeHtml(e.created_at.slice(0, 10)),
                 escapeHtml(domain),
-                escapeHtml(apt?.apartment_number ?? e.property_id),
+                escapeHtml(apt ? formatPropertyIdentity(apt, t) : String(e.property_id)),
                 escapeHtml(e.kind),
                 escapeHtml(money(Number(e.amount_eur ?? 0))),
               ];
@@ -986,7 +990,7 @@ export function AdminReports({
                   : null,
               });
               return [
-                escapeHtml(p.apartment_number),
+                escapeHtml(formatPropertyIdentity(p, t)),
                 `<div style="white-space:pre-line;">${escapeHtml(p.owner_name || '—')}</div>`,
                 escapeHtml(money(br.supportFee)),
                 escapeHtml(moneyOrDash(br.capital, money, dash)),
@@ -1203,7 +1207,7 @@ export function AdminReports({
                       <option value="all">{t('admin.reportsAptAll')}</option>
                       {allApts.map((p) => (
                         <option key={p.id} value={String(p.id)}>
-                          {p.apartment_number}
+                          {formatPropertyIdentity(p, t)}
                         </option>
                       ))}
                     </select>

@@ -55,6 +55,7 @@ import {
 } from '@/components/admin/AdminUi';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
+import { formatPropertyIdentity, formatPropertyIdentityFromList } from '@/lib/propertyIdentity';
 
 function formatPolicyPercent(raw: string | number, locale: string) {
   const v = Number(String(raw).replace(',', '.'));
@@ -66,6 +67,8 @@ function formatPolicyPercent(raw: string | number, locale: string) {
 type PropertyLite = {
   id: number;
   apartment_number: string | number;
+  section_code?: string | null;
+  block_code?: string | null;
   owner_name?: string | null;
   area_sqm: number | null;
   debt?: number | null;
@@ -667,7 +670,9 @@ export function AdminSupportFeeAnnual({
                 : null;
               return (
                 <tr key={p.id} className={adminTableRowClass}>
-                  <td className={adminTableCellClass}>№ {p.apartment_number}</td>
+                  <td className={`${adminTableCellClass} min-w-0 max-w-[16rem] whitespace-normal break-words`}>
+                    {formatPropertyIdentity(p, t)}
+                  </td>
                   <td className={`${adminTableCellClass} whitespace-pre-line break-words`}>
                     {p.owner_name ?? '—'}
                   </td>
@@ -1087,7 +1092,7 @@ export function AdminSupportFeeAnnual({
               <option value="">{t('form.pickApt')}</option>
               {properties.map((p) => (
                 <option key={p.id} value={p.id}>
-                  № {p.apartment_number}
+                  {formatPropertyIdentity(p, t)}
                 </option>
               ))}
             </select>
@@ -1186,7 +1191,8 @@ export function AdminSupportFeeAnnual({
                   const amt = rowElig.ok ? rowElig.waiveAmount : 0;
                   return (
                     <option key={a.id} value={a.id}>
-                      № {p?.apartment_number ?? a.property_id} · −{formatEurAmount(amt, locale)}
+                      {formatPropertyIdentityFromList(properties, a.property_id, t, p?.apartment_number)} · −
+                      {formatEurAmount(amt, locale)}
                     </option>
                   );
                 })}
@@ -1246,7 +1252,8 @@ export function AdminSupportFeeAnnual({
                 const p = properties.find((x) => x.id === a.property_id);
                 return (
                   <option key={a.id} value={a.id}>
-                    № {p?.apartment_number ?? a.property_id} · {a.billing_year}
+                    {formatPropertyIdentityFromList(properties, a.property_id, t, p?.apartment_number)} ·{' '}
+                    {a.billing_year}
                   </option>
                 );
               })}

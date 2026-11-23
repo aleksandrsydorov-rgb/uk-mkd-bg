@@ -71,7 +71,15 @@ export function OwnerDocumentsDecisions({
   const [docs, setDocs] = useState<BuildingDocument[]>([]);
   const [participants, setParticipants] = useState<import('@/lib/buildingDocuments').MeetingParticipant[]>([]);
   const [votes, setVotes] = useState<import('@/lib/buildingDocuments').MeetingVoteRecord[]>([]);
-  const [owned, setOwned] = useState<{ id: number; apartment_number: string | number | null; ideal_parts_percent?: number | string | null }[]>([]);
+  const [owned, setOwned] = useState<
+    {
+      id: number;
+      apartment_number: string | number | null;
+      ideal_parts_percent?: number | string | null;
+      section_code?: string | null;
+      block_code?: string | null;
+    }[]
+  >([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [decisionId, setDecisionId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'adopted' | 'rejected'>('all');
@@ -89,7 +97,7 @@ export function OwnerDocumentsDecisions({
       supabase.from('building_documents').select('*').eq('status', 'published').order('document_date', { ascending: false }),
       supabase.from('general_meeting_participants').select('*'),
       supabase.from('general_meeting_votes').select('*'),
-      supabase.from('properties').select('id,apartment_number,ideal_parts_percent'),
+      supabase.from('properties').select('id,apartment_number,ideal_parts_percent,section_code,block_code'),
     ]);
     if (mRes.error) {
       if (isMissingRelation(mRes.error, 'general_meetings')) {

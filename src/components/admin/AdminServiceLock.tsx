@@ -33,6 +33,10 @@ import {
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
 import { ApartmentCombobox, type ApartmentOption } from '@/components/admin/ApartmentCombobox';
+import {
+  formatPropertyIdentity,
+  formatPropertyIdentityFromList,
+} from '@/lib/propertyIdentity';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
@@ -554,8 +558,13 @@ export function AdminServiceLock({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-foreground">
-                          № {row.apartment_number}
+                        <p className="whitespace-normal break-words text-sm font-semibold text-foreground">
+                          {formatPropertyIdentityFromList(
+                            properties,
+                            row.property_id,
+                            t,
+                            row.apartment_number,
+                          )}
                         </p>
                         <p className="whitespace-pre-line break-words text-xs text-muted">
                           {ownerLabel}
@@ -604,8 +613,8 @@ export function AdminServiceLock({
         {panelTab === 'history' ? (
           <div className="space-y-3">
             {typeof propertyId === 'number' && selectedApt ? (
-              <p className="text-xs text-muted">
-                № {aptNumber(selectedApt.apartment_number)}
+              <p className="whitespace-normal break-words text-xs text-muted">
+                {formatPropertyIdentity(selectedApt, t)}
               </p>
             ) : null}
             {historyLoading ? (
@@ -631,7 +640,14 @@ export function AdminServiceLock({
                         <td className={adminTableCellClass}>
                           {formatOwnerDate(row.created_at, locale)}
                         </td>
-                        <td className={adminTableCellClass}>{row.apartment_number}</td>
+                        <td className={`${adminTableCellClass} min-w-0 max-w-[16rem] whitespace-normal break-words`}>
+                          {formatPropertyIdentityFromList(
+                            properties,
+                            row.property_id,
+                            t,
+                            row.apartment_number,
+                          )}
+                        </td>
                         <td className={adminTableCellClass}>
                           <StatusBadge
                             label={

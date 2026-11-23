@@ -7447,6 +7447,11 @@ function AdminPortal() {
             supportAssessments={supportAssessments}
             supportAssessmentsLoaded={supportAssessmentsLoaded}
             budgetCategories={budgetCategories}
+            enabledUtilityModules={{
+              water: isBuildingModuleEnabled(buildingModules, 'water'),
+              electricity: isBuildingModuleEnabled(buildingModules, 'electricity'),
+              internet: isBuildingModuleEnabled(buildingModules, 'internet'),
+            }}
           />
         );
 

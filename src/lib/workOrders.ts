@@ -129,7 +129,8 @@ export function canSeeMyWorkOrders(
 
 /** @deprecated Prefer list_work_order_assignees RPC; kept for transitional UX. */
 export function isAssignableWorkRole(role?: string | null) {
-  return role === 'уборщик' || role === 'инженер';
+  // Align with is_work_order_assignee_role SQL (admin + cleaner + engineer).
+  return role === 'администрация' || role === 'уборщик' || role === 'инженер';
 }
 
 export function workOrderClaimErrorKey(message: string): string | null {

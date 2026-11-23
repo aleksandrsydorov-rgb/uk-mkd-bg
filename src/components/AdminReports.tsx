@@ -250,6 +250,7 @@ export function AdminReports({
   supportAssessments = [],
   supportAssessmentsLoaded = false,
   budgetCategories = [],
+  enabledUtilityModules = { water: true, electricity: true, internet: true },
 }: {
   supabase: SupabaseClient<Database>;
   properties: Property[];
@@ -263,6 +264,12 @@ export function AdminReports({
   supportAssessments?: SupportAssessmentBalanceRow[];
   supportAssessmentsLoaded?: boolean;
   budgetCategories?: BudgetCategory[];
+  /** When a utility module is off, skip its balance RPCs and unavailable warnings. */
+  enabledUtilityModules?: {
+    water?: boolean;
+    electricity?: boolean;
+    internet?: boolean;
+  };
 }) {
   const { t, locale } = useI18n();
   const money = (n: number) => formatEur(n, locale);
@@ -451,24 +458,35 @@ export function AdminReports({
         return { map: ok > 0 ? map : null, ok, total: ids.length };
       }
 
+      const waterOn = enabledUtilityModules.water !== false;
+      const elecOn = enabledUtilityModules.electricity !== false;
+      const netOn = enabledUtilityModules.internet !== false;
+
       const [water, elec, net] = await Promise.all([
-        loadBalances('get_water_balance'),
-        loadBalances('get_electricity_balance'),
-        loadBalances('get_internet_balance'),
+        waterOn ? loadBalances('get_water_balance') : Promise.resolve({ map: new Map<number, UtilityBalance>(), ok: 0, total: 0 }),
+        elecOn ? loadBalances('get_electricity_balance') : Promise.resolve({ map: new Map<number, UtilityBalance>(), ok: 0, total: 0 }),
+        netOn ? loadBalances('get_internet_balance') : Promise.resolve({ map: new Map<number, UtilityBalance>(), ok: 0, total: 0 }),
       ]);
       if (cancelled) return;
 
-      setWaterByProperty(water.map);
-      setElectricityByProperty(elec.map);
-      setInternetByProperty(net.map);
-      if (!water.map) notes.push(t('admin.reportWaterUnavailable'));
-      if (!elec.map) notes.push(t('admin.reportElectricityUnavailable'));
-      if (!net.map) notes.push(t('admin.reportInternetUnavailable'));
+      setWaterByProperty(waterOn ? water.map : new Map());
+      setElectricityByProperty(elecOn ? elec.map : new Map());
+      setInternetByProperty(netOn ? net.map : new Map());
+      if (waterOn && !water.map) notes.push(t('admin.reportWaterUnavailable'));
+      if (elecOn && !elec.map) notes.push(t('admin.reportElectricityUnavailable'));
+      if (netOn && !net.map) notes.push(t('admin.reportInternetUnavailable'));
 
+      const emptyLed: UtilityLedgerRow[] = [];
       const [wLed, eLed, iLed] = await Promise.all([
-        supabase.from('water_ledger').select('id, property_id, kind, amount_eur, created_at, note').order('created_at', { ascending: false }).limit(150),
-        supabase.from('electricity_ledger').select('id, property_id, kind, amount_eur, created_at, note').order('created_at', { ascending: false }).limit(150),
-        supabase.from('internet_ledger').select('id, property_id, kind, amount_eur, created_at, note').order('created_at', { ascending: false }).limit(150),
+        waterOn
+          ? supabase.from('water_ledger').select('id, property_id, kind, amount_eur, created_at, note').order('created_at', { ascending: false }).limit(150)
+          : Promise.resolve({ data: emptyLed, error: null }),
+        elecOn
+          ? supabase.from('electricity_ledger').select('id, property_id, kind, amount_eur, created_at, note').order('created_at', { ascending: false }).limit(150)
+          : Promise.resolve({ data: emptyLed, error: null }),
+        netOn
+          ? supabase.from('internet_ledger').select('id, property_id, kind, amount_eur, created_at, note').order('created_at', { ascending: false }).limit(150)
+          : Promise.resolve({ data: emptyLed, error: null }),
       ]);
       if (!cancelled) {
         setUtilityLedgers({
@@ -483,7 +501,7 @@ export function AdminReports({
     return () => {
       cancelled = true;
     };
-  }, [properties, supabase, t]);
+  }, [properties, supabase, t, enabledUtilityModules.water, enabledUtilityModules.electricity, enabledUtilityModules.internet]);
 
   useEffect(() => {
     let cancelled = false;

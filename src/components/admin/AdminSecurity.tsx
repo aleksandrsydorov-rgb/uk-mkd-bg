@@ -32,22 +32,18 @@ import {
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
-import { ApartmentCombobox } from '@/components/admin/ApartmentCombobox';
+import { ApartmentCombobox, type ApartmentOption } from '@/components/admin/ApartmentCombobox';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import {
+  comparePropertyIdentityOrder,
+  formatPropertyIdentityFromList,
+} from '@/lib/propertyIdentity';
 import { Shield } from 'lucide-react';
 
-type PropertyOption = {
-  id: number;
-  apartment_number: string | number | null;
-  owner_name: string | null;
-};
+type PropertyOption = ApartmentOption;
 
 type PanelTab = 'posts' | 'requests';
-
-function aptNumber(value: string | number | null | undefined) {
-  return String(value ?? '');
-}
 
 export function AdminSecurity({
   supabase,
@@ -62,17 +58,13 @@ export function AdminSecurity({
   const canSee = canSeeSecurityAdmin(staffRole);
 
   const sorted = useMemo(
-    () =>
-      [...properties].sort((a, b) =>
-        aptNumber(a.apartment_number).localeCompare(aptNumber(b.apartment_number), undefined, {
-          numeric: true,
-        }),
-      ),
+    () => [...properties].sort(comparePropertyIdentityOrder),
     [properties],
   );
 
   const [panelTab, setPanelTab] = useState<PanelTab>('posts');
   const [posts, setPosts] = useState<SecurityPost[]>([]);
+  const [postsLoadFailed, setPostsLoadFailed] = useState(false);
   const [requests, setRequests] = useState<SecurityRequestAdminRow[]>([]);
   const [postName, setPostName] = useState('');
   const [loading, setLoading] = useState(true);
@@ -113,15 +105,19 @@ export function AdminSecurity({
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setPostsLoadFailed(false);
     try {
       const [postsRes, reqRes] = await Promise.all([
         supabase.rpc('admin_list_security_posts'),
         supabase.rpc('admin_list_security_requests', { p_limit: 100 }),
       ]);
       if (postsRes.error) {
-        if (isMissingRelation(postsRes.error, 'admin_list_security_posts')) {
-          setPosts([]);
-        } else throw postsRes.error;
+        // Missing RPC/table or any other failure: do not pretend "no posts created".
+        setPosts([]);
+        setPostsLoadFailed(true);
+        if (!isMissingRelation(postsRes.error, 'admin_list_security_posts')) {
+          setError(ownerVisibleError(postsRes.error, t('admin.secPostsLoadFailed')));
+        }
       } else {
         setPosts((postsRes.data as SecurityPost[] | null) ?? []);
       }
@@ -284,6 +280,16 @@ export function AdminSecurity({
 
             {loading ? (
               <p className="text-sm text-muted">{t('common.loading')}</p>
+            ) : postsLoadFailed ? (
+              <div className="space-y-2">
+                <AdminInlineAlert tone="danger">
+                  {t('admin.secPostsLoadFailed')}
+                  <span className="mt-1 block text-xs opacity-90">{t('admin.secPostsLoadFailedHint')}</span>
+                </AdminInlineAlert>
+                <AdminSecondaryButton type="button" disabled={busy} onClick={() => void load()}>
+                  {t('admin.secRefresh')}
+                </AdminSecondaryButton>
+              </div>
             ) : posts.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
                 <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-accent/10 text-accent">
@@ -327,8 +333,38 @@ export function AdminSecurity({
 
             <div className={`${adminCardClass} space-y-3 p-4`}>
               <h4 className="text-sm font-semibold text-foreground">{t('admin.secNewRequest')}</h4>
-              {activePosts.length === 0 ? (
-                <AdminInlineAlert tone="warning">{t('admin.secNoPosts')}</AdminInlineAlert>
+              {postsLoadFailed ? (
+                <div className="space-y-2">
+                  <AdminInlineAlert tone="danger">
+                    {t('admin.secPostsLoadFailed')}
+                    <span className="mt-1 block text-xs opacity-90">{t('admin.secPostsLoadFailedHint')}</span>
+                  </AdminInlineAlert>
+                  <AdminSecondaryButton type="button" disabled={busy || loading} onClick={() => void load()}>
+                    {t('admin.secRefresh')}
+                  </AdminSecondaryButton>
+                </div>
+              ) : null}
+              {!postsLoadFailed && posts.length === 0 && !loading ? (
+                <div className="space-y-2">
+                  <AdminInlineAlert tone="warning">
+                    {t('admin.secNoPosts')}
+                    <span className="mt-1 block text-xs opacity-90">{t('admin.secNoPostsHint')}</span>
+                  </AdminInlineAlert>
+                  <AdminSecondaryButton type="button" disabled={busy} onClick={() => setPanelTab('posts')}>
+                    {t('admin.secTabPosts')}
+                  </AdminSecondaryButton>
+                </div>
+              ) : null}
+              {!postsLoadFailed && posts.length > 0 && activePosts.length === 0 && !loading ? (
+                <div className="space-y-2">
+                  <AdminInlineAlert tone="warning">
+                    {t('admin.secNoActivePosts')}
+                    <span className="mt-1 block text-xs opacity-90">{t('admin.secNoActivePostsHint')}</span>
+                  </AdminInlineAlert>
+                  <AdminSecondaryButton type="button" disabled={busy} onClick={() => setPanelTab('posts')}>
+                    {t('admin.secTabPosts')}
+                  </AdminSecondaryButton>
+                </div>
               ) : null}
               <ApartmentCombobox properties={sorted} value={propertyId} onChange={(id) => setPropertyId(id)} />
               <div className="grid gap-3 sm:grid-cols-2">
@@ -338,7 +374,7 @@ export function AdminSecurity({
                     className={adminFieldClass}
                     value={kind}
                     onChange={(e) => setKind(e.target.value as SecurityRequestKind)}
-                    disabled={busy}
+                    disabled={busy || postsLoadFailed || activePosts.length === 0}
                   >
                     {SECURITY_REQUEST_KINDS.map((k) => (
                       <option key={k} value={k}>
@@ -353,7 +389,7 @@ export function AdminSecurity({
                     className={adminFieldClass}
                     value={postId}
                     onChange={(e) => setPostId(e.target.value)}
-                    disabled={busy || activePosts.length === 0}
+                    disabled={busy || postsLoadFailed || activePosts.length === 0}
                   >
                     {activePosts.length !== 1 ? (
                       <option value="">{t('admin.secPostPick')}</option>
@@ -448,7 +484,7 @@ export function AdminSecurity({
               </label>
               <AdminPrimaryButton
                 type="button"
-                disabled={busy || !propertyId || activePosts.length === 0}
+                disabled={busy || postsLoadFailed || !propertyId || activePosts.length === 0}
                 onClick={() => void handleCreateRequest()}
               >
                 {busy ? t('common.saving') : t('admin.secRequestCreate')}
@@ -480,7 +516,14 @@ export function AdminSecurity({
                           <td className={adminTableCellClass}>
                             {formatOwnerDateTime(row.created_at, locale)}
                           </td>
-                          <td className={adminTableCellClass}>{row.apartment_number}</td>
+                          <td className={`${adminTableCellClass} min-w-0 max-w-[16rem] whitespace-normal break-words`}>
+                            {formatPropertyIdentityFromList(
+                              properties,
+                              row.property_id,
+                              t,
+                              row.apartment_number,
+                            )}
+                          </td>
                           <td className={adminTableCellClass}>{row.post_name}</td>
                           <td className={adminTableCellClass}>{kindLabel(row.kind)}</td>
                           <td className={adminTableCellClass}>

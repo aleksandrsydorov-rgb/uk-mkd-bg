@@ -6216,6 +6216,9 @@ export const ru = {
     errEmailMismatch: 'Войдите под email из приглашения.',
     errOwnershipChanged: 'Собственность изменилась — запросите новое приглашение.',
     errIncompleteBook: 'Не удалось принять приглашение — проверьте ссылку или обратитесь к администрации.',
+    errRegisterFailed: 'Не удалось создать доступ по приглашению. Попробуйте ещё раз или обратитесь к администрации.',
+    errSignupsDisabled:
+      'Публичная регистрация отключена. Доступ создаётся только по приглашению — обновите страницу или обратитесь к администрации.',
   },
   onboarding: {
     title: 'Дополните сведения о себе',
@@ -12874,6 +12877,9 @@ export const en: Messages = {
     errEmailMismatch: 'Sign in with the email from the invitation.',
     errOwnershipChanged: 'Ownership changed — request a new invitation.',
     errIncompleteBook: 'Could not accept the invite — check the link or contact the administration.',
+    errRegisterFailed: 'Could not create access from this invite. Try again or contact the administration.',
+    errSignupsDisabled:
+      'Public sign-up is disabled. Access is created by invitation only — refresh the page or contact the administration.',
   },
   onboarding: {
     title: 'Complete your details',
@@ -19546,6 +19552,9 @@ export const bg: Messages = {
     errEmailMismatch: 'Влезте с email от поканата.',
     errOwnershipChanged: 'Собствеността е променена — поискайте нова покана.',
     errIncompleteBook: 'Поканата не може да бъде приета — проверете връзката или се обърнете към администрацията.',
+    errRegisterFailed: 'Неуспешно създаване на достъп по поканата. Опитайте отново или се обърнете към администрацията.',
+    errSignupsDisabled:
+      'Публичната регистрация е изключена. Достъпът се създава само по покана — опреснете страницата или се обърнете към администрацията.',
   },
   onboarding: {
     title: 'Допълнете данните си',

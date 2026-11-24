@@ -1,0 +1,31 @@
+# Additive overlay — does not replace the live amadeus11-app base compose.
+services:
+  amadeus11-email-worker:
+    image: curlimages/curl:8.5.0
+    container_name: amadeus11-email-worker-r1-rc8
+    restart: unless-stopped
+    depends_on:
+      amadeus11-app:
+        condition: service_healthy
+    environment:
+      EMAIL_WORKER_SECRET: ${EMAIL_WORKER_SECRET:-}
+      EMAIL_WORKER_URL: ${EMAIL_WORKER_URL:-http://amadeus11-app:3000/api/email/worker}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        echo "email-worker loop starting"
+        while true; do
+          if [ -n "$${EMAIL_WORKER_SECRET}" ]; then
+            curl -fsS -X POST \
+              -H "Authorization: Bearer $${EMAIL_WORKER_SECRET}" \
+              -H "Content-Type: application/json" \
+              "$${EMAIL_WORKER_URL}" \
+              || echo "email-worker tick failed"
+          else
+            echo "EMAIL_WORKER_SECRET missing — skip"
+          fi
+          sleep 60
+        done
+    security_opt:
+      - no-new-privileges:true

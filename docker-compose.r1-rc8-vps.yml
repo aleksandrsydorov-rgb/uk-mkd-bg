@@ -16,6 +16,9 @@ services:
     container_name: amadeus11-app-r1-rc8-vps
     restart: unless-stopped
     user: "1001:1001"
+    # Host env file (secrets). Switch script refuses to run if rendered config loses env_file.
+    env_file:
+      - ${AMADEUS11_ENV_FILE:-/etc/amadeus11/env}
     ports:
       - "127.0.0.1:${AMADEUS_HOST_PORT:-3080}:3000"
     environment:
@@ -36,6 +39,15 @@ services:
       LETTERMINT_WEBHOOK_SECRET: ${LETTERMINT_WEBHOOK_SECRET:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
+      # Support-fee / email cron (must survive image switches; values from env_file).
+      SUPPORT_FEE_CRON_SECRET: ${SUPPORT_FEE_CRON_SECRET:-}
+      EMAIL_CRON_SECRET: ${EMAIL_CRON_SECRET:-}
+      CRON_SECRET: ${CRON_SECRET:-}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     stop_grace_period: 20s
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]

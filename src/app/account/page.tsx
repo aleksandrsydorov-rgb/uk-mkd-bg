@@ -74,7 +74,7 @@ import { OwnerUtilities, type FinanceTab, type MeterTab } from '@/components/acc
 import { OwnerOverview } from '@/components/account/OwnerOverview';
 import { OwnerManagement, type ManagementTab } from '@/components/account/OwnerManagement';
 import { OwnerPolls } from '@/components/account/OwnerPolls';
-import { OwnerApartment } from '@/components/account/OwnerApartment';
+import { OwnerApartment, type AptTab } from '@/components/account/OwnerApartment';
 import { OwnerOccupancy, type OccupancySavePayload, type GuestInsertPayload, type PetInsertPayload } from '@/components/account/OwnerOccupancy';
 import { OwnerDocumentsDecisions } from '@/components/account/OwnerDocumentsDecisions';
 import { OwnerLegalAcknowledgements } from '@/components/account/OwnerLegalAcknowledgements';
@@ -1274,7 +1274,7 @@ function AccountPageInner() {
     }
   }, [waterEnabled, electricityEnabled, capitalEnabled, internetEnabled, supportFeeEnabled, financeTab]);
 
-  const [aptSubTab, setAptSubTab] = useState<'details' | 'occupancy'>('details');
+  const [aptTab, setAptTab] = useState<AptTab>('object');
   const [docsSubTab, setDocsSubTab] = useState<'meetings' | 'decisions' | 'documents' | 'polls'>(
     'documents',
   );
@@ -1286,7 +1286,7 @@ function AccountPageInner() {
     const allowed = new Set(MENU_ITEMS.map((item) => item.key));
     if (activeMenu === 'жильцы') {
       setActiveMenu('квартира');
-      setAptSubTab('occupancy');
+      setAptTab('residency');
       return;
     }
     if (
@@ -2319,100 +2319,95 @@ function AccountPageInner() {
             r.status !== 'выполнена' &&
             r.status !== 'отклонена',
         );
+        const occupancyShared = {
+          apartmentNumber: String(property?.apartment_number ?? ''),
+          propertyId: property?.id ?? null,
+          occupancyStatus,
+          occupantKind,
+          occupantName: property?.occupant_name ?? null,
+          occupantPhone: property?.occupant_phone ?? null,
+          occupantEmail: property?.occupant_email ?? null,
+          occupantUntil: property?.occupant_until
+            ? String(property.occupant_until).slice(0, 10)
+            : null,
+          ownerName: property?.owner_name ?? null,
+          ownerEmail: property?.owner_email ?? null,
+          sessionEmail: devEmail,
+          registryPeople,
+          bookRequestOpen,
+          guests,
+          pets,
+          occupancySaving,
+          guestAdding,
+          petSaving,
+          petsLoadFailed,
+          onSaveStatus: handleSaveOccupancy,
+          onAddGuest: handleAddGuest,
+          onUpdateGuest: handleUpdateGuest,
+          onRemoveGuest: handleRemoveGuest,
+          onAddPet: handleAddPet,
+          onRemovePet: handleRemovePet,
+          onReportChange: handleReportBookChange,
+        };
         return (
-          <OwnerWorkPanel
-            tabs={
-              <PillTabs
-                aria-label={t('account.apt')}
-                items={[
-                  { id: 'details', label: t('account.aptTabDetails') },
-                  { id: 'occupancy', label: t('account.aptTabOccupancy') },
-                ]}
-                value={aptSubTab}
-                onChange={(id) => setAptSubTab(id as 'details' | 'occupancy')}
-              />
-            }
-          >
-            {aptSubTab === 'occupancy' ? (
-              <OwnerOccupancy
-                apartmentNumber={String(property?.apartment_number ?? '')}
-                propertyId={property?.id ?? null}
-                occupancyStatus={occupancyStatus}
-                occupantKind={occupantKind}
-                occupantName={property?.occupant_name ?? null}
-                occupantPhone={property?.occupant_phone ?? null}
-                occupantEmail={property?.occupant_email ?? null}
-                occupantUntil={property?.occupant_until ? String(property.occupant_until).slice(0, 10) : null}
-                ownerName={property?.owner_name ?? null}
-                ownerEmail={property?.owner_email ?? null}
-                sessionEmail={devEmail}
-                registryPeople={registryPeople}
-                bookRequestOpen={bookRequestOpen}
-                guests={guests}
-                pets={pets}
-                occupancySaving={occupancySaving}
-                guestAdding={guestAdding}
-                petSaving={petSaving}
-                petsLoadFailed={petsLoadFailed}
-                onSaveStatus={handleSaveOccupancy}
-                onAddGuest={handleAddGuest}
-                onUpdateGuest={handleUpdateGuest}
-                onRemoveGuest={handleRemoveGuest}
-                onAddPet={handleAddPet}
-                onRemovePet={handleRemovePet}
-                onReportChange={handleReportBookChange}
-              />
-            ) : (
-              <OwnerApartment
-                property={property!}
-                occupancyStatus={occupancyStatus}
-                guests={guests}
-                pets={pets}
-                people={registryPeople}
-                absences={absences}
-                sessionEmail={devEmail}
-                bookRequestOpen={bookRequestOpen}
-                clarification={guestContext ? null : bookClarification}
-                onOpenOccupancy={() => setAptSubTab('occupancy')}
-                onReportChange={handleReportBookChange}
-                onClarifyContact={guestContext ? undefined : handleClarifyBookContact}
-                listingSaving={listingSaving}
-                onUpdateListing={handleUpdateListing}
-                extra={(
-                  <>
-                  {guestModeEnabled && property && !guestContext ? (
-                    <OwnerGuestMode
-                      supabase={supabase}
-                      propertyId={property.id}
-                      apartmentLabel={formatOwnerApartmentContext(property, t)}
-                      buildingModules={buildingModules}
-                    />
-                  ) : null}
-                  {property ? (
-                    <OwnerOwnershipPanel
-                      supabase={supabase}
-                      propertyId={property.id}
-                      idealPartsPercent={Number(property.ideal_parts_percent ?? 0)}
-                      transfers={transfers}
-                      pendingTransfer={pendingTransfer ?? null}
-                      sessionEmail={devEmail}
-                      scopeLocked={scopeLocked('occupancy')}
-                      onTransfersChanged={(rows) => {
-                        setTransfers((prev) => {
-                          const others = prev.filter((tr) => tr.property_id !== property.id);
-                          return [...rows, ...others].sort(
-                            (a, b) =>
-                              new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-                          );
-                        });
-                      }}
-                      onError={setError}
-                    />
-                  ) : null}
-                  </>
-                )}
-              />
-            )}
+          <OwnerWorkPanel>
+            <OwnerApartment
+              property={property!}
+              occupancyStatus={occupancyStatus}
+              guests={guests}
+              pets={pets}
+              people={registryPeople}
+              absences={absences}
+              sessionEmail={devEmail}
+              bookRequestOpen={bookRequestOpen}
+              clarification={guestContext ? null : bookClarification}
+              initialTab={aptTab}
+              onTabChange={setAptTab}
+              onReportChange={handleReportBookChange}
+              onClarifyContact={guestContext ? undefined : handleClarifyBookContact}
+              listingSaving={listingSaving}
+              onUpdateListing={handleUpdateListing}
+              residencyPanel={<OwnerOccupancy {...occupancyShared} mode="residency" />}
+              animalsPanel={<OwnerOccupancy {...occupancyShared} mode="pets" />}
+              guestsPanel={
+                guestModeEnabled && property && !guestContext ? (
+                  <OwnerGuestMode
+                    supabase={supabase}
+                    propertyId={property.id}
+                    apartmentLabel={formatOwnerApartmentContext(property, t)}
+                    buildingModules={buildingModules}
+                  />
+                ) : (
+                  <p className="text-sm text-secondary">{t('account.guestModeEmpty')}</p>
+                )
+              }
+              transferPanel={
+                property && !guestContext ? (
+                  <OwnerOwnershipPanel
+                    supabase={supabase}
+                    propertyId={property.id}
+                    idealPartsPercent={Number(property.ideal_parts_percent ?? 0)}
+                    transfers={transfers}
+                    pendingTransfer={pendingTransfer ?? null}
+                    sessionEmail={devEmail}
+                    scopeLocked={scopeLocked('occupancy')}
+                    showExtracts={false}
+                    onTransfersChanged={(rows) => {
+                      setTransfers((prev) => {
+                        const others = prev.filter((tr) => tr.property_id !== property.id);
+                        return [...rows, ...others].sort(
+                          (a, b) =>
+                            new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+                        );
+                      });
+                    }}
+                    onError={setError}
+                  />
+                ) : (
+                  <p className="text-sm text-secondary">{t('account.ownerTransferHint')}</p>
+                )
+              }
+            />
           </OwnerWorkPanel>
         );
       }

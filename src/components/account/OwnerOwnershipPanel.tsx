@@ -42,6 +42,8 @@ type Props = {
   scopeLocked: boolean;
   onTransfersChanged: (rows: OwnerTransfer[]) => void;
   onError: (message: string) => void;
+  /** Owner cabinet must not show Book extracts (design). */
+  showExtracts?: boolean;
 };
 
 function reasonTitle(reason: OwnershipChangeReason, t: (k: string) => string) {
@@ -62,6 +64,7 @@ export function OwnerOwnershipPanel({
   scopeLocked,
   onTransfersChanged,
   onError,
+  showExtracts = false,
 }: Props) {
   const { t } = useI18n();
   const [step, setStep] = useState(0);
@@ -420,12 +423,14 @@ export function OwnerOwnershipPanel({
         )}
       </CompactCard>
 
-      <OwnerOwnershipExtractsPanel
-        supabase={supabase}
-        propertyId={propertyId}
-        sessionEmail={sessionEmail}
-        onError={onError}
-      />
+      {showExtracts ? (
+        <OwnerOwnershipExtractsPanel
+          supabase={supabase}
+          propertyId={propertyId}
+          sessionEmail={sessionEmail}
+          onError={onError}
+        />
+      ) : null}
     </div>
   );
 }

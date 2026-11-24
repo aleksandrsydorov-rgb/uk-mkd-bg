@@ -26,11 +26,10 @@ import { formatOwnerDate } from '@/lib/ownerFormat';
 import { ownerVisibleError } from '@/lib/ownerError';
 import { OwnerField, PillTabs } from '@/components/account/ownerUi';
 import type { Database } from '@/lib/database.types';
-import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { useEffect, useState, type ReactNode } from 'react';
 
 type Property = Database['public']['Tables']['properties']['Row'];
-type AptTab = 'object' | 'people' | 'residency' | 'animals' | 'extra';
+export type AptTab = 'object' | 'people' | 'residency' | 'animals' | 'guests' | 'transfer';
 
 type Guest = {
   id: number;
@@ -60,6 +59,15 @@ function PersonCard({ name, role, lines }: { name: string; role: string; lines: 
   );
 }
 
+function StatCell({ value, label }: { value: string; label: string }) {
+  return (
+    <div className="min-w-0">
+      <p className="truncate text-lg font-semibold tabular-nums text-foreground md:text-xl">{value}</p>
+      <p className="mt-0.5 text-xs text-muted">{label}</p>
+    </div>
+  );
+}
+
 export function OwnerApartment({
   property,
   occupancyStatus,
@@ -71,11 +79,15 @@ export function OwnerApartment({
   bookRequestOpen,
   listingSaving,
   clarification,
-  onOpenOccupancy,
+  initialTab = 'object',
+  onTabChange,
   onReportChange,
   onUpdateListing,
   onClarifyContact,
-  extra,
+  residencyPanel,
+  animalsPanel,
+  guestsPanel,
+  transferPanel,
 }: {
   property: Property;
   occupancyStatus: string;
@@ -91,7 +103,8 @@ export function OwnerApartment({
     ownerCanComplete: boolean;
     ownerIssues: Array<{ code?: string; field?: string }>;
   } | null;
-  onOpenOccupancy: () => void;
+  initialTab?: AptTab;
+  onTabChange?: (tab: AptTab) => void;
   onReportChange: (message: string) => Promise<void>;
   onUpdateListing: (next: 'в собственности' | 'на продаже') => void;
   onClarifyContact?: (patch: {
@@ -100,15 +113,17 @@ export function OwnerApartment({
     middle_name?: string;
     last_name?: string;
   }) => Promise<void>;
-  extra?: ReactNode;
+  residencyPanel?: ReactNode;
+  animalsPanel?: ReactNode;
+  guestsPanel?: ReactNode;
+  transferPanel?: ReactNode;
 }) {
   const { t, locale, dateLocale } = useI18n();
-  const [tab, setTab] = useState<AptTab>('object');
+  const [tab, setTab] = useState<AptTab>(initialTab);
   const [changeOpen, setChangeOpen] = useState(false);
   const [changeText, setChangeText] = useState('');
   const [changeSaving, setChangeSaving] = useState(false);
   const [changeError, setChangeError] = useState<string | null>(null);
-  const [transferOpen, setTransferOpen] = useState(false);
   const [clarifyOpen, setClarifyOpen] = useState(false);
   const [clarifySaving, setClarifySaving] = useState(false);
   const [clarifyError, setClarifyError] = useState<string | null>(null);
@@ -119,36 +134,48 @@ export function OwnerApartment({
 
   const owners = activeBookOwners(people);
   const users = people.filter((p) => p.relation_type === 'user_of_property' && p.deregistered_at == null);
-  const bookHousehold = people.filter((p) => p.relation_type === 'household_member');
   const occupants = people.filter((p) => p.relation_type === 'occupant');
   const ownerModeGuests = occupancyStatus === 'owner';
-  const household = ownerModeGuests ? guests : householdPeople(guests);
   const guestOccupants = ownerModeGuests ? [] : guests.filter((g) => g.is_permanent === false);
 
   const apartmentIdeal = formatIdealPartsPercent(property.ideal_parts_percent, locale);
   const myBookOwner = bookOwnerForEmail(people, sessionEmail);
 
   useEffect(() => {
-    setTab('object');
+    setTab(initialTab);
+  }, [initialTab, property.id]);
+
+  useEffect(() => {
     setChangeOpen(false);
-    setTransferOpen(false);
     setClarifyOpen(false);
     setClarifyError(null);
     setClarifyEmail(myBookOwner?.email ?? sessionEmail ?? '');
     setClarifyFirst(myBookOwner?.first_name ?? '');
     setClarifyMiddle(myBookOwner?.middle_name ?? '');
     setClarifyLast(myBookOwner?.last_name ?? '');
-  }, [property.id, myBookOwner?.email, myBookOwner?.first_name, myBookOwner?.middle_name, myBookOwner?.last_name, sessionEmail]);
+  }, [
+    property.id,
+    myBookOwner?.email,
+    myBookOwner?.first_name,
+    myBookOwner?.middle_name,
+    myBookOwner?.last_name,
+    sessionEmail,
+  ]);
+
   const myShare = formatOwnershipSharePercent(myBookOwner?.ownership_share_percent, locale);
-  const myIdeal = formatIdealPartsPercent(myBookOwner?.ideal_parts_percent, locale);
   const listing = listingStatus(property.status);
   const purpose = (property.purpose ?? '').trim();
   const sourceLabel = labelIdealPartsSource(property.ideal_parts_source, t);
   const meetingRef = (property.ideal_parts_meeting_ref ?? '').trim();
   const idealNote = (property.ideal_parts_note ?? '').trim();
-  const agreement = (property.owner_user_management_agreement ?? '').trim();
 
   const displayedOwners = displayedPropertyOwners(property, people);
+  const ownerDisplayName =
+    (myBookOwner ? registryPersonLabel(myBookOwner) : '') ||
+    displayedOwners[0]?.name ||
+    property.owner_name ||
+    t('account.occOwnerNameMissing');
+
   const personItems: PersonItem[] = [];
   if (owners.length === 0 && users.length === 0) {
     for (const o of displayedOwners) {
@@ -202,52 +229,22 @@ export function OwnerApartment({
         ].filter(Boolean),
       });
     }
-    for (const p of users) {
+    for (const u of users) {
       personItems.push({
-        key: `u-${p.id}`,
-        name: registryPersonLabel(p),
+        key: `user-${u.id}`,
+        name: registryPersonLabel(u) || t('account.occOwnerNameMissing'),
         role: labelRegistryRelation('user_of_property', t),
+        lines: [u.email || ''].filter(Boolean),
+      });
+    }
+    for (const h of householdPeople(guests)) {
+      personItems.push({
+        key: `hh-${h.id}`,
+        name: [h.first_name, h.middle_name, h.last_name].filter(Boolean).join(' ') || '—',
+        role: t('book.householdMember'),
         lines: [],
       });
     }
-  }
-  for (const p of bookHousehold) {
-    personItems.push({
-      key: `bh-${p.id}`,
-      name: registryPersonLabel(p),
-      role: labelRegistryRelation('household_member', t),
-      lines: [p.lives_on_property === false ? t('book.notLiving') : t('book.living')],
-    });
-  }
-  for (const g of household) {
-    personItems.push({
-      key: `g-${g.id}`,
-      name: [g.first_name, g.middle_name, g.last_name].filter(Boolean).join(' '),
-      role: labelRegistryRelation('household_member', t),
-      lines: [t('book.living')],
-    });
-  }
-  for (const p of occupants) {
-    personItems.push({
-      key: `oc-${p.id}`,
-      name: registryPersonLabel(p),
-      role: labelRegistryRelation('occupant', t),
-      lines: [
-        `${t('book.registeredAt')}: ${fmtDate(p.registered_at)}`,
-        `${t('book.deregisteredAt')}: ${p.deregistered_at ? fmtDate(p.deregistered_at) : t('book.stillRegistered')}`,
-      ],
-    });
-  }
-  for (const g of guestOccupants) {
-    personItems.push({
-      key: `go-${g.id}`,
-      name: [g.first_name, g.middle_name, g.last_name].filter(Boolean).join(' '),
-      role: labelRegistryRelation('occupant', t),
-      lines: [
-        `${t('book.registeredAt')}: ${fmtDate(g.check_in)}`,
-        `${t('book.deregisteredAt')}: ${g.check_out ? fmtDate(g.check_out) : t('book.stillRegistered')}`,
-      ],
-    });
   }
 
   const occupantRows = [
@@ -270,12 +267,18 @@ export function OwnerApartment({
     { id: 'people', label: t('book.tabPeople') },
     { id: 'residency', label: t('book.tabResidency') },
     { id: 'animals', label: t('book.tabAnimals') },
-    { id: 'extra', label: t('book.tabExtra') },
+    { id: 'guests', label: t('book.tabGuestAccess') },
+    { id: 'transfer', label: t('book.tabOwnerChange') },
   ];
 
   function fmtDate(raw: string | null | undefined) {
     if (!raw) return '—';
     return formatOwnerDate(raw, dateLocale);
+  }
+
+  function selectTab(next: AptTab) {
+    setTab(next);
+    onTabChange?.(next);
   }
 
   async function submitChange(e: React.FormEvent) {
@@ -298,283 +301,230 @@ export function OwnerApartment({
     }
   }
 
-  const locationBits = [
-    property.area_sqm != null ? `${property.area_sqm} ${t('common.sqm')}` : t('account.areaUnknown'),
-    property.floor != null ? t('account.floorN', { n: property.floor }) : t('account.floorUnknown'),
-  ].filter(Boolean);
-
   return (
     <div className="space-y-3">
-      <header className="rounded-xl border border-border bg-surface px-4 py-3">
-        <h2 className="whitespace-normal break-words text-xl font-semibold tracking-tight text-foreground md:text-2xl">
-          {formatPropertyIdentity(property, t)}
-        </h2>
-        <p className="mt-1 text-sm text-secondary">{locationBits.join(' · ')}</p>
-        <dl className="mt-3 space-y-1.5 text-sm">
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <dt className="text-muted">{t('account.occupancy')}:</dt>
-            <dd className="font-medium text-foreground">{labelOccupancy(occupancyStatus, t)}</dd>
-          </div>
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <dt className="text-muted">{t('book.apartmentIdealParts')}:</dt>
-            <dd className="font-medium text-foreground">
-              {apartmentIdeal ? `${apartmentIdeal} %` : t('book.idealUnknown')}
-            </dd>
-          </div>
-          {myShare != null ? (
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              <dt className="text-muted">{t('book.myOwnershipShare')}:</dt>
-              <dd className="font-medium text-foreground">{myShare} %</dd>
-            </div>
-          ) : null}
-          {myIdeal != null ? (
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              <dt className="text-muted">{t('book.myIdealParts')}:</dt>
-              <dd className="font-medium text-foreground">{myIdeal} %</dd>
-            </div>
-          ) : null}
-        </dl>
-        {apartmentIdeal == null ? <p className="mt-1 text-xs text-muted">{t('book.idealHint')}</p> : null}
-        {displayedOwners.length > 0 ? (
-          <div className="mt-3 space-y-1.5">
-            <p className="text-xs font-medium text-muted">{t('book.currentOwners')}</p>
-            <ul className="space-y-1">
-              {displayedOwners.map((o) => {
-                const share = formatOwnershipSharePercent(o.ownershipSharePercent, locale);
-                const ideals = formatIdealPartsPercent(o.idealPartsPercent, locale);
-                return (
-                  <li key={o.key} className="text-sm text-foreground">
-                    <span className="font-medium">{o.name || t('account.occOwnerNameMissing')}</span>
-                    {share != null || ideals != null ? (
-                      <span className="text-secondary">
-                        {' · '}
-                        {share != null ? `${share} %` : '—'}
-                        {' / '}
-                        {ideals != null ? `${ideals} %` : '—'}
-                      </span>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ) : null}
-        {clarification?.needsClarification ? (
-          <div className="mt-3 space-y-2 rounded-xl border border-warning/30 bg-warning/5 px-3 py-3">
-            <p className="text-sm font-medium text-foreground">{t('book.needsClarification')}</p>
-            {clarification.ownerIssues.length > 0 ? (
-              <ul className="space-y-0.5 text-xs text-secondary">
-                {clarification.ownerIssues.map((issue, idx) => (
-                  <li key={`${issue.code}-${idx}`}>
-                    {t(`book.issue_${issue.code ?? 'unknown'}`)}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-secondary">{t('book.needsClarificationUk')}</p>
-            )}
-            {clarification.ownerCanComplete && onClarifyContact ? (
-              <button
-                type="button"
-                onClick={() => setClarifyOpen((v) => !v)}
-                className="rounded-full border border-border bg-background px-4 py-2 text-sm text-secondary hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-              >
-                {t('book.completeData')}
-              </button>
-            ) : null}
-            {clarifyOpen && onClarifyContact ? (
-              <form
-                className="space-y-2"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  setClarifySaving(true);
-                  setClarifyError(null);
-                  try {
-                    await onClarifyContact({
-                      email: clarifyEmail.trim() || undefined,
-                      first_name: clarifyFirst.trim() || undefined,
-                      middle_name: clarifyMiddle.trim() || undefined,
-                      last_name: clarifyLast.trim() || undefined,
-                    });
-                    setClarifyOpen(false);
-                  } catch (err: unknown) {
-                    setClarifyError(ownerVisibleError(err, t('err.save'), t));
-                  } finally {
-                    setClarifySaving(false);
-                  }
-                }}
-              >
-                <p className="text-xs text-muted">{t('book.completeDataHint')}</p>
-                <OwnerField label={t('login.emailLabel')}>
-                  <input
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                    value={clarifyEmail}
-                    onChange={(ev) => setClarifyEmail(ev.target.value)}
-                  />
-                </OwnerField>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <OwnerField label={t('book.firstName')}>
-                    <input
-                      className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                      value={clarifyFirst}
-                      onChange={(ev) => setClarifyFirst(ev.target.value)}
-                    />
-                  </OwnerField>
-                  <OwnerField label={t('book.middleName')}>
-                    <input
-                      className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                      value={clarifyMiddle}
-                      onChange={(ev) => setClarifyMiddle(ev.target.value)}
-                    />
-                  </OwnerField>
-                  <OwnerField label={t('book.lastName')}>
-                    <input
-                      className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                      value={clarifyLast}
-                      onChange={(ev) => setClarifyLast(ev.target.value)}
-                    />
-                  </OwnerField>
+      <PillTabs aria-label={t('account.apt')} items={tabs} value={tab} onChange={selectTab} />
+
+      <div role="tabpanel" className="min-w-0">
+        {tab === 'object' ? (
+          <div className="space-y-3">
+            <section className="rounded-xl border border-border bg-background p-4 md:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <h3 className="text-sm font-semibold text-foreground">{t('book.characteristics')}</h3>
+                <div className="inline-flex rounded-full bg-accent-bg p-0.5">
+                  <button
+                    type="button"
+                    disabled={listingSaving}
+                    onClick={() => onUpdateListing('в собственности')}
+                    className={`rounded-full px-3 py-1 text-xs font-medium transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                      listing === 'в собственности' ? 'bg-accent text-white' : 'text-accent'
+                    }`}
+                  >
+                    {labelListing('в собственности', t)}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={listingSaving}
+                    onClick={() => onUpdateListing('на продаже')}
+                    className={`rounded-full px-3 py-1 text-xs font-medium transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                      listing === 'на продаже' ? 'bg-warning text-white' : 'text-secondary'
+                    }`}
+                  >
+                    {labelListing('на продаже', t)}
+                  </button>
                 </div>
-                {clarifyError ? <p className="text-xs text-danger">{clarifyError}</p> : null}
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+                <StatCell
+                  value={
+                    property.area_sqm != null
+                      ? `${String(property.area_sqm).replace('.', ',')} ${t('common.sqm')}`
+                      : '—'
+                  }
+                  label={t('book.areaLabel')}
+                />
+                <StatCell
+                  value={property.floor != null ? String(property.floor) : '—'}
+                  label={t('common.floor')}
+                />
+                <StatCell
+                  value={apartmentIdeal ? `${apartmentIdeal} %` : '—'}
+                  label={t('book.idealParts')}
+                />
+                <StatCell value={purpose || t('book.notSpecified')} label={t('book.purpose')} />
+                <StatCell
+                  value={myShare != null ? `${myShare} %` : '—'}
+                  label={t('book.myShareLabel')}
+                />
+              </div>
+
+              {(sourceLabel || idealNote || meetingRef) && (
+                <div className="mt-3 space-y-1 border-t border-border pt-3 text-xs text-secondary">
+                  {sourceLabel ? (
+                    <p>
+                      {t('book.idealSource')}: {sourceLabel}
+                    </p>
+                  ) : null}
+                  {idealNote ? (
+                    <p>
+                      {t('book.idealNote')}: {idealNote}
+                    </p>
+                  ) : null}
+                  {meetingRef ? (
+                    <p>
+                      {t('book.meetingRef')}: {meetingRef}
+                    </p>
+                  ) : null}
+                </div>
+              )}
+
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                <p className="min-w-0 text-sm text-secondary">
+                  <span className="text-muted">{t('book.owner')}: </span>
+                  <span className="font-medium text-foreground">{ownerDisplayName}</span>
+                </p>
                 <button
-                  type="submit"
-                  disabled={clarifySaving}
-                  className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  type="button"
+                  onClick={() => setChangeOpen((v) => !v)}
+                  className="shrink-0 rounded-full border border-border bg-surface px-4 py-2 text-sm text-secondary hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                 >
-                  {clarifySaving ? t('account.sending') : t('book.saveContact')}
+                  {t('book.reportChange')}
                 </button>
-              </form>
-            ) : null}
-          </div>
-        ) : null}
-        <button
-          type="button"
-          onClick={() => setChangeOpen((v) => !v)}
-          className="mt-3 rounded-full border border-border bg-background px-4 py-2 text-sm text-secondary hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-        >
-          {t('book.reportChange')}
-        </button>
-        {bookRequestOpen ? <p className="mt-2 text-xs text-warning">{t('book.changePending')}</p> : null}
-        {changeOpen ? (
-          <form onSubmit={submitChange} className="mt-3 space-y-2">
-            <p className="text-xs text-muted">{t('book.changeHint')}</p>
-            <textarea
-              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-              rows={3}
-              value={changeText}
-              onChange={(e) => setChangeText(e.target.value)}
-              placeholder={t('book.changePlaceholder')}
-              required
-            />
-            {changeError ? <p className="text-xs text-danger">{changeError}</p> : null}
-            <button
-              type="submit"
-              disabled={changeSaving}
-              className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-            >
-              {changeSaving ? t('account.sending') : t('book.submitChange')}
-            </button>
-          </form>
-        ) : null}
-      </header>
+              </div>
+              {bookRequestOpen ? <p className="mt-2 text-xs text-warning">{t('book.changePending')}</p> : null}
+              {changeOpen ? (
+                <form onSubmit={submitChange} className="mt-3 space-y-2">
+                  <p className="text-xs text-muted">{t('book.changeHint')}</p>
+                  <textarea
+                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
+                    rows={3}
+                    value={changeText}
+                    onChange={(e) => setChangeText(e.target.value)}
+                    placeholder={t('book.changePlaceholder')}
+                    required
+                  />
+                  {changeError ? <p className="text-xs text-danger">{changeError}</p> : null}
+                  <button
+                    type="submit"
+                    disabled={changeSaving}
+                    className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                  >
+                    {changeSaving ? t('account.sending') : t('book.submitChange')}
+                  </button>
+                </form>
+              ) : null}
+            </section>
 
-      <div>
-        <PillTabs aria-label={t('account.apt')} items={tabs} value={tab} onChange={setTab} />
-
-        <div
-          role="tabpanel"
-          className="mt-3 rounded-xl border border-border bg-surface px-4 py-3"
-        >
-          {tab === 'object' ? (
-            <dl className="space-y-2.5 text-sm">
-              <div>
-                <dt className="text-xs text-muted">{t('book.number')}</dt>
-                <dd className="font-medium text-foreground">{String(property.apartment_number ?? '—')}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted">{t('common.floor')}</dt>
-                <dd className="font-medium text-foreground">
-                  {property.floor != null ? String(property.floor) : t('book.notSpecified')}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted">{t('book.purpose')}</dt>
-                <dd className="font-medium text-foreground">{purpose || t('book.notSpecified')}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted">{t('book.builtArea')}</dt>
-                <dd className="font-medium text-foreground">
-                  {property.area_sqm != null
-                    ? `${property.area_sqm} ${t('common.sqm')}`
-                    : t('book.notSpecified')}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted">{t('book.apartmentIdealParts')}</dt>
-                <dd className="font-medium text-foreground">
-                  {apartmentIdeal ? `${apartmentIdeal} %` : t('book.idealUnknown')}
-                </dd>
-                {apartmentIdeal == null ? (
-                  <p className="mt-0.5 text-xs text-muted">{t('book.idealHint')}</p>
+            {clarification?.needsClarification ? (
+              <div className="space-y-2 rounded-xl border border-warning/30 bg-warning/5 px-3 py-3">
+                <p className="text-sm font-medium text-foreground">{t('book.needsClarification')}</p>
+                {clarification.ownerIssues.length > 0 ? (
+                  <ul className="space-y-0.5 text-xs text-secondary">
+                    {clarification.ownerIssues.map((issue, idx) => (
+                      <li key={`${issue.code}-${idx}`}>{t(`book.issue_${issue.code ?? 'unknown'}`)}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-secondary">{t('book.needsClarificationUk')}</p>
+                )}
+                {clarification.ownerCanComplete && onClarifyContact ? (
+                  <button
+                    type="button"
+                    onClick={() => setClarifyOpen((v) => !v)}
+                    className="rounded-full border border-border bg-background px-4 py-2 text-sm text-secondary hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                  >
+                    {t('book.completeData')}
+                  </button>
+                ) : null}
+                {clarifyOpen && onClarifyContact ? (
+                  <form
+                    className="space-y-2"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setClarifySaving(true);
+                      setClarifyError(null);
+                      try {
+                        await onClarifyContact({
+                          email: clarifyEmail.trim() || undefined,
+                          first_name: clarifyFirst.trim() || undefined,
+                          middle_name: clarifyMiddle.trim() || undefined,
+                          last_name: clarifyLast.trim() || undefined,
+                        });
+                        setClarifyOpen(false);
+                      } catch (err: unknown) {
+                        setClarifyError(ownerVisibleError(err, t('err.save'), t));
+                      } finally {
+                        setClarifySaving(false);
+                      }
+                    }}
+                  >
+                    <p className="text-xs text-muted">{t('book.completeDataHint')}</p>
+                    <OwnerField label={t('login.emailLabel')}>
+                      <input
+                        className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                        value={clarifyEmail}
+                        onChange={(ev) => setClarifyEmail(ev.target.value)}
+                      />
+                    </OwnerField>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      <OwnerField label={t('book.firstName')}>
+                        <input
+                          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                          value={clarifyFirst}
+                          onChange={(ev) => setClarifyFirst(ev.target.value)}
+                        />
+                      </OwnerField>
+                      <OwnerField label={t('book.middleName')}>
+                        <input
+                          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                          value={clarifyMiddle}
+                          onChange={(ev) => setClarifyMiddle(ev.target.value)}
+                        />
+                      </OwnerField>
+                      <OwnerField label={t('book.lastName')}>
+                        <input
+                          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                          value={clarifyLast}
+                          onChange={(ev) => setClarifyLast(ev.target.value)}
+                        />
+                      </OwnerField>
+                    </div>
+                    {clarifyError ? <p className="text-xs text-danger">{clarifyError}</p> : null}
+                    <button
+                      type="submit"
+                      disabled={clarifySaving}
+                      className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                    >
+                      {clarifySaving ? t('account.sending') : t('book.saveContact')}
+                    </button>
+                  </form>
                 ) : null}
               </div>
-              {myShare != null ? (
-                <div>
-                  <dt className="text-xs text-muted">{t('book.myOwnershipShare')}</dt>
-                  <dd className="font-medium text-foreground">{myShare} %</dd>
-                </div>
-              ) : null}
-              {myIdeal != null ? (
-                <div>
-                  <dt className="text-xs text-muted">{t('book.myIdealParts')}</dt>
-                  <dd className="font-medium text-foreground">{myIdeal} %</dd>
-                </div>
-              ) : null}
-              {sourceLabel ? (
-                <div>
-                  <dt className="text-xs text-muted">{t('book.idealSource')}</dt>
-                  <dd className="font-medium text-foreground">{sourceLabel}</dd>
-                </div>
-              ) : null}
-              {idealNote ? (
-                <div>
-                  <dt className="text-xs text-muted">{t('book.idealNote')}</dt>
-                  <dd className="text-secondary">{idealNote}</dd>
-                </div>
-              ) : null}
-              {meetingRef ? (
-                <div>
-                  <dt className="text-xs text-muted">{t('book.meetingRef')}</dt>
-                  <dd className="text-secondary">{meetingRef}</dd>
-                </div>
-              ) : null}
-            </dl>
-          ) : null}
+            ) : null}
+          </div>
+        ) : null}
 
-          {tab === 'people' ? (
-            personItems.length === 0 ? (
-              <p className="text-sm text-secondary">{t('book.peopleEmpty')}</p>
-            ) : (
-              <div className="grid gap-2">
-                {personItems.map((item) => (
-                  <PersonCard key={item.key} name={item.name} role={item.role} lines={item.lines} />
-                ))}
-              </div>
-            )
-          ) : null}
+        {tab === 'people' ? (
+          personItems.length === 0 ? (
+            <p className="text-sm text-secondary">{t('book.peopleEmpty')}</p>
+          ) : (
+            <div className="grid gap-2">
+              {personItems.map((item) => (
+                <PersonCard key={item.key} name={item.name} role={item.role} lines={item.lines} />
+              ))}
+            </div>
+          )
+        ) : null}
 
-          {tab === 'residency' ? (
+        {tab === 'residency' ? (
+          residencyPanel ?? (
             <div className="space-y-4">
               <div>
                 <p className="text-xs text-muted">{t('account.occupancy')}</p>
-                <p className="mt-0.5 text-sm font-medium text-foreground">{labelOccupancy(occupancyStatus, t)}</p>
-                <button
-                  type="button"
-                  onClick={onOpenOccupancy}
-                  className="mt-2 text-sm text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-                >
-                  {t('book.openOccupancy')} →
-                </button>
+                <p className="mt-0.5 text-sm font-medium text-foreground">
+                  {labelOccupancy(occupancyStatus, t)}
+                </p>
               </div>
               <div>
                 <p className="text-xs text-muted">{t('book.absence')}</p>
@@ -614,88 +564,38 @@ export function OwnerApartment({
                 )}
               </div>
             </div>
-          ) : null}
+          )
+        ) : null}
 
-          {tab === 'animals' ? (
-            pets.length === 0 ? (
-              <p className="text-sm text-secondary">{t('book.animalsEmpty')}</p>
-            ) : (
-              <div className="grid gap-2">
-                {pets.map((pet) => (
-                  <article key={pet.id} className="rounded-xl border border-border bg-background px-3 py-3 text-sm">
-                    <p className="font-medium text-foreground">
-                      {pet.species === 'dog'
-                        ? t('registry.dog')
-                        : pet.species === 'cat'
-                          ? t('registry.cat')
-                          : t('registry.otherPet')}
-                    </p>
-                    <p className="mt-0.5 text-secondary">{pet.name || t('book.unnamedAnimal')}</p>
-                    <p className="mt-0.5 text-xs text-muted">
-                      {pet.is_taken_to_public_places ? t('book.takenPublicYes') : t('book.takenPublicNo')}
-                    </p>
-                    {pet.passport_no ? (
-                      <p className="mt-0.5 text-xs text-muted">
-                        {t('book.vetPassport')}: {pet.passport_no}
-                      </p>
-                    ) : null}
-                  </article>
-                ))}
-              </div>
-            )
-          ) : null}
-
-          {tab === 'extra' ? (
-            <div className="space-y-3">
-              {agreement ? (
-                <div>
-                  <p className="text-xs text-muted">{t('book.agreement')}</p>
-                  <p className="mt-1 whitespace-pre-wrap text-sm text-secondary">{agreement}</p>
-                </div>
-              ) : null}
-              <div>
-                <p className="text-xs text-muted">{t('account.objectStatus')}</p>
-                <div className="mt-2 inline-flex w-full rounded-full bg-background p-1 sm:w-auto">
-                  <button
-                    type="button"
-                    disabled={listingSaving}
-                    onClick={() => onUpdateListing('в собственности')}
-                    className={`flex-1 rounded-full px-4 py-2 text-sm transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:flex-none ${
-                      listing === 'в собственности' ? 'bg-accent-bg text-accent' : 'text-secondary'
-                    }`}
-                  >
-                    {labelListing('в собственности', t)}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={listingSaving}
-                    onClick={() => onUpdateListing('на продаже')}
-                    className={`flex-1 rounded-full px-4 py-2 text-sm transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:flex-none ${
-                      listing === 'на продаже' ? 'bg-warning/20 text-warning' : 'text-secondary'
-                    }`}
-                  >
-                    {labelListing('на продаже', t)}
-                  </button>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTransferOpen((v) => !v)}
-                aria-expanded={transferOpen}
-                className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-background px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-              >
-                <span>
-                  <span className="block text-sm font-medium text-foreground">{t('account.ownerTransfer')}</span>
-                  <span className="block text-xs text-secondary">{t('account.ownerTransferHint')}</span>
-                </span>
-                <span className="text-muted" aria-hidden>
-                  →
-                </span>
-              </button>
-              {transferOpen ? extra : null}
+        {tab === 'animals' ? (
+          animalsPanel ??
+          (pets.length === 0 ? (
+            <p className="text-sm text-secondary">{t('book.animalsEmpty')}</p>
+          ) : (
+            <div className="grid gap-2">
+              {pets.map((pet) => (
+                <article key={pet.id} className="rounded-xl border border-border bg-background px-3 py-3 text-sm">
+                  <p className="font-medium text-foreground">
+                    {pet.species === 'dog'
+                      ? t('registry.dog')
+                      : pet.species === 'cat'
+                        ? t('registry.cat')
+                        : t('registry.otherPet')}
+                  </p>
+                  <p className="mt-0.5 text-secondary">{pet.name || t('book.unnamedAnimal')}</p>
+                </article>
+              ))}
             </div>
-          ) : null}
-        </div>
+          ))
+        ) : null}
+
+        {tab === 'guests' ? (
+          guestsPanel ?? <p className="text-sm text-secondary">{t('account.guestModeEmpty')}</p>
+        ) : null}
+
+        {tab === 'transfer' ? (
+          transferPanel ?? <p className="text-sm text-secondary">{t('account.ownerTransferHint')}</p>
+        ) : null}
       </div>
     </div>
   );

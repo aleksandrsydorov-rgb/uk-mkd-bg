@@ -126,6 +126,7 @@ export function OwnerOccupancy({
   onAddPet,
   onRemovePet,
   onReportChange,
+  mode = 'full',
 }: {
   apartmentNumber: string;
   propertyId: number | null;
@@ -153,7 +154,11 @@ export function OwnerOccupancy({
   onAddPet: (payload: PetInsertPayload) => Promise<void>;
   onRemovePet: (id: number) => Promise<void>;
   onReportChange: (message: string) => Promise<void>;
+  /** Split into apartment tabs: residency vs animals. */
+  mode?: 'full' | 'residency' | 'pets';
 }) {
+  const showResidency = mode !== 'pets';
+  const showPets = mode !== 'residency';
   const { t, locale, dateLocale } = useI18n();
   const [draft, setDraft] = useState<OccupancyStatus>(occupancyStatus);
   const [rentedKind, setRentedKind] = useState<OccupantKind>(
@@ -402,6 +407,8 @@ export function OwnerOccupancy({
 
   return (
     <div className="space-y-4">
+      {showResidency ? (
+      <>
       <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
         <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">{t('account.occTitle')}</p>
         <p className="mt-1 text-lg font-semibold text-foreground">
@@ -778,7 +785,10 @@ export function OwnerOccupancy({
           ) : null}
         </section>
       ) : null}
+      </>
+      ) : null}
 
+      {showPets ? (
       <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-foreground">{t('registry.petsTitle')}</h3>
@@ -893,6 +903,7 @@ export function OwnerOccupancy({
           </div>
         ) : null}
       </section>
+      ) : null}
     </div>
   );
 }

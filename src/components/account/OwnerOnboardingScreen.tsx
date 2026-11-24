@@ -10,12 +10,61 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { createClient } from '@/lib/supabase/client';
 import { signOutFully } from '@/lib/authSession';
-import { acceptPath } from '@/lib/portalLegal/acceptance';
+import { acceptPath, loadAcceptanceStatus, recordAcknowledgements } from '@/lib/portalLegal/acceptance';
 import {
   loadOwnerFirstLoginStatus,
   markOwnerRegistrationComplete,
   type OwnerOnboardingProperty,
 } from '@/lib/ownerOnboarding';
+
+const PHONE_COUNTRY_OPTIONS = [
+  { code: '+359', label: 'BG (+359)' },
+  { code: '+7', label: 'RU/KZ (+7)' },
+  { code: '+380', label: 'UA (+380)' },
+  { code: '+1', label: 'US/CA (+1)' },
+  { code: '+44', label: 'UK (+44)' },
+  { code: '+49', label: 'DE (+49)' },
+  { code: '+33', label: 'FR (+33)' },
+  { code: '+39', label: 'IT (+39)' },
+  { code: '+40', label: 'RO (+40)' },
+  { code: '+90', label: 'TR (+90)' },
+] as const;
+
+function splitPhone(raw: string | null | undefined): { country: string; national: string } {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return { country: '+359', national: '' };
+  const normalized = trimmed.replace(/[\s()-]/g, '');
+  const sorted = [...PHONE_COUNTRY_OPTIONS].sort((a, b) => b.code.length - a.code.length);
+  for (const opt of sorted) {
+    if (normalized.startsWith(opt.code)) {
+      return { country: opt.code, national: normalized.slice(opt.code.length) };
+    }
+  }
+  if (normalized.startsWith('+')) {
+    const m = normalized.match(/^(\+\d{1,4})(.*)$/);
+    if (m) return { country: m[1], national: m[2] };
+  }
+  return { country: '+359', national: normalized.replace(/^\+/, '') };
+}
+
+function composePhone(country: string, national: string): string {
+  const digits = national.replace(/\D/g, '');
+  if (!digits) return '';
+  const dial = country.startsWith('+') ? country : `+${country}`;
+  return `${dial}${digits}`;
+}
+
+function entityKindLabel(
+  kind: string | null | undefined,
+  t: (k: string, v?: Record<string, string | number>) => string,
+): string {
+  const k = (kind ?? '').trim();
+  if (!k) return '—';
+  if (k === 'natural_person') return t('admin.bookEntity_natural_person');
+  if (k === 'legal_entity') return t('admin.bookEntity_legal_entity');
+  if (k === 'sole_trader') return t('admin.bookEntity_sole_trader');
+  return k;
+}
 
 function Field({
   label,
@@ -58,6 +107,15 @@ function propertyHeading(
   return formatPropertyIdentity(p, t);
 }
 
+type PhoneForm = {
+  first_name: string;
+  middle_name: string;
+  last_name: string;
+  email: string;
+  phoneCountry: string;
+  phoneNational: string;
+};
+
 export function OwnerOnboardingScreen() {
   const { locale, t } = useI18n();
   const router = useRouter();
@@ -70,18 +128,8 @@ export function OwnerOnboardingScreen() {
   const [ukBlocked, setUkBlocked] = useState(false);
   const [ukFields, setUkFields] = useState<string[]>([]);
   const [props, setProps] = useState<OwnerOnboardingProperty[]>([]);
-  const [forms, setForms] = useState<
-    Record<
-      number,
-      {
-        first_name: string;
-        middle_name: string;
-        last_name: string;
-        email: string;
-        phone: string;
-      }
-    >
-  >({});
+  const [forms, setForms] = useState<Record<number, PhoneForm>>({});
+  const [pdConsent, setPdConsent] = useState(false);
 
   const incomplete = useMemo(
     () => props.filter((p) => !p.access_ready && p.invite_accepted),
@@ -104,16 +152,18 @@ export function OwnerOnboardingScreen() {
       return;
     }
     setProps(status.properties);
-    const nextForms: typeof forms = {};
+    const nextForms: Record<number, PhoneForm> = {};
     const blockedFields: string[] = [];
     let blocked = false;
     for (const p of status.properties) {
+      const phone = splitPhone(p.phone);
       nextForms[p.property_id] = {
         first_name: p.first_name ?? '',
         middle_name: p.middle_name ?? '',
         last_name: p.last_name ?? '',
         email: p.email ?? '',
-        phone: p.phone ?? '',
+        phoneCountry: phone.country,
+        phoneNational: phone.national,
       };
       const uk = p.clarification?.uk_only_fields ?? [];
       if (Array.isArray(uk) && uk.length > 0 && !p.access_ready && !(p.clarification?.owner_can_complete)) {
@@ -150,6 +200,42 @@ export function OwnerOnboardingScreen() {
     setBusy(true);
     setError('');
     try {
+      if (!pdConsent) {
+        setError(t('onboarding.pdConsentRequired'));
+        setBusy(false);
+        return;
+      }
+
+      // PD consent is separate from portal terms acceptance (accept_terms).
+      // Prefer project privacy acknowledgement when a published revision exists.
+      const legal = await loadAcceptanceStatus(supabase, locale);
+      if (legal?.privacy) {
+        const recorded = await recordAcknowledgements(supabase, locale, [
+          {
+            action: 'ack_privacy',
+            revision_id: legal.privacy.revision_id,
+            text_id: legal.privacy.text_id,
+          },
+        ]);
+        if (!recorded.ok) {
+          setError(t('onboarding.pdConsentSaveFailed'));
+          setBusy(false);
+          return;
+        }
+      } else {
+        const { error: metaErr } = await supabase.auth.updateUser({
+          data: {
+            onboarding_pd_consent_at: new Date().toISOString(),
+            onboarding_pd_consent_locale: locale,
+          },
+        });
+        if (metaErr) {
+          setError(t('onboarding.pdConsentSaveFailed'));
+          setBusy(false);
+          return;
+        }
+      }
+
       for (const p of incomplete) {
         const form = forms[p.property_id];
         if (!form) continue;
@@ -165,6 +251,7 @@ export function OwnerOnboardingScreen() {
           setBusy(false);
           return;
         }
+        const phone = composePhone(form.phoneCountry, form.phoneNational);
         const patch: Record<string, string> = {};
         if (!(p.first_name ?? '').trim()) patch.first_name = form.first_name.trim();
         if (!(p.last_name ?? '').trim()) patch.last_name = form.last_name.trim();
@@ -172,7 +259,7 @@ export function OwnerOnboardingScreen() {
           patch.middle_name = form.middle_name.trim();
         }
         if (!(p.email ?? '').trim() && form.email.trim()) patch.email = form.email.trim();
-        if (!(p.phone ?? '').trim() && form.phone.trim()) patch.phone = form.phone.trim();
+        if (!(p.phone ?? '').trim() && phone) patch.phone = phone;
 
         const { error: rpcErr } = await supabase.rpc('owner_update_own_registry_contact', {
           p_property_id: p.property_id,
@@ -249,12 +336,16 @@ export function OwnerOnboardingScreen() {
                 middle_name: '',
                 last_name: '',
                 email: '',
-                phone: '',
+                phoneCountry: '+359',
+                phoneNational: '',
               };
               const firstLocked = Boolean((p.first_name ?? '').trim());
               const lastLocked = Boolean((p.last_name ?? '').trim());
               const emailLocked = Boolean((p.email ?? '').trim());
               const phoneLocked = Boolean((p.phone ?? '').trim());
+              const countryOptions = PHONE_COUNTRY_OPTIONS.some((o) => o.code === form.phoneCountry)
+                ? PHONE_COUNTRY_OPTIONS
+                : ([{ code: form.phoneCountry, label: form.phoneCountry }, ...PHONE_COUNTRY_OPTIONS] as const);
               return (
                 <section key={p.property_id} className="space-y-3 rounded-xl border border-border bg-background p-4">
                   <h2 className="text-base font-semibold text-foreground">{propertyHeading(p, t)}</h2>
@@ -279,7 +370,7 @@ export function OwnerOnboardingScreen() {
                     />
                     <Field
                       label={t('onboarding.entityKind')}
-                      value={p.entity_kind ?? '—'}
+                      value={entityKindLabel(p.entity_kind, t)}
                       readOnly
                     />
                   </div>
@@ -334,26 +425,74 @@ export function OwnerOnboardingScreen() {
                         }))
                       }
                     />
-                    <Field
-                      label={t('onboarding.phone')}
-                      value={form.phone}
-                      readOnly={phoneLocked}
-                      placeholder={t('onboarding.phoneOptional')}
-                      onChange={(v) =>
-                        setForms((prev) => ({
-                          ...prev,
-                          [p.property_id]: { ...form, phone: v },
-                        }))
-                      }
-                    />
+                    <div className="grid gap-1 text-sm text-secondary">
+                      <span>
+                        {t('onboarding.phone')}
+                        <span className="text-muted"> · {t('onboarding.phoneOptional')}</span>
+                      </span>
+                      <div className="grid grid-cols-[7.5rem_1fr] gap-2">
+                        <label className="sr-only" htmlFor={`phone-cc-${p.property_id}`}>
+                          {t('onboarding.phoneCountry')}
+                        </label>
+                        <select
+                          id={`phone-cc-${p.property_id}`}
+                          className="min-h-10 rounded-lg border border-border bg-surface px-2 py-2 text-sm text-foreground disabled:bg-hover disabled:text-muted"
+                          value={form.phoneCountry}
+                          disabled={phoneLocked}
+                          onChange={(e) =>
+                            setForms((prev) => ({
+                              ...prev,
+                              [p.property_id]: { ...form, phoneCountry: e.target.value },
+                            }))
+                          }
+                        >
+                          {countryOptions.map((opt) => (
+                            <option key={opt.code} value={opt.code}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          className="w-full min-h-10 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground disabled:bg-hover disabled:text-muted"
+                          value={form.phoneNational}
+                          readOnly={phoneLocked}
+                          disabled={phoneLocked}
+                          placeholder={t('onboarding.phoneNational')}
+                          inputMode="tel"
+                          autoComplete="tel-national"
+                          onChange={(e) =>
+                            setForms((prev) => ({
+                              ...prev,
+                              [p.property_id]: { ...form, phoneNational: e.target.value },
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
                   </div>
                 </section>
               );
             })}
+            <label className="flex items-start gap-3 rounded-xl border border-border bg-background px-3 py-3 text-sm text-foreground">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 shrink-0 rounded border-border"
+                checked={pdConsent}
+                onChange={(e) => setPdConsent(e.target.checked)}
+                required
+              />
+              <span>
+                {t('onboarding.pdConsent')}{' '}
+                <Link href="/legal/privacy" className="underline underline-offset-2" target="_blank">
+                  {t('legal.linkPrivacy')}
+                </Link>
+                .
+              </span>
+            </label>
             <button
               type="submit"
               className="inline-flex rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-              disabled={busy || ukBlocked}
+              disabled={busy || ukBlocked || !pdConsent}
             >
               {busy ? t('common.saving') : t('onboarding.saveContinue')}
             </button>

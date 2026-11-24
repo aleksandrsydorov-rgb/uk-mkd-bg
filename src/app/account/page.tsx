@@ -2264,10 +2264,11 @@ function AccountPageInner() {
             internetEnabled={internetEnabled}
             supportFeeEnabled={supportFeeEnabled}
             pollsEnabled={pollsEnabled}
+            announcementsEnabled={
+              guestContext ? announcementsEnabled && guestCanAnnounce : announcementsEnabled
+            }
             requestsEnabled={requestsEnabled}
             chatEnabled={chatEnabled}
-            documentsEnabled={buildingDocumentsEnabled}
-            meetingsEnabled={generalMeetingEnabled}
             supportDebt={
               property
                 ? displaySupportOutstanding({
@@ -2283,16 +2284,17 @@ function AccountPageInner() {
             occupancyStatus={occupancyStatus}
             polls={polls}
             pollVotes={pollVotes}
+            announcements={announcements}
             openRequestsCount={openRequestsCount}
             unreadChatCount={unreadChatCount}
-            electricLastDay={latestElectric.currentDay}
-            electricLastNight={latestElectric.currentNight}
-            electricLastDate={latestElectric.readingDate}
             electricMeter={activeElMeter ?? null}
             onOpenFinance={openFinanceFromOverview}
             onOpenMeters={openMetersFromOverview}
-            onOpenApartment={() => setActiveMenu('квартира')}
             onOpenPolls={() => setActiveMenu('опросы')}
+            onOpenAnnouncements={() => {
+              setManagementTab('объявления');
+              setActiveMenu('ук');
+            }}
             onOpenRequests={() => {
               setManagementTab('заявки');
               setActiveMenu('ук');
@@ -2300,18 +2302,6 @@ function AccountPageInner() {
             onOpenChat={() => {
               setManagementTab('чат');
               setActiveMenu('ук');
-            }}
-            onOpenDocuments={() => {
-              setDocsSubTab('documents');
-              setActiveMenu('документы');
-            }}
-            onOpenMeetings={() => {
-              setDocsSubTab('meetings');
-              setActiveMenu('собрания');
-            }}
-            onOpenDecisions={() => {
-              setDocsSubTab('decisions');
-              setActiveMenu('решения');
             }}
             guestLimited={guestContext}
             guestRelationLabel={guestRelationLabel}

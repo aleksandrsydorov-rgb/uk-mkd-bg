@@ -332,13 +332,40 @@ export default function HomePage() {
         return;
       }
       try {
+        const { loadAcceptanceStatusLoad } = await import('@/lib/portalLegal/acceptance');
+        const acceptanceGate = await loadAcceptanceStatusLoad(supabase, locale);
+        if (cancelled) return;
+        if (acceptanceGate.ok) {
+          if (acceptanceGate.status.role === 'staff' || acceptanceGate.status.role === 'admin') {
+            setCabinetHref('/admin');
+            return;
+          }
+          if (acceptanceGate.status.must_accept) {
+            setCabinetHref(acceptPath('/account'));
+            return;
+          }
+        }
+        const { loadOwnerFirstLoginLoad, ownerEntryPath } = await import('@/lib/ownerOnboarding');
+        const ownerGate = await loadOwnerFirstLoginLoad(supabase, locale);
+        if (cancelled) return;
+        if (ownerGate.ok && (ownerGate.status.must_complete_profile || ownerGate.status.must_accept_terms)) {
+          setCabinetHref(ownerEntryPath(ownerGate.status, '/account'));
+          return;
+        }
         const access = await resolveAccess(authenticatedEmail, supabase);
         if (cancelled) return;
         if (access.isStaff) setCabinetHref(resolveStaffHome(access));
         else if (access.isOwner || access.isGuest) setCabinetHref('/account');
         else setCabinetHref('#resident-login');
-      } catch {
-        if (!cancelled) setCabinetHref('#resident-login');
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err ?? '');
+        if (!cancelled) {
+          setCabinetHref(
+            /portal_legal_acceptance_required/i.test(msg)
+              ? acceptPath('/account')
+              : '#resident-login',
+          );
+        }
       }
     }
 
@@ -359,7 +386,7 @@ export default function HomePage() {
       cancelled = true;
       subscription.unsubscribe();
     };
-  }, [supabase]);
+  }, [supabase, locale]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -392,18 +419,12 @@ export default function HomePage() {
         router.replace('/admin');
         return;
       }
-      const access = await resolveAccess(authenticatedEmail, supabase);
-      if (access.isStaff) {
-        router.replace(await resolveAdminEntryPath(access, supabase));
-        return;
-      }
+      // Allowlisted RPCs first. resolveAccess hits REST tables/RPCs that
+      // portal_legal_pre_request blocks until terms are accepted — that must not
+      // surface as a login failure.
       const { loadOwnerFirstLoginLoad, ownerEntryPath } = await import('@/lib/ownerOnboarding');
       const ownerGate = await loadOwnerFirstLoginLoad(supabase, locale);
-      if (!ownerGate.ok) {
-        setLoginError(t('account.gateUnavailable'));
-        return;
-      }
-      if (ownerGate.status.must_complete_profile || ownerGate.status.must_accept_terms) {
+      if (ownerGate.ok && (ownerGate.status.must_complete_profile || ownerGate.status.must_accept_terms)) {
         router.replace(ownerEntryPath(ownerGate.status, '/account'));
         return;
       }
@@ -411,8 +432,31 @@ export default function HomePage() {
         router.replace(acceptPath('/account'));
         return;
       }
-      router.replace(resolveStaffHome(access));
+      if (!ownerGate.ok) {
+        setLoginError(t('account.gateUnavailable'));
+        return;
+      }
+      try {
+        const access = await resolveAccess(authenticatedEmail, supabase);
+        if (access.isStaff) {
+          router.replace(await resolveAdminEntryPath(access, supabase));
+          return;
+        }
+        router.replace(resolveStaffHome(access));
+      } catch (accessErr: unknown) {
+        const msg = accessErr instanceof Error ? accessErr.message : String(accessErr ?? '');
+        if (/portal_legal_acceptance_required/i.test(msg)) {
+          router.replace(acceptPath('/account'));
+          return;
+        }
+        throw accessErr;
+      }
     } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err ?? '');
+      if (/portal_legal_acceptance_required/i.test(msg)) {
+        router.replace(acceptPath('/account'));
+        return;
+      }
       setLoginError(toUserFacingMessage(err, t, { context: 'login', fallback: t('common.errLogin') }));
     } finally {
       setLoginLoading(false);

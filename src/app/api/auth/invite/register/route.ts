@@ -4,10 +4,12 @@ import { createServiceRoleClient } from '@/lib/supabase/admin';
 import { normalizeEmail } from '@/lib/email';
 import {
   ensureInviteAuthUser,
+  InviteRegisterError,
   mapInviteExceptionMessage,
   previewPropertyInvite,
   type InviteRegisterErrorCode,
 } from '@/lib/auth/inviteRegisterServer';
+import { isOpaqueSupabaseSecretKey, resolveAuthAdminBearer } from '@/lib/auth/authAdminBearer';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,8 +21,17 @@ type Body = {
   email?: string | null;
 };
 
-function jsonError(code: InviteRegisterErrorCode, status: number) {
-  return NextResponse.json({ ok: false, error: code }, { status });
+function jsonError(
+  code: InviteRegisterErrorCode,
+  status: number,
+  extra?: Record<string, unknown>
+) {
+  return NextResponse.json({ ok: false, error: code, ...extra }, { status });
+}
+
+function logInviteFailure(payload: Record<string, unknown>) {
+  // Never log password, invite token, API keys, or JWTs.
+  console.error('[invite/register]', JSON.stringify(payload));
 }
 
 /**
@@ -40,6 +51,13 @@ export async function POST(request: Request) {
   if (!token) return jsonError('token_required', 400);
   if (password.length < 8) return jsonError('password_short', 400);
 
+  const keyKind = (() => {
+    const k = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim();
+    if (isOpaqueSupabaseSecretKey(k)) return 'sb_secret';
+    if (k.startsWith('eyJ')) return 'legacy_jwt';
+    return k ? 'other' : 'missing';
+  })();
+
   // Preview with caller session if any; RPC is granted to anon for preview.
   const supabase = await createClient();
   const preview = await previewPropertyInvite(supabase, token);
@@ -52,6 +70,7 @@ export async function POST(request: Request) {
       code === 'invite_revoked' || code === 'invite_expired' || code === 'ownership_changed'
         ? 410
         : 400;
+    logInviteFailure({ stage: 'preview', code, keyKind });
     return jsonError(code, status);
   }
 
@@ -67,10 +86,19 @@ export async function POST(request: Request) {
     // if anon preview somehow diverged.
     const svcPreview = await previewPropertyInvite(admin, token);
     if (svcPreview.errorCode || !svcPreview.data) {
-      return jsonError(svcPreview.errorCode ?? 'invite_invalid', 400);
+      const code = svcPreview.errorCode ?? 'invite_invalid';
+      logInviteFailure({ stage: 'preview_service', code, keyKind });
+      return jsonError(code, 400);
     }
     if (normalizeEmail(svcPreview.data.email) !== inviteEmail) {
       return jsonError('email_mismatch', 403);
+    }
+
+    let bearerKind: string | null = null;
+    try {
+      bearerKind = resolveAuthAdminBearer().kind;
+    } catch {
+      bearerKind = null;
     }
 
     const ensured = await ensureInviteAuthUser(admin, inviteEmail, password);
@@ -82,9 +110,27 @@ export async function POST(request: Request) {
       apartment_number: preview.data.apartment_number,
     });
   } catch (err) {
+    if (err instanceof InviteRegisterError) {
+      logInviteFailure({ ...err.toSafeLog(), keyKind });
+      const status =
+        err.code === 'auth_admin_jwt_required' || err.code === 'auth_admin_unauthorized'
+          ? 502
+          : 400;
+      return jsonError(err.code, status, { stage: err.stage });
+    }
     const message = err instanceof Error ? err.message : String(err ?? '');
     const code = mapInviteExceptionMessage(message);
-    // Never echo Auth/GoTrue internals (incl. "Signups not allowed").
-    return jsonError(code === 'register_failed' ? 'register_failed' : code, 400);
+    logInviteFailure({
+      stage: 'unknown',
+      code,
+      keyKind,
+      // Safe: only length / class of message, not content that may include emails.
+      messageClass: /bad_jwt/i.test(message)
+        ? 'bad_jwt'
+        : /signups?/i.test(message)
+          ? 'signups'
+          : 'other',
+    });
+    return jsonError(code, 400);
   }
 }

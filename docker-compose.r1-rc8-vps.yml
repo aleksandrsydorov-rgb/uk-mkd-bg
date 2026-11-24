@@ -30,6 +30,10 @@ services:
       NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://check.amadeus11.online}
       SUPABASE_URL: ${SUPABASE_URL:?SUPABASE_URL is required}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      # Required when SERVICE_ROLE_KEY is sb_secret_… — GoTrue Admin needs a real JWT Bearer.
+      SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET:-}
+      # Optional: pre-minted service_role JWT (alternative to minting from SUPABASE_JWT_SECRET).
+      SUPABASE_SERVICE_ROLE_JWT: ${SUPABASE_SERVICE_ROLE_JWT:-}
       # Host emergency kill-switch. For UI Lettermint connection to send mail, set true once on VPS.
       EMAIL_SENDING_ENABLED: ${EMAIL_SENDING_ENABLED:-true}
       EMAIL_WORKER_SECRET: ${EMAIL_WORKER_SECRET:-}

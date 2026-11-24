@@ -13,8 +13,10 @@ fi
 META="${PKG_DIR}/IMAGE_META.txt"
 ENV_FILE="${AMADEUS11_ENV_FILE:-/etc/amadeus11/env}"
 OVERRIDE_IMAGE="${PKG_DIR}/compose.email-identity-override.yaml"
-OVERRIDE_WORKER="${PKG_DIR}/compose.email-worker-add.yaml"
+# Runtime overlay — never the same path as the package template (sed truncates in-place).
+OVERRIDE_WORKER="${PKG_DIR}/compose.email-worker.runtime.yaml"
 OVERRIDE_PRESERVE="${PKG_DIR}/compose.preserve-runtime.yaml"
+TEMPLATE_WORKER="${PKG_DIR}/compose.email-worker-add.yaml"
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 TAG=''; EXPECTED_ID=''
@@ -72,6 +74,8 @@ services:
       EMAIL_WORKER_SECRET: \${EMAIL_WORKER_SECRET:-}
       EMAIL_SETTINGS_ENCRYPTION_KEY: \${EMAIL_SETTINGS_ENCRYPTION_KEY:-}
       EMAIL_SENDING_ENABLED: \${EMAIL_SENDING_ENABLED:-true}
+      SUPABASE_JWT_SECRET: \${SUPABASE_JWT_SECRET:-}
+      SUPABASE_SERVICE_ROLE_JWT: \${SUPABASE_SERVICE_ROLE_JWT:-}
     logging:
       driver: json-file
       options:
@@ -80,13 +84,15 @@ services:
 EOF
 
 # Additive email-worker from package template; rewrite depends_on / URL to live service.
-TEMPLATE_WORKER="${PKG_DIR}/compose.email-worker-add.yaml"
+# Write to OVERRIDE_WORKER (runtime), not back onto TEMPLATE_WORKER.
 [[ -f "$TEMPLATE_WORKER" ]] || die "missing $TEMPLATE_WORKER"
 # shellcheck disable=SC2016
 sed \
   -e "s/amadeus11-app:/${SERVICE}:/g" \
   -e "s|http://amadeus11-app:3000|http://${SERVICE}:3000|g" \
   "$TEMPLATE_WORKER" >"$OVERRIDE_WORKER"
+[[ -s "$OVERRIDE_WORKER" ]] || die "email-worker runtime overlay empty (template may have been overwritten)"
+[[ -s "$TEMPLATE_WORKER" ]] || die "email-worker template was emptied — refuse switch"
 
 COMPOSE_ARGS=()
 IFS=',' read -r -a BASE_FILES <<<"$CONFIG_FILES"
@@ -94,7 +100,7 @@ for f in "${BASE_FILES[@]}"; do
   f="$(echo "$f" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
   [[ -n "$f" ]] || continue
   case "$f" in
-    *compose.email-identity-override.yaml|*compose.email-worker-add.yaml|*compose.preserve-runtime.yaml|*compose.owner-cabinet-ux-303*)
+    *compose.email-identity-override.yaml|*compose.email-worker-add.yaml|*compose.email-worker.runtime.yaml|*compose.preserve-runtime.yaml|*compose.owner-cabinet-ux-303*)
       continue
       ;;
   esac

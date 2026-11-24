@@ -6217,6 +6217,11 @@ export const ru = {
     errOwnershipChanged: 'Собственность изменилась — запросите новое приглашение.',
     errIncompleteBook: 'Не удалось принять приглашение — проверьте ссылку или обратитесь к администрации.',
     errRegisterFailed: 'Не удалось создать доступ по приглашению. Попробуйте ещё раз или обратитесь к администрации.',
+    errAuthAdminUnauthorized:
+      'Сервер не смог создать учётную запись (ошибка Auth Admin). Обратитесь к администрации.',
+    errAuthAdminJwtRequired:
+      'Серверная конфигурация Auth неполная (нужен JWT для Admin API). Обратитесь к администрации.',
+    errAuthCreateFailed: 'Не удалось создать учётную запись по приглашению. Попробуйте ещё раз.',
     errSignupsDisabled:
       'Публичная регистрация отключена. Доступ создаётся только по приглашению — обновите страницу или обратитесь к администрации.',
   },
@@ -12878,6 +12883,11 @@ export const en: Messages = {
     errOwnershipChanged: 'Ownership changed — request a new invitation.',
     errIncompleteBook: 'Could not accept the invite — check the link or contact the administration.',
     errRegisterFailed: 'Could not create access from this invite. Try again or contact the administration.',
+    errAuthAdminUnauthorized:
+      'The server could not create the account (Auth Admin error). Contact the administration.',
+    errAuthAdminJwtRequired:
+      'Server Auth configuration is incomplete (Admin API JWT required). Contact the administration.',
+    errAuthCreateFailed: 'Could not create the account from this invite. Try again.',
     errSignupsDisabled:
       'Public sign-up is disabled. Access is created by invitation only — refresh the page or contact the administration.',
   },
@@ -19553,6 +19563,11 @@ export const bg: Messages = {
     errOwnershipChanged: 'Собствеността е променена — поискайте нова покана.',
     errIncompleteBook: 'Поканата не може да бъде приета — проверете връзката или се обърнете към администрацията.',
     errRegisterFailed: 'Неуспешно създаване на достъп по поканата. Опитайте отново или се обърнете към администрацията.',
+    errAuthAdminUnauthorized:
+      'Сървърът не можа да създаде профила (грешка Auth Admin). Обърнете се към администрацията.',
+    errAuthAdminJwtRequired:
+      'Сървърната Auth конфигурация е непълна (нужен е JWT за Admin API). Обърнете се към администрацията.',
+    errAuthCreateFailed: 'Неуспешно създаване на профил по поканата. Опитайте отново.',
     errSignupsDisabled:
       'Публичната регистрация е изключена. Достъпът се създава само по покана — опреснете страницата или се обърнете към администрацията.',
   },

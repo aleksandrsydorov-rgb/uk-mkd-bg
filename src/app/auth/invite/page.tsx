@@ -61,6 +61,10 @@ function InviteAcceptInner() {
     if (key === 'password_mismatch') return t('invite.errPasswordMatch');
     if (key === 'signups_disabled_misconfig' || /signups?\s+not\s+allowed/i.test(key))
       return t('invite.errSignupsDisabled');
+    if (key === 'auth_admin_jwt_required') return t('invite.errAuthAdminJwtRequired');
+    if (key === 'auth_admin_unauthorized') return t('invite.errAuthAdminUnauthorized');
+    if (key === 'auth_create_failed' || key === 'auth_update_failed' || key === 'auth_lookup_failed')
+      return t('invite.errAuthCreateFailed');
     if (key === 'register_failed') return t('invite.errRegisterFailed');
     if (/signups?\s+not\s+allowed/i.test(key)) return t('invite.errSignupsDisabled');
     // Never surface raw GoTrue / PostgREST strings.

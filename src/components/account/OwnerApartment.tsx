@@ -78,6 +78,7 @@ export function OwnerApartment({
   sessionEmail,
   bookRequestOpen,
   listingSaving,
+  listingError = null,
   clarification,
   initialTab = 'object',
   onTabChange,
@@ -98,6 +99,7 @@ export function OwnerApartment({
   sessionEmail: string | null;
   bookRequestOpen: boolean;
   listingSaving: boolean;
+  listingError?: string | null;
   clarification?: {
     needsClarification: boolean;
     ownerCanComplete: boolean;
@@ -264,12 +266,79 @@ export function OwnerApartment({
 
   const tabs: { id: AptTab; label: string }[] = [
     { id: 'object', label: t('book.tabObject') },
-    { id: 'people', label: t('book.tabPeople') },
+    { id: 'people', label: t('book.tabOwners') },
     { id: 'residency', label: t('book.tabResidency') },
     { id: 'animals', label: t('book.tabAnimals') },
     { id: 'guests', label: t('book.tabGuestAccess') },
     { id: 'transfer', label: t('book.tabOwnerChange') },
   ];
+
+  function isTechnicalContactEmail(email: string | null | undefined) {
+    const e = (email ?? '').trim().toLowerCase();
+    if (!e) return true;
+    return (
+      e.endsWith('@e2e.local') ||
+      e.endsWith('@example.com') ||
+      e.endsWith('@example.invalid') ||
+      e.startsWith('owner.stand.')
+    );
+  }
+
+  function ownerEntityLabel(kind: string | null | undefined) {
+    const k = (kind ?? '').trim();
+    if (k === 'natural_person') return t('admin.bookEntity_natural_person');
+    if (k === 'legal_entity') return t('admin.bookEntity_legal_entity');
+    if (k === 'sole_trader') return t('admin.bookEntity_sole_trader');
+    if (property.owner_type) return labelOwnerType(property.owner_type, t);
+    return t('book.notSpecified');
+  }
+
+  type OwnerCard = {
+    key: string;
+    fullName: string;
+    entityKind: string;
+    share: string | null;
+    email: string | null;
+    phone: string | null;
+  };
+
+  const ownerCards: OwnerCard[] = [];
+  if (owners.length > 0) {
+    for (const o of owners) {
+      const emailRaw = (o.email ?? '').trim() || null;
+      const phoneRaw =
+        String((o as PropertyRegistryPerson & { phone?: string | null }).phone ?? '').trim() || null;
+      ownerCards.push({
+        key: `owner-${o.id}`,
+        fullName:
+          registryPersonLabel(o) ||
+          o.entity_name ||
+          t('account.occOwnerNameMissing'),
+        entityKind: ownerEntityLabel(o.entity_kind),
+        share:
+          o.ownership_share_percent != null
+            ? `${formatOwnershipSharePercent(o.ownership_share_percent, locale)} %`
+            : null,
+        email: emailRaw && !isTechnicalContactEmail(emailRaw) ? emailRaw : null,
+        phone: phoneRaw,
+      });
+    }
+  } else {
+    for (const o of displayedOwners) {
+      const emailRaw = (o.email ?? '').trim() || null;
+      ownerCards.push({
+        key: o.key,
+        fullName: o.name || t('account.occOwnerNameMissing'),
+        entityKind: ownerEntityLabel(o.entityKind),
+        share:
+          o.ownershipSharePercent != null
+            ? `${formatOwnershipSharePercent(o.ownershipSharePercent, locale)} %`
+            : null,
+        email: emailRaw && !isTechnicalContactEmail(emailRaw) ? emailRaw : null,
+        phone: null,
+      });
+    }
+  }
 
   function fmtDate(raw: string | null | undefined) {
     if (!raw) return '—';
@@ -311,27 +380,32 @@ export function OwnerApartment({
             <section className="rounded-xl border border-border bg-background p-4 md:p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <h3 className="text-sm font-semibold text-foreground">{t('book.characteristics')}</h3>
-                <div className="inline-flex rounded-full bg-accent-bg p-0.5">
-                  <button
-                    type="button"
-                    disabled={listingSaving}
-                    onClick={() => onUpdateListing('в собственности')}
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
-                      listing === 'в собственности' ? 'bg-accent text-white' : 'text-accent'
-                    }`}
-                  >
-                    {labelListing('в собственности', t)}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={listingSaving}
-                    onClick={() => onUpdateListing('на продаже')}
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
-                      listing === 'на продаже' ? 'bg-warning text-white' : 'text-secondary'
-                    }`}
-                  >
-                    {labelListing('на продаже', t)}
-                  </button>
+                <div className="inline-flex flex-col items-end gap-1">
+                  <div className="inline-flex rounded-full bg-accent-bg p-0.5">
+                    <button
+                      type="button"
+                      disabled={listingSaving}
+                      onClick={() => onUpdateListing('в собственности')}
+                      className={`rounded-full px-3 py-1 text-xs font-medium transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                        listing === 'в собственности' ? 'bg-accent text-white' : 'text-accent'
+                      }`}
+                    >
+                      {labelListing('в собственности', t)}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={listingSaving}
+                      onClick={() => onUpdateListing('на продаже')}
+                      className={`rounded-full px-3 py-1 text-xs font-medium transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                        listing === 'на продаже' ? 'bg-warning text-white' : 'text-secondary'
+                      }`}
+                    >
+                      {labelListing('на продаже', t)}
+                    </button>
+                  </div>
+                  {listingError ? (
+                    <p className="max-w-[16rem] text-right text-xs text-danger">{listingError}</p>
+                  ) : null}
                 </div>
               </div>
 
@@ -506,12 +580,42 @@ export function OwnerApartment({
         ) : null}
 
         {tab === 'people' ? (
-          personItems.length === 0 ? (
-            <p className="text-sm text-secondary">{t('book.peopleEmpty')}</p>
+          ownerCards.length === 0 ? (
+            <p className="text-sm text-secondary">{t('book.ownersEmpty')}</p>
           ) : (
-            <div className="grid gap-2">
-              {personItems.map((item) => (
-                <PersonCard key={item.key} name={item.name} role={item.role} lines={item.lines} />
+            <div className="grid gap-3">
+              {ownerCards.map((card) => (
+                <article
+                  key={card.key}
+                  className="space-y-3 rounded-xl border border-border bg-background px-4 py-3"
+                >
+                  <dl className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <dt className="text-xs text-muted">{t('book.ownerFullName')}</dt>
+                      <dd className="mt-0.5 text-sm font-medium text-foreground">{card.fullName}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted">{t('onboarding.entityKind')}</dt>
+                      <dd className="mt-0.5 text-sm text-foreground">{card.entityKind}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted">{t('book.ownershipShare')}</dt>
+                      <dd className="mt-0.5 text-sm text-foreground">{card.share ?? '—'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted">{t('login.emailLabel')}</dt>
+                      <dd className="mt-0.5 break-all text-sm text-foreground">
+                        {card.email ?? t('book.contactNotAvailable')}
+                      </dd>
+                    </div>
+                    {card.phone ? (
+                      <div>
+                        <dt className="text-xs text-muted">{t('onboarding.phone')}</dt>
+                        <dd className="mt-0.5 text-sm text-foreground">{card.phone}</dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                </article>
               ))}
             </div>
           )

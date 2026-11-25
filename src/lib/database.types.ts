@@ -7027,6 +7027,13 @@ export interface Database {
         Args: { p_property_id: number };
         Returns: Database['public']['Tables']['property_guest_accesses']['Row'][];
       };
+      owner_update_own_listing_status: {
+        Args: {
+          p_property_id: number;
+          p_status: string;
+        };
+        Returns: Json;
+      };
       owner_create_guest_access: {
         Args: {
           p_property_id: number;

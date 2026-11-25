@@ -86,7 +86,6 @@ export function OwnerGuestMode({
   const [validFrom, setValidFrom] = useState('');
   const [validUntil, setValidUntil] = useState('');
   const [perms, setPerms] = useState<GuestPermissions>(() => emptyGuestPermissions());
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editPerms, setEditPerms] = useState<GuestPermissions>({});
 
@@ -138,15 +137,6 @@ export function OwnerGuestMode({
       const key = `account.guestPermHint_${action.replace(/\./g, '_')}` as const;
       const v = t(key);
       return v === key ? '' : v;
-    },
-    [t],
-  );
-
-  const categoryLabel = useCallback(
-    (cat: GuestActionCategory) => {
-      const key = `account.guestPermCat_${cat}` as const;
-      const v = t(key);
-      return v === key ? cat : v;
     },
     [t],
   );
@@ -208,37 +198,43 @@ export function OwnerGuestMode({
     onToggle: (action: GuestActionKey, on: boolean) => void,
     disabled: boolean,
   ) {
+    const flat = grouped.flatMap((g) => g.items);
     return (
       <div className="space-y-3">
-        {grouped.map(({ cat, items }) => (
-          <div key={cat} className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-secondary">
-              {categoryLabel(cat)}
-            </p>
-            {items.map((item) => {
-              const checked = value[item.action] === true;
-              const hint = actionHint(item.action);
-              return (
-                <label
-                  key={item.action}
-                  className="flex cursor-pointer items-start gap-2 rounded-lg border border-border/70 px-3 py-2"
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {flat.map((item) => {
+            const checked = value[item.action] === true;
+            const hint = actionHint(item.action);
+            return (
+              <label
+                key={item.action}
+                className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2.5"
+              >
+                <span className="min-w-0">
+                  <span className="block text-sm text-foreground">{actionLabel(item.action)}</span>
+                  {hint ? <span className="mt-0.5 block text-xs text-muted">{hint}</span> : null}
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={checked}
+                  disabled={disabled}
+                  onClick={() => onToggle(item.action, !checked)}
+                  className={`relative h-6 w-11 shrink-0 rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-50 ${
+                    checked ? 'bg-accent' : 'bg-border'
+                  }`}
                 >
-                  <input
-                    type="checkbox"
-                    className="mt-1"
-                    checked={checked}
-                    disabled={disabled}
-                    onChange={(e) => onToggle(item.action, e.target.checked)}
+                  <span
+                    className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
+                      checked ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                    aria-hidden
                   />
-                  <span className="min-w-0">
-                    <span className="block text-sm text-foreground">{actionLabel(item.action)}</span>
-                    {hint ? <span className="mt-0.5 block text-xs text-muted">{hint}</span> : null}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        ))}
+                </button>
+              </label>
+            );
+          })}
+        </div>
         <p className="text-xs text-muted">{t('account.guestPermPaidClosed')}</p>
       </div>
     );
@@ -275,7 +271,6 @@ export function OwnerGuestMode({
       setValidFrom('');
       setValidUntil('');
       setPerms(emptyGuestPermissions());
-      setConfirmOpen(false);
       setOk(t('account.guestModeCreated'));
       await load();
     } catch (err: unknown) {
@@ -292,7 +287,7 @@ export function OwnerGuestMode({
       return;
     }
     setError(null);
-    setConfirmOpen(true);
+    void handleCreateConfirmed();
   }
 
   async function handleRevoke(id: string) {
@@ -425,42 +420,12 @@ export function OwnerGuestMode({
         </div>
 
         <PrimaryButton type="submit" disabled={busy || activeCount >= 2 || !email.trim()}>
-          {busy ? t('common.saving') : t('account.guestModeAdd')}
+          {busy ? t('common.saving') : t('common.send')}
         </PrimaryButton>
         {activeCount >= 2 ? (
           <p className="text-xs text-warning">{t('account.guestModeActiveLimit')}</p>
         ) : null}
       </form>
-
-      {confirmOpen ? (
-        <div className="space-y-3 rounded-xl border border-accent/40 bg-surface px-4 py-3">
-          <p className="text-sm font-semibold text-foreground">{t('account.guestPermConfirmTitle')}</p>
-          <ul className="space-y-1 text-sm text-secondary">
-            <li>
-              {t('account.guestPermConfirmApt')}: {apartmentLabel || t('picker.apt', { n: String(propertyId) })}
-            </li>
-            <li>
-              {t('account.guestModeEmail')}: {email.trim()}
-            </li>
-            <li>
-              {t('account.guestModeValidUntil')}:{' '}
-              {validUntil
-                ? formatOwnerDate(new Date(validUntil).toISOString(), dateLocale)
-                : t('account.guestModeOpenEnded')}
-            </li>
-            <li>
-              {t('account.guestPermConfirmActions')}:{' '}
-              {guestPermissionsSelected(perms).map((a) => actionLabel(a)).join(' · ')}
-            </li>
-          </ul>
-          <div className="flex flex-wrap gap-2">
-            <PrimaryButton type="button" disabled={busy} onClick={() => void handleCreateConfirmed()}>
-              {t('account.guestPermConfirmSend')}
-            </PrimaryButton>
-            <TextLinkButton onClick={() => setConfirmOpen(false)}>{t('common.cancel')}</TextLinkButton>
-          </div>
-        </div>
-      ) : null}
 
       {loading ? (
         <p className="text-sm text-muted">{t('common.loading')}</p>

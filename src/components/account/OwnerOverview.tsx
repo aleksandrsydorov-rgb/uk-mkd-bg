@@ -438,9 +438,7 @@ export function OwnerOverview({
       onClick: () => onOpenFinance('internet'),
     });
   }
-  // Electricity stays available via finance menu when enabled, but approved home
-  // shows the four cards from the design (support / water / capital / internet).
-  if (showElectricity && financeCards.length < 4) {
+  if (showElectricity) {
     financeCards.push({
       key: 'electricity',
       title: t('account.financeTabElectricity'),
@@ -451,10 +449,9 @@ export function OwnerOverview({
     });
   }
 
-  const kpiBtn =
-    'group flex w-full min-h-[6.5rem] flex-col items-center justify-center rounded-xl border border-border bg-surface px-3 py-3 text-center transition hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
-  const panel =
-    'flex h-full min-h-[14rem] flex-col overflow-hidden rounded-xl border border-border bg-background';
+  const panel = 'flex flex-col rounded-xl border border-border bg-background';
+  const rowBtn =
+    'flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40';
 
   return (
     <div className="space-y-3 md:space-y-4">
@@ -465,48 +462,55 @@ export function OwnerOverview({
         </p>
       ) : null}
 
-      {/* Top: finance 2×2 | attention (same height on desktop) */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:items-stretch">
-        {financeCards.length > 0 ? (
-          <section className={panel}>
-            <p className="px-3 pt-2 text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
-              {t('account.finance')}
-            </p>
-            <div className="grid flex-1 grid-cols-1 gap-2 p-2 sm:grid-cols-2">
-              {financeCards.map((card) => (
-                <button key={card.key} type="button" onClick={card.onClick} className={kpiBtn}>
-                  <p className="text-[10px] uppercase tracking-wider text-muted">{card.title}</p>
-                  <p className={`mt-0.5 text-xl font-semibold tabular-nums md:text-2xl ${card.amountClass}`}>
-                    {card.amount}
-                  </p>
-                  <p className="mt-0.5 text-xs text-secondary">{card.status}</p>
-                  {card.hint ? <p className="mt-1 text-[11px] text-muted">{card.hint}</p> : null}
-                </button>
-              ))}
+      {/* Top: finance list | attention — height follows content */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:items-start">
+        <section className={panel}>
+          <p className="px-3 pt-2 text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+            {t('account.finance')}
+          </p>
+          {financeCards.length > 0 ? (
+            <div className="divide-y divide-border">
+              {financeCards.map((card) => {
+                const debtHighlight = card.amountClass === 'text-danger';
+                return (
+                  <button key={card.key} type="button" onClick={card.onClick} className={rowBtn}>
+                    <span
+                      className={`w-0.5 shrink-0 self-stretch rounded-full ${
+                        debtHighlight ? 'bg-danger' : 'bg-border'
+                      }`}
+                      aria-hidden
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium text-foreground">{card.title}</span>
+                      <span
+                        className={`block text-xs ${debtHighlight ? 'text-danger' : 'text-secondary'}`}
+                      >
+                        {card.amount} · {card.status}
+                      </span>
+                      {card.hint ? (
+                        <span className="mt-0.5 block text-[11px] text-muted">{card.hint}</span>
+                      ) : null}
+                    </span>
+                    <span className="shrink-0 text-muted" aria-hidden>
+                      →
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          </section>
-        ) : (
-          <section className={panel}>
-            <p className="px-3 pt-2 text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
-              {t('account.finance')}
-            </p>
+          ) : (
             <p className="px-3 py-4 text-sm text-secondary">{t('account.overviewOk')}</p>
-          </section>
-        )}
+          )}
+        </section>
 
         <section className={panel}>
           <p className="px-3 pt-2 text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
             {t('account.needsAttention')}
           </p>
           {attention.length > 0 ? (
-            <div className="flex-1 divide-y divide-border">
+            <div className="divide-y divide-border">
               {attention.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={item.onClick}
-                  className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40"
-                >
+                <button key={item.key} type="button" onClick={item.onClick} className={rowBtn}>
                   <span className="w-0.5 shrink-0 self-stretch rounded-full bg-warning" aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium text-foreground">{item.title}</span>

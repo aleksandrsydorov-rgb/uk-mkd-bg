@@ -474,6 +474,7 @@ function AccountPageInner() {
   const [showRequestForm, setShowRequestForm] = useState(false);
   const [votingPollId, setVotingPollId] = useState<number | null>(null);
   const [listingSaving, setListingSaving] = useState(false);
+  const [listingError, setListingError] = useState<string | null>(null);
   const [transfers, setTransfers] = useState<OwnerTransfer[]>([]);
 
   function clearAccountClientState() {
@@ -1283,6 +1284,11 @@ function AccountPageInner() {
   >('ук');
 
   useEffect(() => {
+    setError(null);
+    setListingError(null);
+  }, [activeMenu]);
+
+  useEffect(() => {
     const allowed = new Set(MENU_ITEMS.map((item) => item.key));
     if (activeMenu === 'жильцы') {
       setActiveMenu('квартира');
@@ -1686,21 +1692,33 @@ function AccountPageInner() {
   async function handleUpdateListing(next: 'в собственности' | 'на продаже') {
     if (!property) return;
     if (scopeLocked('occupancy')) {
-      setError(t('account.serviceLockBanner'));
+      setListingError(t('account.serviceLockBanner'));
+      return;
+    }
+    if (listingStatus(property.status) === next) {
+      setListingError(null);
       return;
     }
     setListingSaving(true);
+    setListingError(null);
     try {
-      const { error: updErr } = await supabase
-        .from('properties')
-        .update({ status: next })
-        .eq('id', property.id);
-      if (updErr) throw updErr;
+      // Direct UPDATE on properties is denied to authenticated (42501).
+      // SECURITY DEFINER RPC checks owns_property before writing status only.
+      const { data, error: rpcErr } = await supabase.rpc('owner_update_own_listing_status', {
+        p_property_id: property.id,
+        p_status: next,
+      });
+      if (rpcErr) throw rpcErr;
+      const saved =
+        data && typeof data === 'object' && 'status' in (data as object)
+          ? listingStatus(String((data as { status?: string }).status))
+          : next;
       setProperties((prev) =>
-        prev.map((p) => (p.id === property.id ? { ...p, status: next } : p))
+        prev.map((p) => (p.id === property.id ? { ...p, status: saved } : p)),
       );
-    } catch (e: any) {
-      setError(toUserFacingMessage(e, t, { fallback: t('err.listing') }));
+      setListingError(null);
+    } catch (e: unknown) {
+      setListingError(toUserFacingMessage(e, t, { fallback: t('err.listing') }));
     } finally {
       setListingSaving(false);
     }
@@ -2366,6 +2384,7 @@ function AccountPageInner() {
               onReportChange={handleReportBookChange}
               onClarifyContact={guestContext ? undefined : handleClarifyBookContact}
               listingSaving={listingSaving}
+              listingError={listingError}
               onUpdateListing={handleUpdateListing}
               residencyPanel={<OwnerOccupancy {...occupancyShared} mode="residency" />}
               animalsPanel={<OwnerOccupancy {...occupancyShared} mode="pets" />}

@@ -1,35 +1,17 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
-import { labelTransfer } from '@/i18n/labels';
-import { type OwnerTransfer, type OwnershipTargetOwner } from '@/lib/ownership';
+import { type OwnerTransfer } from '@/lib/ownership';
 import { ownerVisibleError } from '@/lib/ownerError';
-import {
-  OWNERSHIP_CHANGE_REASONS,
-  emptyRosterOwner,
-  formsToTargetOwners,
-  isMissingRpcError,
-  probePkgXferRpcAvailability,
-  validateRosterForms,
-  type OwnershipChangeReason,
-  type RosterOwnerForm,
-} from '@/lib/ownershipChange';
-import { OwnershipRosterEditor } from '@/components/ownership/OwnershipRosterEditor';
+import { isMissingRpcError, probePkgXferRpcAvailability } from '@/lib/ownershipChange';
 import { OwnerOwnershipExtractsPanel } from '@/components/account/OwnerOwnershipExtractsPanel';
 import { CompactCard, PrimaryButton, SectionHeader } from '@/components/account/ownerUi';
 import {
-  OwnershipCompare,
-  OwnershipEmptyList,
-  OwnershipHint,
-  OwnershipProcessSteps,
   OwnershipSuccessBanner,
-  OwnershipTransferCard,
   OwnershipWarningBanner,
-  OwnershipWizardSteps,
-  ownerDisplayName,
 } from '@/components/ownership/OwnershipTransferUi';
 
 type Props = {
@@ -46,12 +28,28 @@ type Props = {
   showExtracts?: boolean;
 };
 
-function reasonTitle(reason: OwnershipChangeReason, t: (k: string) => string) {
-  if (reason === 'sale') return t('xfer.reasonSale');
-  if (reason === 'donation') return t('xfer.reasonDonation');
-  if (reason === 'partial_transfer') return t('xfer.reasonPartial');
-  if (reason === 'inheritance') return t('xfer.reasonInheritance');
-  return t('xfer.reasonOther');
+const PHONE_COUNTRY_OPTIONS = [
+  { code: '+359', label: 'BG (+359)' },
+  { code: '+7', label: 'RU/KZ (+7)' },
+  { code: '+380', label: 'UA (+380)' },
+  { code: '+1', label: 'US/CA (+1)' },
+  { code: '+44', label: 'UK (+44)' },
+  { code: '+49', label: 'DE (+49)' },
+  { code: '+33', label: 'FR (+33)' },
+  { code: '+39', label: 'IT (+39)' },
+  { code: '+40', label: 'RO (+40)' },
+  { code: '+90', label: 'TR (+90)' },
+] as const;
+
+function composePhone(country: string, national: string): string {
+  const digits = national.replace(/[^\d]/g, '');
+  if (!digits) return '';
+  return `${country}${digits}`;
+}
+
+function isValidEmail(value: string) {
+  const v = value.trim().toLowerCase();
+  return Boolean(v) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 }
 
 export function OwnerOwnershipPanel({
@@ -67,34 +65,15 @@ export function OwnerOwnershipPanel({
   showExtracts = false,
 }: Props) {
   const { t } = useI18n();
-  const [step, setStep] = useState(0);
-  const [roster, setRoster] = useState<RosterOwnerForm[]>([
-    {
-      ...emptyRosterOwner(String(idealPartsPercent || '')),
-      ownership_share_percent: '100',
-      ideal_parts_percent: String(idealPartsPercent || ''),
-    },
-  ]);
-  const [changeReason, setChangeReason] = useState<OwnershipChangeReason>('sale');
-  const [note, setNote] = useState('');
-  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [phoneCountry, setPhoneCountry] = useState('+359');
+  const [phoneNational, setPhoneNational] = useState('');
+  const [fieldError, setFieldError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [rpcMissing, setRpcMissing] = useState(false);
   const [justSubmitted, setJustSubmitted] = useState(false);
-
-  const validation = useMemo(
-    () => validateRosterForms(roster, idealPartsPercent),
-    [roster, idealPartsPercent]
-  );
-
-  const currentOwners = useMemo(() => {
-    const pending = pendingTransfer?.baseline_owners;
-    if (Array.isArray(pending) && pending.length) return pending as OwnershipTargetOwner[];
-    const approved = transfers.find(
-      (tr) => tr.status === 'утверждена' && Array.isArray(tr.target_owners) && tr.target_owners.length
-    );
-    return (approved?.target_owners as OwnershipTargetOwner[] | undefined) ?? null;
-  }, [pendingTransfer, transfers]);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,15 +90,9 @@ export function OwnerOwnershipPanel({
   }, [supabase, propertyId]);
 
   useEffect(() => {
-    if (pendingTransfer) return;
-    setRoster((prev) => {
-      if (prev.length !== 1) return prev;
-      const only = prev[0];
-      const nextIdeal = String(idealPartsPercent || '');
-      if (only.ideal_parts_percent === nextIdeal) return prev;
-      return [{ ...only, ideal_parts_percent: nextIdeal }];
-    });
-  }, [idealPartsPercent, pendingTransfer]);
+    setJustSubmitted(false);
+    setFieldError(null);
+  }, [propertyId]);
 
   async function reloadTransfers() {
     const { data } = await supabase
@@ -136,35 +109,51 @@ export function OwnerOwnershipPanel({
       onError(t('account.serviceLockBanner'));
       return;
     }
-    if (!validation.ok) {
-      onError(t('xfer.errRosterInvalid'));
+    const emailTrim = email.trim().toLowerCase();
+    const fn = firstName.trim();
+    const ln = lastName.trim();
+    const phone = composePhone(phoneCountry, phoneNational);
+    if (!isValidEmail(emailTrim)) {
+      setFieldError(t('xfer.errEmail'));
       return;
     }
+    if (!fn || !ln) {
+      setFieldError(t('xfer.errNameRequired'));
+      return;
+    }
+    if (!phone || phoneNational.replace(/[^\d]/g, '').length < 6) {
+      setFieldError(t('xfer.errPhone'));
+      return;
+    }
+    setFieldError(null);
     setSubmitting(true);
     try {
-      const targets = formsToTargetOwners(roster);
+      const targets = [
+        {
+          entity_kind: 'natural_person' as const,
+          first_name: fn,
+          last_name: ln,
+          email: emailTrim,
+          ownership_share_percent: 100,
+          ideal_parts_percent: Number(idealPartsPercent) || 0,
+        },
+      ];
       const { error } = await supabase.rpc('submit_ownership_change', {
         p_property_id: propertyId,
         p_target_owners: targets as unknown as Json,
-        p_change_kind: changeReason === 'inheritance' ? 'inheritance' : 'ordinary',
-        p_change_reason: changeReason,
-        p_note: note.trim() || null,
-        p_to_owner_phone: phone.trim() || null,
+        p_change_kind: 'ordinary',
+        p_change_reason: 'sale',
+        p_note: null,
+        p_to_owner_phone: phone,
         p_as_admin: false,
       });
       if (error) throw error;
       await reloadTransfers();
-      setRoster([
-        {
-          ...emptyRosterOwner(String(idealPartsPercent || '')),
-          ownership_share_percent: '100',
-          ideal_parts_percent: String(idealPartsPercent || ''),
-        },
-      ]);
-      setNote('');
-      setPhone('');
-      setChangeReason('sale');
-      setStep(0);
+      setEmail('');
+      setFirstName('');
+      setLastName('');
+      setPhoneNational('');
+      setPhoneCountry('+359');
       setJustSubmitted(true);
     } catch (err: unknown) {
       if (isMissingRpcError(err)) onError(t('xfer.errMigrationRequired'));
@@ -192,13 +181,7 @@ export function OwnerOwnershipPanel({
     }
   }
 
-  const mine = transfers.filter((tr) => tr.property_id === propertyId);
-  const wizardLabels = [
-    t('xfer.stepReason'),
-    t('xfer.stepOwners'),
-    t('xfer.stepDetails'),
-    t('xfer.stepReview'),
-  ];
+  void transfers;
 
   const fieldClass =
     'w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-placeholder focus:outline-none focus:ring-2 focus:ring-accent/30';
@@ -207,15 +190,6 @@ export function OwnerOwnershipPanel({
     <div className="space-y-4">
       <CompactCard className="space-y-3">
         <SectionHeader title={t('xfer.ownerTitle')} secondary={t('account.transferLead')} />
-        <OwnershipProcessSteps
-          steps={[
-            { title: t('xfer.processStep1Title'), text: t('xfer.processStep1Text') },
-            { title: t('xfer.processStep2Title'), text: t('xfer.processStep2Text') },
-            { title: t('xfer.processStep3Title'), text: t('xfer.processStep3Text') },
-          ]}
-        />
-        <OwnershipHint>{t('xfer.ownerProposeLead')}</OwnershipHint>
-        <OwnershipHint>{t('xfer.idealPartsHint')}</OwnershipHint>
       </CompactCard>
 
       {rpcMissing ? (
@@ -225,36 +199,8 @@ export function OwnerOwnershipPanel({
       {pendingTransfer ? (
         <OwnershipWarningBanner>
           <div className="space-y-2">
-            <div className="font-medium">{t('account.transferPending')}</div>
-            <div className="text-sm opacity-90">
-              {t('account.newOwner')}:{' '}
-              {Array.isArray(pendingTransfer.target_owners) && pendingTransfer.target_owners.length
-                ? pendingTransfer.target_owners
-                    .map((o) => ownerDisplayName(o as OwnershipTargetOwner))
-                    .join(', ')
-                : `${pendingTransfer.to_owner_name} (${pendingTransfer.to_owner_email})`}
-            </div>
-            <OwnershipCompare
-              beforeLabel={t('xfer.compareBefore')}
-              afterLabel={t('xfer.compareAfter')}
-              before={pendingTransfer.baseline_owners as OwnershipTargetOwner[] | null}
-              after={
-                (pendingTransfer.target_owners as OwnershipTargetOwner[] | null) ??
-                ([
-                  {
-                    entity_kind: 'natural_person',
-                    first_name: pendingTransfer.to_owner_name,
-                    email: pendingTransfer.to_owner_email,
-                    ownership_share_percent: 100,
-                    ideal_parts_percent: idealPartsPercent,
-                  },
-                ] as OwnershipTargetOwner[])
-              }
-              emptyBefore={t('xfer.compareEmptyBefore')}
-              emptyAfter={t('xfer.compareEmptyAfter')}
-              shareLabel={t('xfer.sharePercent')}
-              idealLabel={t('xfer.idealParts')}
-            />
+            <div className="font-medium">{t('xfer.ownerPendingShort')}</div>
+            <p className="text-sm opacity-90">{t('xfer.submitSuccess')}</p>
             {sessionEmail &&
               (pendingTransfer.submitted_by_email ?? pendingTransfer.from_owner_email)?.toLowerCase() ===
                 sessionEmail.toLowerCase() && (
@@ -274,154 +220,72 @@ export function OwnerOwnershipPanel({
           {justSubmitted ? (
             <OwnershipSuccessBanner>{t('xfer.submitSuccess')}</OwnershipSuccessBanner>
           ) : null}
-          <OwnershipWizardSteps steps={wizardLabels} current={step} />
-
-          <form
-            onSubmit={(e) => {
-              if (step < 3) {
-                e.preventDefault();
-                return;
-              }
-              void handleSubmit(e);
-            }}
-            className="space-y-4"
-          >
-            {step === 0 && (
-              <div className="space-y-3">
-                <label className="block text-sm font-medium text-foreground">{t('xfer.stepReason')}</label>
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+            <label className="block space-y-1">
+              <span className="text-xs text-muted">{t('xfer.newOwnerEmail')}</span>
+              <input
+                type="email"
+                className={fieldClass}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
+                required
+              />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1">
+                <span className="text-xs text-muted">{t('book.firstName')}</span>
+                <input
+                  className={fieldClass}
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  autoComplete="given-name"
+                  required
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs text-muted">{t('book.lastName')}</span>
+                <input
+                  className={fieldClass}
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  autoComplete="family-name"
+                  required
+                />
+              </label>
+            </div>
+            <div className="space-y-1">
+              <span className="text-xs text-muted">{t('xfer.newOwnerPhone')}</span>
+              <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2">
                 <select
                   className={fieldClass}
-                  value={changeReason}
-                  onChange={(e) => setChangeReason(e.target.value as OwnershipChangeReason)}
+                  value={phoneCountry}
+                  onChange={(e) => setPhoneCountry(e.target.value)}
+                  aria-label={t('onboarding.phoneCountry')}
                 >
-                  {OWNERSHIP_CHANGE_REASONS.filter((r) => r !== 'correction').map((r) => (
-                    <option key={r} value={r}>
-                      {reasonTitle(r, t)}
+                  {PHONE_COUNTRY_OPTIONS.map((opt) => (
+                    <option key={opt.code} value={opt.code}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>
-                <OwnershipHint>{t('xfer.reasonHint')}</OwnershipHint>
-              </div>
-            )}
-
-            {step === 1 && (
-              <div className="space-y-3">
-                <label className="block text-sm font-medium text-foreground">{t('xfer.stepOwners')}</label>
-                <OwnershipHint>{t('xfer.shareHint')}</OwnershipHint>
-                <OwnershipRosterEditor
-                  owners={roster}
-                  onChange={setRoster}
-                  propertyIdealParts={idealPartsPercent}
-                  compact
-                />
-              </div>
-            )}
-
-            {step === 2 && (
-              <div className="space-y-3">
-                <label className="block text-sm font-medium text-foreground">{t('xfer.stepDetails')}</label>
                 <input
                   className={fieldClass}
-                  placeholder={t('account.phPhoneOpt')}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  inputMode="tel"
+                  value={phoneNational}
+                  onChange={(e) => setPhoneNational(e.target.value)}
+                  placeholder={t('onboarding.phoneNational')}
+                  required
                 />
-                <textarea
-                  className={fieldClass}
-                  placeholder={t('account.phCommentUk')}
-                  rows={3}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                />
-                <OwnershipHint>{t('xfer.docsHintOwner')}</OwnershipHint>
               </div>
-            )}
-
-            {step === 3 && (
-              <div className="space-y-3">
-                <div className="rounded-[14px] border border-border bg-surface-secondary/40 px-3 py-3 text-sm">
-                  <div className="font-medium text-foreground">{reasonTitle(changeReason, t)}</div>
-                  {note ? <p className="mt-1 text-secondary">{note}</p> : null}
-                  {phone ? <p className="mt-1 text-xs text-muted">{phone}</p> : null}
-                </div>
-                <OwnershipCompare
-                  beforeLabel={t('xfer.compareBefore')}
-                  afterLabel={t('xfer.compareAfter')}
-                  before={currentOwners}
-                  after={roster}
-                  emptyBefore={t('xfer.compareEmptyBefore')}
-                  emptyAfter={t('xfer.compareEmptyAfter')}
-                  shareLabel={t('xfer.sharePercent')}
-                  idealLabel={t('xfer.idealParts')}
-                />
-                {!validation.ok ? (
-                  <OwnershipWarningBanner>{t('xfer.errRosterInvalid')}</OwnershipWarningBanner>
-                ) : (
-                  <OwnershipHint>{t('xfer.reviewHint')}</OwnershipHint>
-                )}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                disabled={step === 0 || submitting}
-                onClick={() => setStep((s) => Math.max(0, s - 1))}
-                className="rounded-full border border-border bg-surface px-4 py-2 text-sm text-secondary disabled:opacity-40"
-              >
-                {t('common.back')}
-              </button>
-              {step < 3 ? (
-                <PrimaryButton
-                  type="button"
-                  disabled={step === 1 && !validation.ok}
-                  onClick={() => setStep((s) => Math.min(3, s + 1))}
-                >
-                  {t('xfer.nextStep')}
-                </PrimaryButton>
-              ) : (
-                <PrimaryButton type="submit" disabled={submitting || !validation.ok || scopeLocked}>
-                  {submitting ? t('account.sending') : t('account.submitTransfer')}
-                </PrimaryButton>
-              )}
             </div>
+            {fieldError ? <p className="text-xs text-danger">{fieldError}</p> : null}
+            <PrimaryButton type="submit" disabled={submitting || scopeLocked || rpcMissing}>
+              {submitting ? t('account.sending') : t('common.send')}
+            </PrimaryButton>
           </form>
         </CompactCard>
       )}
-
-      <CompactCard className="space-y-3">
-        <div className="text-sm font-semibold text-foreground">{t('account.transferHistory')}</div>
-        {mine.length === 0 ? (
-          <OwnershipEmptyList title={t('xfer.emptyOwnerHistory')} text={t('xfer.emptyOwnerHistoryText')} />
-        ) : (
-          <div className="space-y-2">
-            {mine.slice(0, 8).map((tr) => (
-              <OwnershipTransferCard
-                key={tr.id}
-                title={
-                  Array.isArray(tr.target_owners) && tr.target_owners.length
-                    ? tr.target_owners
-                        .map((o) => ownerDisplayName(o as OwnershipTargetOwner))
-                        .join(', ')
-                    : tr.to_owner_name
-                }
-                subtitle={tr.to_owner_email}
-                status={tr.status}
-                statusLabel={labelTransfer(tr.status, t)}
-                note={tr.note}
-                rejectReason={tr.reject_reason}
-                meta={
-                  <>
-                    <span className="rounded-full border border-border bg-surface-secondary px-2 py-0.5">
-                      {reasonTitle((tr.change_reason as OwnershipChangeReason) || 'sale', t)}
-                    </span>
-                  </>
-                }
-              />
-            ))}
-          </div>
-        )}
-      </CompactCard>
 
       {showExtracts ? (
         <OwnerOwnershipExtractsPanel

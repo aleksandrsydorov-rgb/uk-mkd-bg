@@ -109,6 +109,7 @@ const SECTION_ICON_CLASS: Record<string, string> = {
   жильцы: 'text-orange-600',
   финансы: 'text-emerald-600',
   ук: 'text-sky-600',
+  работа_ук: 'text-rose-500',
   обращения: 'text-sky-600',
 };
 
@@ -153,6 +154,7 @@ const SECTION_ICON_CHIP: Record<string, string> = {
   жильцы: 'bg-orange-500/12',
   финансы: 'bg-emerald-500/12',
   ук: 'bg-sky-500/12',
+  работа_ук: 'bg-rose-500/12',
   обращения: 'bg-sky-500/12',
 };
 
@@ -244,6 +246,7 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
   жильцы: Users,
   финансы: Wallet,
   ук: LifeBuoy,
+  работа_ук: BriefcaseBusiness,
   обращения: LifeBuoy,
 };
 

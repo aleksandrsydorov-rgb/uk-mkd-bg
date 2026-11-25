@@ -55,7 +55,14 @@ import {
 } from '@/lib/financeLedgerPresent';
 
 type Variant = 'finance' | 'meters';
-export type FinanceTab = 'support' | 'water' | 'electricity' | 'capital' | 'internet';
+export type FinanceTab =
+  | 'overview'
+  | 'support'
+  | 'water'
+  | 'electricity'
+  | 'capital'
+  | 'internet'
+  | 'tariffs';
 export type MeterTab = 'water' | 'electricity';
 
 function ledgerKindLabel(kind: string, note: string | null | undefined, t: (key: string) => string) {
@@ -299,7 +306,8 @@ export function OwnerUtilities({
           .select('*')
           .eq('property_id', propertyId)
           .is('retired_at', null)
-          .maybeSingle(),
+          .order('id', { ascending: true })
+          .limit(1),
         supabase
           .from('water_readings')
           .select('*')
@@ -316,7 +324,8 @@ export function OwnerUtilities({
       ]);
 
       if (meterRes.error && !isMissingRelation(meterRes.error, 'water_meters')) throw meterRes.error;
-      setMeter((meterRes.data as WaterMeter | null) ?? null);
+      const meterRow = Array.isArray(meterRes.data) ? meterRes.data[0] ?? null : meterRes.data;
+      setMeter((meterRow as WaterMeter | null) ?? null);
 
       if (currentTariff !== undefined) {
         setTariff(currentTariff);

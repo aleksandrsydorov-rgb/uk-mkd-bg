@@ -103,6 +103,7 @@ export function OwnerManagement({
   announcementsEnabled = true,
   chatEnabled = true,
   expensesEnabled = true,
+  expensesOnly = false,
   guestContext = false,
   guestRelationLabel = null,
 }: {
@@ -123,6 +124,8 @@ export function OwnerManagement({
   announcementsEnabled?: boolean;
   chatEnabled?: boolean;
   expensesEnabled?: boolean;
+  /** Standalone «Работа УК» — only published expenses, no composite tabs. */
+  expensesOnly?: boolean;
   guestContext?: boolean;
   guestRelationLabel?: string | null;
   chat: {
@@ -196,27 +199,33 @@ export function OwnerManagement({
     return buckets;
   }, [announcements, t]);
 
-  const tabs: Array<{ id: ManagementTab; label: string; count?: number }> = [
-    ...(requestsEnabled
-      ? [{ id: 'заявки' as const, label: t('account.requests'), count: activeReqs.length || undefined }]
-      : []),
-    ...(announcementsEnabled
-      ? [{ id: 'объявления' as const, label: t('account.announcements'), count: announcements.length || undefined }]
-      : []),
-    ...(expensesEnabled ? [{ id: 'расходы' as const, label: t('account.mgmtTabExpenses') }] : []),
-    ...(chatEnabled
-      ? [{ id: 'чат' as const, label: t('account.tabChat'), count: unreadChatCount || undefined }]
-      : []),
-  ];
+  const tabs: Array<{ id: ManagementTab; label: string; count?: number }> = expensesOnly
+    ? []
+    : [
+        ...(requestsEnabled
+          ? [{ id: 'заявки' as const, label: t('account.requests'), count: activeReqs.length || undefined }]
+          : []),
+        ...(announcementsEnabled
+          ? [{ id: 'объявления' as const, label: t('account.announcements'), count: announcements.length || undefined }]
+          : []),
+        ...(expensesEnabled ? [{ id: 'расходы' as const, label: t('account.mgmtTabExpenses') }] : []),
+        ...(chatEnabled
+          ? [{ id: 'чат' as const, label: t('account.tabChat'), count: unreadChatCount || undefined }]
+          : []),
+      ];
+
+  const showExpenses = expensesOnly || tab === 'расходы';
 
   return (
-    <div className={tab === 'чат' ? 'flex min-h-0 flex-1 flex-col' : 'space-y-4'}>
-      <div className={tab === 'чат' ? 'shrink-0 space-y-3' : 'space-y-3'}>
-        <SectionHeader title={t('account.mgmtTitle')} secondary={t('account.mgmtLead')} />
-        <PillTabs items={tabs} value={tab} onChange={onTab} />
-      </div>
+    <div className={tab === 'чат' && !expensesOnly ? 'flex min-h-0 flex-1 flex-col' : 'space-y-4'}>
+      {!expensesOnly ? (
+        <div className={tab === 'чат' ? 'shrink-0 space-y-3' : 'space-y-3'}>
+          <SectionHeader title={t('account.mgmtTitle')} secondary={t('account.mgmtLead')} />
+          {tabs.length > 0 ? <PillTabs items={tabs} value={tab} onChange={onTab} /> : null}
+        </div>
+      ) : null}
 
-      {tab === 'заявки' ? (
+      {!expensesOnly && tab === 'заявки' ? (
         <div className="space-y-3">
           <SectionHeader
             title={t('account.requests')}
@@ -299,7 +308,7 @@ export function OwnerManagement({
         </div>
       ) : null}
 
-      {tab === 'объявления' ? (
+      {!expensesOnly && tab === 'объявления' ? (
         <div className="space-y-3">
           <SectionHeader title={t('account.announcements')} secondary={t('account.annLead')} />
           {announcements.length === 0 ? (
@@ -335,7 +344,7 @@ export function OwnerManagement({
         </div>
       ) : null}
 
-      {tab === 'расходы' ? (
+      {showExpenses ? (
         <div className="space-y-3">
           <SectionHeader title={t('account.expensesTitle')} secondary={t('account.expLead')} />
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -381,7 +390,7 @@ export function OwnerManagement({
         </div>
       ) : null}
 
-      {tab === 'чат' ? (
+      {!expensesOnly && tab === 'чат' ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface md:min-h-[min(36rem,calc(100dvh-14rem))]">
           <div className="shrink-0 border-b border-border px-4 py-2.5">
             <p className="text-sm font-semibold">{t('account.tabChat')}</p>

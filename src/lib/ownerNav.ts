@@ -13,6 +13,7 @@ export type OwnerMenu =
   | 'документы'
   | 'опросы'
   | 'ук'
+  | 'работа_ук'
   | 'настройки'
   | 'потвърждения';
 
@@ -59,9 +60,12 @@ const SECTION_TO_MENU: Record<string, OwnerMenu> = {
   announcements: 'ук',
   сообщения: 'ук',
   объявления: 'ук',
-  expenses: 'ук',
-  расходы: 'ук',
-  расходы_ук: 'ук',
+  expenses: 'работа_ук',
+  расходы: 'работа_ук',
+  расходы_ук: 'работа_ук',
+  uk_work: 'работа_ук',
+  работа_ук: 'работа_ук',
+  'mc-work': 'работа_ук',
   chat: 'ук',
   чат: 'ук',
   settings: 'настройки',
@@ -100,6 +104,7 @@ const MENU_TO_SECTION: Record<OwnerMenu, string> = {
   потвърждения: 'acknowledgements',
   опросы: 'polls',
   ук: 'management',
+  работа_ук: 'uk-work',
   настройки: 'settings',
 };
 

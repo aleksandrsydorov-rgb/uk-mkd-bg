@@ -71,6 +71,12 @@ import {
 } from '@/lib/supportFeeAnnual';
 import { supportLedgerKindLabelKey } from '@/lib/supportFeeReversal';
 import { OwnerUtilities, type FinanceTab, type MeterTab } from '@/components/account/OwnerUtilities';
+import { OwnerFinanceOverview } from '@/components/account/OwnerFinanceOverview';
+import {
+  OwnerFinanceTariffs,
+  type CapitalTariffView,
+  type InternetTariffView,
+} from '@/components/account/OwnerFinanceTariffs';
 import { OwnerOverview } from '@/components/account/OwnerOverview';
 import { OwnerManagement, type ManagementTab } from '@/components/account/OwnerManagement';
 import { OwnerPolls } from '@/components/account/OwnerPolls';
@@ -98,7 +104,6 @@ import {
 } from '@/lib/modules';
 import {
   currentElectricityTariffViewFromCore,
-  formatElectricityTariff,
   DEFAULT_ELECTRICITY_MODE,
   parseElectricityMode,
   pairElectricityReadings,
@@ -193,6 +198,7 @@ type MenuSection =
   | 'собрания'
   | 'решения'
   | 'ук'
+  | 'работа_ук'
   | 'счётчики'
   | 'документы'
   | 'опросы'
@@ -330,12 +336,14 @@ function AccountPageInner() {
       ...(supportFeeEnabled || waterEnabled || electricityEnabled || capitalEnabled || internetEnabled
         ? [{ key: 'финансы' as const, label: t('account.finance'), icon: navSectionIcon('финансы') }]
         : []),
-      ...(waterEnabled || electricityEnabled
-        ? [{ key: 'счётчики' as const, label: t('account.meters'), icon: navSectionIcon('счётчики') }]
-        : []),
       ...(servicesNavEnabled
         ? [{ key: 'ук' as const, label: t('account.navServices'), icon: navSectionIcon('ук') }]
         : []),
+      {
+        key: 'работа_ук' as const,
+        label: t('account.navUkWork'),
+        icon: navSectionIcon('работа_ук'),
+      },
       ...(docsInfoEnabled
         ? [{ key: 'документы' as const, label: t('account.navDocsInfo'), icon: navSectionIcon('документы') }]
         : []),
@@ -373,6 +381,8 @@ function AccountPageInner() {
   ]);
   const [waterTariff, setWaterTariff] = useState<CurrentWaterTariffView | null>(null);
   const [electricityTariff, setElectricityTariff] = useState<CurrentElectricityTariffView | null>(null);
+  const [capitalTariff, setCapitalTariff] = useState<CapitalTariffView>(null);
+  const [internetTariff, setInternetTariff] = useState<InternetTariffView>(null);
   const [supportLedger, setSupportLedger] = useState<SupportFeeEntry[]>([]);
   const [supportAssessments, setSupportAssessments] = useState<SupportFeeAssessment[]>([]);
   const [supportAllocations, setSupportAllocations] = useState<SupportFeeAllocation[]>([]);
@@ -461,7 +471,7 @@ function AccountPageInner() {
   const [expenseYearFilter, setExpenseYearFilter] = useState<number>(
     new Date().getFullYear()
   );
-  const [financeTab, setFinanceTab] = useState<FinanceTab>('support');
+  const [financeTab, setFinanceTab] = useState<FinanceTab>('overview');
   const [meterTab, setMeterTab] = useState<MeterTab>('water');
 
   // ---------- ФОРМА ЗАЯВКИ ----------
@@ -848,6 +858,54 @@ function AccountPageInner() {
           );
         }
 
+        const capitalTariffRes = await supabase.rpc('get_applicable_capital_tariff', {
+          p_billing_year: sofiaCalendarYear(),
+        });
+        if (capitalTariffRes.error) {
+          setCapitalTariff(null);
+        } else {
+          const row = Array.isArray(capitalTariffRes.data) ? capitalTariffRes.data[0] : capitalTariffRes.data;
+          const r = row as {
+            valid_from?: string;
+            rate_natural_eur?: number;
+            rate_legal_eur?: number;
+            amount_eur?: number;
+            unit_code?: string;
+          } | null;
+          setCapitalTariff(
+            r
+              ? {
+                  valid_from: r.valid_from ?? null,
+                  rate_natural_eur: Number(r.rate_natural_eur) || null,
+                  rate_legal_eur: Number(r.rate_legal_eur) || null,
+                  amount_eur: Number(r.amount_eur) || null,
+                  unit_code: r.unit_code ?? null,
+                }
+              : null,
+          );
+        }
+
+        const internetTariffRes = await supabase.rpc('get_applicable_internet_tariff', {
+          p_on_date: null,
+        });
+        if (internetTariffRes.error) {
+          setInternetTariff(null);
+        } else {
+          const row = Array.isArray(internetTariffRes.data) ? internetTariffRes.data[0] : internetTariffRes.data;
+          const rates = parseRatesJson((row as { rates?: unknown } | null)?.rates);
+          const month = Number(rates?.package_30 ?? rates?.month ?? rates?.monthly);
+          const day = Number(rates?.day_24 ?? rates?.day ?? rates?.daily);
+          setInternetTariff(
+            row
+              ? {
+                  valid_from: String((row as { valid_from?: string }).valid_from ?? '') || null,
+                  month_rate_eur: Number.isFinite(month) && month > 0 ? month : null,
+                  day_rate_eur: Number.isFinite(day) && day > 0 ? day : null,
+                }
+              : null,
+          );
+        }
+
         // Guests do not see finance; skip SF ledger loads so RLS denials do not surface as errors.
         if (access.isGuest) {
           setSupportLedger([]);
@@ -931,28 +989,34 @@ function AccountPageInner() {
       if (nav.mgmt) {
         setManagementTab(nav.mgmt);
         applied = true;
-        if (!nav.menu) setActiveMenu('ук');
+        if (!nav.menu) {
+          setActiveMenu(nav.mgmt === 'расходы' ? 'работа_ук' : 'ук');
+        }
       }
       const fromFinance = url.searchParams.get('financeTab');
       if (
-        fromFinance === 'support'
+        fromFinance === 'overview'
+        || fromFinance === 'support'
         || fromFinance === 'water'
         || fromFinance === 'electricity'
         || fromFinance === 'capital'
         || fromFinance === 'internet'
+        || fromFinance === 'tariffs'
       ) {
         setFinanceTab(fromFinance);
         applied = true;
       } else if (!searchParams.toString()) {
         const storedFinance = sessionStorage.getItem('amadeus-finance-tab');
         if (
-          storedFinance === 'support'
+          storedFinance === 'overview'
+          || storedFinance === 'support'
           || storedFinance === 'water'
           || storedFinance === 'electricity'
           || storedFinance === 'capital'
           || storedFinance === 'internet'
+          || storedFinance === 'tariffs'
         ) {
-          setFinanceTab(storedFinance);
+          setFinanceTab(storedFinance as FinanceTab);
         }
       }
       const fromMeter = url.searchParams.get('meterTab');
@@ -1244,34 +1308,26 @@ function AccountPageInner() {
   }, [electricityEnabled, waterEnabled, meterTab]);
 
   useEffect(() => {
+    const fallback = (): FinanceTab => 'overview';
     if (!waterEnabled && financeTab === 'water') {
-      setFinanceTab('support');
-      persistQueryTab('financeTab', 'support', 'support', 'amadeus-finance-tab');
+      setFinanceTab(fallback());
+      persistQueryTab('financeTab', fallback(), 'overview', 'amadeus-finance-tab');
     }
     if (!electricityEnabled && financeTab === 'electricity') {
-      setFinanceTab('support');
-      persistQueryTab('financeTab', 'support', 'support', 'amadeus-finance-tab');
+      setFinanceTab(fallback());
+      persistQueryTab('financeTab', fallback(), 'overview', 'amadeus-finance-tab');
     }
     if (!capitalEnabled && financeTab === 'capital') {
-      setFinanceTab('support');
-      persistQueryTab('financeTab', 'support', 'support', 'amadeus-finance-tab');
+      setFinanceTab(fallback());
+      persistQueryTab('financeTab', fallback(), 'overview', 'amadeus-finance-tab');
     }
     if (!internetEnabled && financeTab === 'internet') {
-      setFinanceTab('support');
-      persistQueryTab('financeTab', 'support', 'support', 'amadeus-finance-tab');
+      setFinanceTab(fallback());
+      persistQueryTab('financeTab', fallback(), 'overview', 'amadeus-finance-tab');
     }
     if (!supportFeeEnabled && financeTab === 'support') {
-      const next = waterEnabled
-        ? 'water'
-        : electricityEnabled
-          ? 'electricity'
-          : capitalEnabled
-            ? 'capital'
-            : internetEnabled
-              ? 'internet'
-              : 'support';
-      setFinanceTab(next);
-      persistQueryTab('financeTab', next, 'support', 'amadeus-finance-tab');
+      setFinanceTab(fallback());
+      persistQueryTab('financeTab', fallback(), 'overview', 'amadeus-finance-tab');
     }
   }, [waterEnabled, electricityEnabled, capitalEnabled, internetEnabled, supportFeeEnabled, financeTab]);
 
@@ -1287,6 +1343,21 @@ function AccountPageInner() {
     setError(null);
     setListingError(null);
   }, [activeMenu]);
+
+  // Owners no longer have a separate meters menu — deep-links land in finance tabs.
+  useEffect(() => {
+    if (guestContext || activeMenu !== 'счётчики') return;
+    const next: FinanceTab =
+      meterTab === 'electricity' && electricityEnabled
+        ? 'electricity'
+        : waterEnabled
+          ? 'water'
+          : electricityEnabled
+            ? 'electricity'
+            : 'overview';
+    selectFinanceTab(next);
+    setActiveMenu('финансы');
+  }, [activeMenu, guestContext, meterTab, waterEnabled, electricityEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const allowed = new Set(MENU_ITEMS.map((item) => item.key));
@@ -1328,12 +1399,10 @@ function AccountPageInner() {
     // Guests cannot use announcements/expenses. Keep a single fallback path so
     // module flags and guest restrictions cannot bounce managementTab forever.
     const announcementsOk = !guestContext && announcementsEnabled;
-    const expensesOk = !guestContext;
     const allowed: ManagementTab[] = [];
     if (requestsEnabled) allowed.push('заявки');
     if (announcementsOk) allowed.push('объявления');
     if (chatEnabled) allowed.push('чат');
-    if (expensesOk) allowed.push('расходы');
 
     if (allowed.includes(managementTab)) return;
 
@@ -1343,9 +1412,7 @@ function AccountPageInner() {
         ? 'чат'
         : announcementsOk
           ? 'объявления'
-          : expensesOk
-            ? 'расходы'
-            : 'заявки';
+          : 'заявки';
 
     if (managementTab !== fallback) {
       setManagementTab(fallback);
@@ -2025,25 +2092,14 @@ function AccountPageInner() {
 
   function selectFinanceTab(tab: FinanceTab) {
     let next = tab;
-    const fallback = (): FinanceTab =>
-      supportFeeEnabled
-        ? 'support'
-        : waterEnabled
-          ? 'water'
-          : electricityEnabled
-            ? 'electricity'
-            : capitalEnabled
-              ? 'capital'
-              : internetEnabled
-                ? 'internet'
-                : 'support';
+    const fallback = (): FinanceTab => 'overview';
     if (tab === 'water' && !waterEnabled) next = fallback();
     if (tab === 'electricity' && !electricityEnabled) next = fallback();
     if (tab === 'capital' && !capitalEnabled) next = fallback();
     if (tab === 'internet' && !internetEnabled) next = fallback();
     if (tab === 'support' && !supportFeeEnabled) next = fallback();
     setFinanceTab(next);
-    persistQueryTab('financeTab', next, 'support', 'amadeus-finance-tab');
+    persistQueryTab('financeTab', next, 'overview', 'amadeus-finance-tab');
   }
 
   function selectMeterTab(tab: MeterTab) {
@@ -2060,8 +2116,9 @@ function AccountPageInner() {
   }
 
   function openMetersFromOverview(tab: MeterTab) {
-    selectMeterTab(tab);
-    setActiveMenu('счётчики');
+    // Meter actions live inside finance module tabs for owners.
+    selectFinanceTab(tab);
+    setActiveMenu('финансы');
   }
 
   async function refreshPolls() {
@@ -2493,33 +2550,32 @@ function AccountPageInner() {
         const propertyLedger = property
           ? supportLedger.filter((row) => row.property_id === property.id)
           : supportLedger;
-        const resolvedFinanceTab =
+        const resolvedFinanceTab: FinanceTab =
           (financeTab === 'support' && !supportFeeEnabled)
           || (financeTab === 'water' && !waterEnabled)
           || (financeTab === 'electricity' && !electricityEnabled)
           || (financeTab === 'capital' && !capitalEnabled)
           || (financeTab === 'internet' && !internetEnabled)
-            ? (supportFeeEnabled
-              ? 'support'
-              : waterEnabled
-                ? 'water'
-                : electricityEnabled
-                  ? 'electricity'
-                  : capitalEnabled
-                    ? 'capital'
-                    : 'internet')
+            ? 'overview'
             : financeTab;
+        const moduleFinanceTab =
+          resolvedFinanceTab === 'water'
+          || resolvedFinanceTab === 'electricity'
+          || resolvedFinanceTab === 'capital'
+          || resolvedFinanceTab === 'internet';
         return (
           <OwnerWorkPanel
             tabs={
               <PillTabs
                 aria-label={t('account.finance')}
                 items={[
+                  { id: 'overview' as const, label: t('account.financeTabOverview') },
                   ...(supportFeeEnabled ? [{ id: 'support' as const, label: t('account.financeTabSupport') }] : []),
                   ...(waterEnabled ? [{ id: 'water' as const, label: t('account.financeTabWater') }] : []),
                   ...(electricityEnabled ? [{ id: 'electricity' as const, label: t('account.financeTabElectricity') }] : []),
                   ...(capitalEnabled ? [{ id: 'capital' as const, label: t('account.financeTabCapital') }] : []),
                   ...(internetEnabled ? [{ id: 'internet' as const, label: t('account.financeTabInternet') }] : []),
+                  { id: 'tariffs' as const, label: t('account.financeTabTariffs') },
                 ]}
                 value={resolvedFinanceTab}
                 onChange={selectFinanceTab}
@@ -2533,9 +2589,39 @@ function AccountPageInner() {
               </p>
             ) : null}
 
-            {property && (
+            {resolvedFinanceTab === 'overview' && property ? (
+              <OwnerFinanceOverview
+                supabase={supabase}
+                propertyId={property.id}
+                supportDebt={totalDebt}
+                supportOver={totalOver}
+                supportFeeEnabled={supportFeeEnabled}
+                waterEnabled={waterEnabled}
+                electricityEnabled={electricityEnabled}
+                capitalEnabled={capitalEnabled}
+                internetEnabled={internetEnabled}
+                onOpenTab={(tab) => selectFinanceTab(tab)}
+              />
+            ) : null}
+
+            {resolvedFinanceTab === 'tariffs' ? (
+              <OwnerFinanceTariffs
+                supportFeeEnabled={supportFeeEnabled}
+                waterEnabled={waterEnabled}
+                electricityEnabled={electricityEnabled}
+                capitalEnabled={capitalEnabled}
+                internetEnabled={internetEnabled}
+                supportRate={supportRate}
+                waterTariff={waterTariff}
+                electricityTariff={electricityTariff}
+                capitalTariff={capitalTariff}
+                internetTariff={internetTariff}
+              />
+            ) : null}
+
+            {property && moduleFinanceTab ? (
               <OwnerUtilities
-                key={`finance-${property.id}`}
+                key={`finance-${property.id}-${resolvedFinanceTab}`}
                 supabase={supabase}
                 propertyId={property.id}
                 variant="finance"
@@ -2550,9 +2636,38 @@ function AccountPageInner() {
                 internetEnabled={internetEnabled}
                 serviceLocked={scopeLocked('water')}
               />
-            )}
+            ) : null}
 
-            {supportFeeEnabled && financeTab === 'support' && (
+            {property && resolvedFinanceTab === 'water' && waterEnabled ? (
+              <OwnerUtilities
+                key={`finance-meters-water-${property.id}`}
+                supabase={supabase}
+                propertyId={property.id}
+                variant="meters"
+                currentTariff={waterTariff}
+                meterTab="water"
+                waterMode={waterMode}
+                waterEnabled={waterEnabled}
+                electricityEnabled={false}
+                serviceLocked={scopeLocked('water')}
+                guestMode={false}
+              />
+            ) : null}
+
+            {property && resolvedFinanceTab === 'electricity' && electricityEnabled ? (
+              <OwnerElectricity
+                supabase={supabase}
+                propertyId={property.id}
+                mode={electricityMode}
+                rows={[...meterReadings.electricity_day, ...meterReadings.electricity_night]}
+                meters={electricityMeters}
+                onSubmitted={() => reloadMeterReadings(property.id)}
+                serviceLocked={scopeLocked('electricity')}
+                guestMode={false}
+              />
+            ) : null}
+
+            {supportFeeEnabled && resolvedFinanceTab === 'support' && (
               <>
             <div className="overflow-hidden rounded-xl border border-border bg-surface">
               <div className="relative px-4 pb-4 pt-4 md:px-5 md:pt-5">
@@ -2626,59 +2741,6 @@ function AccountPageInner() {
                       overpayment={totalOver}
                     />
                   ) : null}
-                </div>
-
-                <div className="relative mt-5 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveMenu('счётчики')}
-                    className="rounded-full bg-accent hover:bg-accent-hover px-4 py-2 text-sm font-semibold text-white"
-                  >
-                    {t('account.metersBtn')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setManagementTab('расходы');
-                      setActiveMenu('ук');
-                    }}
-                    className="rounded-full border border-border bg-surface-secondary px-4 py-2 text-sm text-secondary hover:bg-hover"
-                  >
-                    {t('account.expenses')}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-border bg-surface p-4 md:p-5">
-              <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
-                {t('account.houseTariffs')}
-              </p>
-              <div className={`mt-3 grid gap-2 ${electricityEnabled ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-1'}`}>
-                {electricityEnabled && (
-                <>
-                <div className="rounded-xl border border-border bg-surface px-3 py-3">
-                  <div className="text-[11px] text-muted">{t('account.elDay')}</div>
-                  <div className="mt-1 text-lg font-semibold text-foreground">
-                    {electricityTariff ? formatElectricityTariff(Number(electricityTariff.day_price_eur_per_kwh)) : '—'}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-border bg-surface px-3 py-3">
-                  <div className="text-[11px] text-muted">{t('account.elNight')}</div>
-                  <div className="mt-1 text-lg font-semibold text-foreground">
-                    {electricityTariff ? formatElectricityTariff(Number(electricityTariff.night_price_eur_per_kwh)) : '—'}
-                  </div>
-                </div>
-                </>
-                )}
-                <div className="rounded-xl border border-border bg-surface px-3 py-3">
-                  <div className="text-[11px] text-muted">{t('account.supportFee')}</div>
-                  <div className="mt-1 text-lg font-semibold text-foreground">
-                    {supportRate == null ? '—' : supportRate}
-                  </div>
-                  <div className="text-[11px] text-muted">
-                    {supportRate == null ? t('admin.feeTariffNotConfigured') : t('account.perSqmYear')}
-                  </div>
                 </div>
               </div>
             </div>
@@ -2779,7 +2841,7 @@ function AccountPageInner() {
               guestContext ? announcementsEnabled && guestCanAnnounce : announcementsEnabled
             }
             chatEnabled={guestContext ? chatEnabled && guestCanChat : chatEnabled}
-            expensesEnabled={!guestContext}
+            expensesEnabled={false}
             guestContext={guestContext}
             guestRelationLabel={guestRelationLabel}
             requestForm={
@@ -2919,6 +2981,47 @@ function AccountPageInner() {
       // ===========================================================
       // СЧЁТЧИКИ
       // ===========================================================
+      case 'работа_ук': {
+        return (
+          <OwnerWorkPanel>
+            <OwnerManagement
+              tab="расходы"
+              onTab={() => undefined}
+              properties={properties}
+              requests={[]}
+              announcements={[]}
+              expenseYears={expenseYears}
+              expensesByYear={expensesByYear}
+              expenseYear={expenseYearFilter}
+              onExpenseYear={setExpenseYearFilter}
+              requestFormOpen={false}
+              onRequestFormOpen={() => undefined}
+              unreadChatCount={0}
+              requestsEnabled={false}
+              announcementsEnabled={false}
+              chatEnabled={false}
+              expensesEnabled
+              expensesOnly
+              requestForm={null}
+              chat={{
+                messages: [],
+                input: '',
+                setInput: () => undefined,
+                file: null,
+                setFile: () => undefined,
+                sending: false,
+                onSend: (e) => e.preventDefault(),
+                scrollRef: { current: null },
+                apartmentNumber: property?.apartment_number,
+                sectionCode: property?.section_code,
+                blockCode: property?.block_code,
+                ownerName: null,
+              }}
+            />
+          </OwnerWorkPanel>
+        );
+      }
+
       case 'счётчики': {
         const metersUnused = !waterEnabled && !electricityEnabled;
         const meterTabs = (

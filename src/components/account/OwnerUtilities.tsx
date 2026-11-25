@@ -4,20 +4,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
-import { MeterFinanceStatus, compactKpiAlignClass, meterKpiCardClass, meterKpiGridClass } from '@/components/account/MeterFinanceStatus';
+import { OwnerUtilityFinanceSummary } from '@/components/account/OwnerUtilityFinanceSummary';
 import { formatOwnerDate } from '@/lib/ownerFormat';
 import { isMissingRelation } from '@/lib/polls';
 import {
-  formatElectricityTariff,
   type ElectricityCharge,
   type ElectricityLedger,
 } from '@/lib/electricity';
 import type { InternetLedger } from '@/lib/internet';
 import {
-  balanceTone,
   emptyBalance,
   formatEur,
-  formatKwh,
   formatM3,
   lastActiveReading,
   mapSubmitWaterError,
@@ -36,24 +33,14 @@ import {
   type CurrentWaterTariffView,
   isUtilityTariffUnavailableMessage,
 } from '@/lib/utilities';
-import { buildWaterHistoryEntries, type WaterHistoryInput } from '@/lib/meterReadingHistory';
-import { MeterReadingHistory } from '@/components/meters/MeterReadingHistory';
 import { labelAssessmentStatus } from '@/i18n/labels';
-import { LedgerPaymentReceiptCell } from '@/components/paymentReceipts/LedgerPaymentReceiptCell';
-import type { PaymentReceiptModule } from '@/lib/paymentReceipts/types';
+import { capitalAssessmentDocumentDate } from '@/lib/capitalRepairUi';
 import {
-  capitalAssessmentDocumentDate,
-  capitalStandingDebt,
-  capitalStandingOverpay,
-  sumCapitalCashReceipts,
-  sumCapitalOpeningCredit,
-  sumCapitalOpeningObligation,
-} from '@/lib/capitalRepairUi';
-import {
-  presentLedgerOperationKind,
-  presentLedgerOperationNote,
-} from '@/lib/financeLedgerPresent';
-
+  OwnerMeterHistoryList,
+  type OwnerMeterHistoryRow,
+} from '@/components/meters/OwnerMeterHistoryList';
+import { OwnerMeterIdentityCard } from '@/components/meters/OwnerMeterIdentityCard';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 type Variant = 'finance' | 'meters';
 export type FinanceTab =
   | 'overview'
@@ -64,92 +51,6 @@ export type FinanceTab =
   | 'internet'
   | 'tariffs';
 export type MeterTab = 'water' | 'electricity';
-
-function ledgerKindLabel(kind: string, note: string | null | undefined, t: (key: string) => string) {
-  const presented = presentLedgerOperationKind({ kind, note }, t);
-  if (presented === t('admin.financeOpKindOpeningBalance')) return presented;
-  if (kind === 'charge' || kind === 'opening_obligation') return t('account.utilCharge');
-  if (kind === 'payment' || kind === 'opening_historical_settlement') return t('account.utilPayment');
-  if (kind === 'adjustment_debit') return t('account.utilAdjDebit');
-  if (kind === 'adjustment_credit' || kind === 'opening_credit') return t('account.utilAdjCredit');
-  return presented;
-}
-
-function BalanceBadge({ balance, loading }: { balance: number; loading: boolean }) {
-  const { t } = useI18n();
-  if (loading) {
-    return <span className="text-sm text-muted">{t('common.loading')}</span>;
-  }
-  const tone = balanceTone(balance);
-  const label =
-    tone === 'debt' ? t('account.utilStatusDebt') : tone === 'over' ? t('account.utilStatusOver') : t('account.utilStatusSettled');
-  const cls =
-    tone === 'debt' ? 'text-danger' : tone === 'over' ? 'text-success' : 'text-muted';
-  return (
-    <div>
-      <div className={`text-2xl font-semibold tracking-tight ${cls}`}>{formatEur(Math.abs(balance))}</div>
-      <p className="mt-1 text-sm text-secondary">{label}</p>
-    </div>
-  );
-}
-
-function LedgerList({
-  rows,
-  titles,
-  empty,
-  dateLocale,
-  supabase,
-  receiptModule,
-}: {
-  rows: Array<{ id: string; created_at: string; kind: string; amount_eur: number; note: string | null; assessment_id?: string | null }>;
-  titles?: Map<string, string>;
-  empty: string;
-  dateLocale: string;
-  supabase?: SupabaseClient;
-  receiptModule?: PaymentReceiptModule;
-}) {
-  const { t } = useI18n();
-  if (rows.length === 0) {
-    return <p className="text-sm text-secondary">{empty}</p>;
-  }
-  return (
-    <div className="space-y-2">
-      {rows.map((row) => {
-        const title = row.assessment_id ? titles?.get(row.assessment_id) : undefined;
-        return (
-          <div key={row.id} className="space-y-1 text-sm">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="min-w-0 text-secondary">
-                {formatOwnerDate(row.created_at, dateLocale)}
-                {' · '}
-                {ledgerKindLabel(row.kind, row.note, t)}
-                {title ? ` · ${title}` : ''}
-                {(() => {
-                  const noteLabel = presentLedgerOperationNote(
-                    { kind: row.kind, note: row.note },
-                    t,
-                  );
-                  return noteLabel && noteLabel !== '—' ? ` · ${noteLabel}` : '';
-                })()}
-              </span>
-              <span className={row.kind === 'payment' || row.kind === 'opening_historical_settlement' || row.kind === 'adjustment_credit' || row.kind === 'opening_credit' ? 'text-accent' : 'text-warning'}>
-                {formatEur(Number(row.amount_eur))}
-              </span>
-            </div>
-            {supabase && receiptModule && row.kind === 'payment' ? (
-              <LedgerPaymentReceiptCell
-                supabase={supabase}
-                module={receiptModule}
-                ledgerId={String(row.id)}
-                kind={row.kind}
-              />
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
 export function OwnerUtilities({
   supabase,
@@ -207,7 +108,8 @@ export function OwnerUtilities({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [success, setSuccess] = useState<WaterSubmitResult | null>(null);
 
-  const [meter, setMeter] = useState<WaterMeter | null>(null);
+  const [waterMeters, setWaterMeters] = useState<WaterMeter[]>([]);
+  const [selectedWaterMeterId, setSelectedWaterMeterId] = useState('');
   const [tariff, setTariff] = useState<CurrentWaterTariffView | null>(null);
   const [readings, setReadings] = useState<WaterReading[]>([]);
   const [waterLedger, setWaterLedger] = useState<WaterLedger[]>([]);
@@ -226,19 +128,91 @@ export function OwnerUtilities({
 
   const [currentValue, setCurrentValue] = useState('');
   const [readingDate, setReadingDate] = useState(todayIsoDate());
+  const [readingHistoryOpen, setReadingHistoryOpen] = useState(false);
+  const [capitalDecisionsOpen, setCapitalDecisionsOpen] = useState(false);
   const idempotencyKeyRef = useRef<string | null>(null);
 
+  const meter = useMemo(() => {
+    if (selectedWaterMeterId) {
+      return waterMeters.find((m) => m.id === selectedWaterMeterId) ?? null;
+    }
+    if (waterMeters.length === 1) return waterMeters[0] ?? null;
+    return null;
+  }, [waterMeters, selectedWaterMeterId]);
+
   const lastActive = useMemo(() => {
-    const scoped = meter ? readings.filter((r) => r.meter_id === meter.id) : readings;
-    return lastActiveReading(scoped);
+    // Last accepted reading always belongs to the selected meter only.
+    if (!meter) return null;
+    return lastActiveReading(readings.filter((r) => r.meter_id === meter.id));
   }, [readings, meter]);
   const lastCurrent = lastActive ? Number(lastActive.current_value) : null;
-  const previousDisplay = lastActive
-    ? Number(lastActive.previous_value)
-    : Number(meter?.initial_reading ?? 0);
   const submitMin = lastCurrent ?? Number(meter?.initial_reading ?? 0);
-  const previousIsInitial = !lastActive && Boolean(meter);
   const today = todayIsoDate();
+
+  const waterMeterNumberById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of waterMeters) {
+      const num = String(m.meter_number ?? '').trim();
+      if (num) map.set(m.id, num);
+    }
+    return map;
+  }, [waterMeters]);
+
+  const waterHistoryRows = useMemo((): OwnerMeterHistoryRow[] => {
+    // History is scoped to the selected meter (empty until one is chosen when multi).
+    if (!meter) return [];
+    const readingRows: OwnerMeterHistoryRow[] = readings
+      .filter((row) => row.meter_id === meter.id)
+      .map((row) => {
+        const charge = Number(row.charge_amount_eur);
+        const cancelled = String(row.status ?? '') === 'reversed';
+        return {
+          kind: 'reading' as const,
+          id: String(row.id),
+          date: row.reading_date,
+          meterNumber: waterMeterNumberById.get(row.meter_id) ?? null,
+          utility: 'water' as const,
+          valuePrimary: Number(row.current_value),
+          valueSecondary: null,
+          chargeEur: !cancelled && Number.isFinite(charge) && charge > 0 ? charge : null,
+          cancelled,
+        };
+      });
+    const linkedReadingIds = new Set(
+      waterLedger.filter((r) => r.kind === 'charge' && r.reading_id).map((r) => String(r.reading_id)),
+    );
+    // Property-level ledger ops stay visible once a meter is selected (not meter-scoped).
+    const opRows: OwnerMeterHistoryRow[] = waterLedger
+      .filter((row) => {
+        if (row.kind === 'charge' && row.reading_id && linkedReadingIds.has(String(row.reading_id))) {
+          return false;
+        }
+        return row.reading_id == null;
+      })
+      .map((row) => {
+        const kind = String(row.kind ?? '');
+        const credit = kind === 'payment' || kind === 'adjustment_credit';
+        const label =
+          kind === 'payment'
+            ? t('account.meterOpPayment')
+            : kind === 'adjustment_debit'
+              ? t('account.meterOpAdjustmentDebit')
+              : kind === 'adjustment_credit'
+                ? t('account.meterOpAdjustmentCredit')
+                : kind === 'charge'
+                  ? t('account.meterOpCharge')
+                  : t('account.meterOpOpening');
+        return {
+          kind: 'operation' as const,
+          id: `wl-${row.id}`,
+          date: String(row.created_at).slice(0, 10),
+          label,
+          amountEur: Number(row.amount_eur),
+          credit,
+        };
+      });
+    return [...readingRows, ...opRows];
+  }, [readings, waterLedger, waterMeterNumberById, meter, t]);
 
   const loadWater = useCallback(async () => {
     setWaterLoading(true);
@@ -257,42 +231,43 @@ export function OwnerUtilities({
           initial_reading?: number | null;
           last_value?: number | null;
         }>;
-        const first = list[0];
-        if (first?.meter_id) {
-          const lastVal = first.last_value != null ? Number(first.last_value) : null;
-          const initial = Number(first.initial_reading ?? 0);
-          setMeter({
-            id: String(first.meter_id),
-            property_id: propertyId,
-            meter_number: String(first.meter_number ?? ''),
-            initial_reading: initial,
-            installed_at: todayIsoDate(),
-            retired_at: null,
-            replacement_reason: null,
-            assigned_by_email: null,
-            created_at: new Date().toISOString(),
-          } as WaterMeter);
-          setReadings(
-            lastVal != null && Number.isFinite(lastVal)
-              ? [
-                  {
-                    id: 'guest-last',
-                    property_id: propertyId,
-                    meter_id: String(first.meter_id),
-                    reading_date: todayIsoDate(),
-                    previous_value: initial,
-                    current_value: lastVal,
-                    consumption_m3: Math.max(0, lastVal - initial),
-                    status: 'active',
-                    created_at: new Date().toISOString(),
-                  } as WaterReading,
-                ]
-              : [],
+        const mapped: WaterMeter[] = list
+          .filter((row) => row.meter_id)
+          .map(
+            (row) =>
+              ({
+                id: String(row.meter_id),
+                property_id: propertyId,
+                meter_number: String(row.meter_number ?? ''),
+                initial_reading: Number(row.initial_reading ?? 0),
+                installed_at: todayIsoDate(),
+                retired_at: null,
+                replacement_reason: null,
+                assigned_by_email: null,
+                created_at: new Date().toISOString(),
+              }) as WaterMeter,
           );
-        } else {
-          setMeter(null);
-          setReadings([]);
+        setWaterMeters(mapped);
+        setSelectedWaterMeterId(mapped.length === 1 ? mapped[0]!.id : '');
+        const guestReadings: WaterReading[] = [];
+        for (const row of list) {
+          if (!row.meter_id || row.last_value == null) continue;
+          const lastVal = Number(row.last_value);
+          if (!Number.isFinite(lastVal)) continue;
+          const initial = Number(row.initial_reading ?? 0);
+          guestReadings.push({
+            id: `guest-last-${row.meter_id}`,
+            property_id: propertyId,
+            meter_id: String(row.meter_id),
+            reading_date: todayIsoDate(),
+            previous_value: initial,
+            current_value: lastVal,
+            consumption_m3: Math.max(0, lastVal - initial),
+            status: 'active',
+            created_at: new Date().toISOString(),
+          } as WaterReading);
         }
+        setReadings(guestReadings);
         setWaterLedger([]);
         setWaterBalance(emptyBalance());
         setWaterBalanceLoading(false);
@@ -306,26 +281,30 @@ export function OwnerUtilities({
           .select('*')
           .eq('property_id', propertyId)
           .is('retired_at', null)
-          .order('id', { ascending: true })
-          .limit(1),
+          .order('id', { ascending: true }),
         supabase
           .from('water_readings')
           .select('*')
           .eq('property_id', propertyId)
           .order('reading_date', { ascending: false })
           .order('created_at', { ascending: false })
-          .limit(12),
+          .limit(40),
         supabase
           .from('water_ledger')
           .select('*')
           .eq('property_id', propertyId)
           .order('created_at', { ascending: false })
-          .limit(12),
+          .limit(40),
       ]);
 
       if (meterRes.error && !isMissingRelation(meterRes.error, 'water_meters')) throw meterRes.error;
-      const meterRow = Array.isArray(meterRes.data) ? meterRes.data[0] ?? null : meterRes.data;
-      setMeter((meterRow as WaterMeter | null) ?? null);
+      const meterRows = ((meterRes.data as WaterMeter[] | null) ?? []).filter((m) => m.retired_at == null);
+      setWaterMeters(meterRows);
+      setSelectedWaterMeterId((prev) => {
+        if (meterRows.length === 1) return meterRows[0]!.id;
+        if (prev && meterRows.some((m) => m.id === prev)) return prev;
+        return '';
+      });
 
       if (currentTariff !== undefined) {
         setTariff(currentTariff);
@@ -362,7 +341,8 @@ export function OwnerUtilities({
       setWaterLedger((ledgerRes.data as WaterLedger[] | null) ?? []);
     } catch (err) {
       if (process.env.NODE_ENV !== 'production') console.error(err);
-      setMeter(null);
+      setWaterMeters([]);
+      setSelectedWaterMeterId('');
       setReadings([]);
       setWaterLedger([]);
     } finally {
@@ -486,7 +466,8 @@ export function OwnerUtilities({
       setWaterLoading(false);
       setWaterBalanceLoading(false);
       setWaterBalanceFailed(false);
-      setMeter(null);
+      setWaterMeters([]);
+      setSelectedWaterMeterId('');
       setReadings([]);
       setWaterLedger([]);
       setWaterBalance(emptyBalance());
@@ -548,13 +529,18 @@ export function OwnerUtilities({
     return map;
   }, [capitalLedger]);
 
-  const capitalCashReceipts = useMemo(() => sumCapitalCashReceipts(capitalLedger), [capitalLedger]);
-  const capitalOpeningCreditAmt = useMemo(() => sumCapitalOpeningCredit(capitalLedger), [capitalLedger]);
-  const capitalOpeningDebtAmt = useMemo(() => sumCapitalOpeningObligation(capitalLedger), [capitalLedger]);
-  const capitalDebtAmt = capitalStandingDebt(capitalBalance.balance_eur);
-  const capitalOverpayAmt = Math.max(
-    capitalStandingOverpay(capitalBalance.balance_eur),
-    capitalOpeningCreditAmt,
+  const capitalFinanceLedger = useMemo(
+    () =>
+      capitalLedger.map((row) => ({
+        id: row.id,
+        created_at: row.created_at,
+        kind: row.kind,
+        amount_eur: Number(row.amount_eur),
+        note:
+          row.note ||
+          (row.assessment_id ? assessmentTitles.get(row.assessment_id) ?? null : null),
+      })),
+    [capitalLedger, assessmentTitles],
   );
 
   function onFormChange() {
@@ -594,26 +580,38 @@ export function OwnerUtilities({
       idempotencyKeyRef.current = crypto.randomUUID();
     }
 
+    if (waterMeters.length > 1 && !meter?.id) {
+      setSubmitError(t('account.pickMeter'));
+      return;
+    }
     setSubmitting(true);
     try {
-      const { data, error } = await supabase.rpc('submit_water_reading', {
+      const rpcArgs: {
+        p_property_id: number;
+        p_current_value: number;
+        p_reading_date: string;
+        p_idempotency_key: string;
+        p_meter_id?: string;
+      } = {
         p_property_id: propertyId,
         p_current_value: normalized,
         p_reading_date: readingDate,
         p_idempotency_key: idempotencyKeyRef.current,
-      });
+      };
+      if (meter?.id) rpcArgs.p_meter_id = meter.id;
+      const { data, error } = await supabase.rpc('submit_water_reading', rpcArgs);
       if (error) {
         const code = mapSubmitWaterError(error.message ?? '');
         const map: Record<ReturnType<typeof mapSubmitWaterError>, string> = {
           noMeter: t('account.utilErrNoMeter'),
-          meterRequired: t('admin.errMeterRequired'),
+          meterRequired: t('account.pickMeter'),
           meterNotOnProperty: t('admin.errMeterNotOnProperty'),
           lower: t('account.utilErrLower'),
           datePrev: t('account.utilErrDatePrev'),
           future: t('account.utilErrFuture'),
           conflict: t('account.utilErrConflict'),
           disabled: t('account.utilErrDisabled'),
-          staffOnly: t('account.waterStaffOnly'),
+          staffOnly: t('account.metersStaffOnly'),
           generic: t('account.utilErrGeneric'),
         };
         setSubmitError(map[code]);
@@ -643,255 +641,174 @@ export function OwnerUtilities({
     }
   }
 
-  const waterCard = (
-    <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('account.utilWater')}</p>
-          {waterLoading ? (
-            <p className="mt-2 text-sm text-muted">{t('common.loading')}</p>
-          ) : meter ? (
-            <>
-              <p className="mt-1 text-sm text-secondary">
-                {t('account.utilMeterNo')}: <span className="font-medium text-foreground">{meter.meter_number}</span>
-              </p>
-              <p className="mt-0.5 text-sm text-secondary">
-                {t('account.utilInstalled')}:{' '}
-                <span className="font-medium text-foreground">
-                  {formatOwnerDate(meter.installed_at, dateLocale)}
-                </span>
-              </p>
-            </>
-          ) : (
-            <p className="mt-2 text-sm text-secondary">{t('account.utilNoMeter')}</p>
-          )}
-        </div>
-        {variant === 'finance' ? (
-          <BalanceBadge balance={Number(waterBalance.balance_eur)} loading={waterLoading} />
+  const lastAcceptedLabel = lastActive
+    ? `${formatM3(Number(lastActive.current_value), locale)} ${t('account.m3')} · ${formatOwnerDate(lastActive.reading_date, dateLocale)}`
+    : '—';
+
+  const waterStaffOnly = waterMode === 'staff_only';
+  const waterCanSubmit = waterMeters.length > 0 && waterMode === 'owner_and_staff' && meter != null;
+  const waterShowHistory = !guestMode && waterMeters.length > 0;
+
+  const waterMeterCards =
+    waterLoading ? null : waterMeters.length === 0 ? (
+      <OwnerMeterIdentityCard
+        title={t('account.meterLabel')}
+        emptyMessage={t('account.meterUnassigned')}
+      />
+    ) : waterMeters.length === 1 ? (
+      <OwnerMeterIdentityCard
+        title={t('account.meterLabel')}
+        meterNumber={String(waterMeters[0]!.meter_number ?? '').trim() || null}
+        emptyMessage={t('account.meterUnassigned')}
+        footnote={waterStaffOnly ? t('account.metersStaffOnly') : null}
+      />
+    ) : (
+      <div className="space-y-2">
+        {waterMeters.length > 1 ? (
+          <p className="text-xs text-secondary">{t('account.pickMeter')}</p>
         ) : null}
+        <div className="grid gap-2 sm:grid-cols-2">
+          {waterMeters.map((m) => {
+            const num = String(m.meter_number ?? '').trim();
+            return (
+              <OwnerMeterIdentityCard
+                key={m.id}
+                title={t('account.meterLabel')}
+                meterNumber={num || null}
+                emptyMessage={t('account.meterUnassigned')}
+                selected={selectedWaterMeterId === m.id}
+                onSelect={() => {
+                  onFormChange();
+                  setSelectedWaterMeterId(m.id);
+                  setSubmitError(null);
+                  setSuccess(null);
+                }}
+                footnote={
+                  waterStaffOnly && selectedWaterMeterId === m.id
+                    ? t('account.metersStaffOnly')
+                    : null
+                }
+              />
+            );
+          })}
+        </div>
       </div>
+    );
 
-      {meter && !waterLoading && variant === 'finance' && (
-        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-            <div className="text-[11px] text-muted">
-              {previousIsInitial ? t('account.utilInitial') : t('account.utilLastReading')}
-            </div>
-            <div className="mt-1 text-lg font-semibold text-foreground">{formatM3(lastCurrent ?? previousDisplay, locale)} {t('account.m3')}</div>
-            <div className="mt-0.5 text-[11px] text-muted">
-              {lastActive
-                ? formatOwnerDate(lastActive.reading_date, dateLocale)
-                : t('account.utilInitialHint')}
-            </div>
-          </div>
-          <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-            <div className="text-[11px] text-muted">{t('account.utilTariff')}</div>
-            <div className="mt-1 text-lg font-semibold text-foreground">
-              {tariff ? Number(tariff.price_eur_per_m3).toFixed(2) : '—'}
-            </div>
-            <div className="mt-0.5 text-[11px] text-muted">{t('account.perM3')}</div>
-          </div>
-          <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-            <div className="text-[11px] text-muted">{t('account.debt')}</div>
-            <div className={`mt-1 text-lg font-semibold ${waterBalance.balance_eur > 0 ? 'text-danger' : 'text-muted'}`}>
-              {formatEur(Math.max(0, Number(waterBalance.balance_eur)))}
-            </div>
-          </div>
-          <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-            <div className="text-[11px] text-muted">{t('account.overpay')}</div>
-            <div className={`mt-1 text-lg font-semibold ${waterBalance.balance_eur < 0 ? 'text-success' : 'text-muted'}`}>
-              {formatEur(Math.max(0, -Number(waterBalance.balance_eur)))}
-            </div>
-          </div>
-        </div>
-      )}
+  const waterCard = (
+    <div className="space-y-4">
+      {waterMeterCards}
 
-      {meter && !waterLoading && variant === 'meters' && (
-        <div className={meterKpiGridClass}>
-          <div className={meterKpiCardClass}>
-            <div className="text-[11px] text-muted">{t('account.utilLastReading')}</div>
-            <div className="mt-1 text-lg font-semibold text-foreground">
-              {lastActive ? `${formatM3(Number(lastActive.current_value), locale)} ${t('account.m3')}` : '—'}
+      {waterCanSubmit ? (
+        <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
+          <form onSubmit={handleSubmit} className="space-y-3">
+            <p className="text-sm font-semibold text-foreground">{t('account.utilSubmitTitleWater')}</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm text-secondary">
+                {t('account.utilCurrentM3')}
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.1"
+                  min={submitMin}
+                  required
+                  placeholder={t('account.utilReadingPlaceholder')}
+                  value={currentValue}
+                  onChange={(e) => {
+                    onFormChange();
+                    setCurrentValue(e.target.value);
+                  }}
+                  className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                />
+              </label>
+              <label className="block text-sm text-secondary">
+                {t('account.utilReadingDate')}
+                <input
+                  type="date"
+                  required
+                  max={today}
+                  value={readingDate}
+                  onChange={(e) => {
+                    onFormChange();
+                    setReadingDate(e.target.value);
+                  }}
+                  className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                />
+              </label>
             </div>
-            <div className="mt-0.5 text-[11px] text-muted">
-              {lastActive
-                ? formatOwnerDate(lastActive.reading_date, dateLocale)
-                : t('account.utilNoReadings')}
-            </div>
-          </div>
-          <div className={meterKpiCardClass}>
-            <div className="text-[11px] text-muted">
-              {previousIsInitial ? t('account.utilInitial') : t('account.previousReading')}
-            </div>
-            <div className="mt-1 text-lg font-semibold text-foreground">{formatM3(previousDisplay, locale)} {t('account.m3')}</div>
-            <div className="mt-0.5 text-[11px] text-muted">
-              {lastActive
-                ? formatOwnerDate(lastActive.reading_date, dateLocale)
-                : t('account.utilInitialHint')}
-            </div>
-          </div>
-          <div className={meterKpiCardClass}>
-            <div className="text-[11px] text-muted">{t('account.consumption')}</div>
-            <div className="mt-1 text-lg font-semibold text-foreground">
-              {lastActive ? `${formatM3(Number(lastActive.consumption_m3), locale)} ${t('account.m3')}` : '—'}
-            </div>
-          </div>
-          {!guestMode ? (
-          <div className={meterKpiCardClass}>
-            <div className="text-[11px] text-muted">{t('account.utilTariff')}</div>
-            <div className="mt-1 text-lg font-semibold text-foreground">
-              {tariff ? Number(tariff.price_eur_per_m3).toFixed(2) : '—'}
-            </div>
-            <div className="mt-0.5 text-[11px] text-muted">{t('account.perM3')}</div>
-          </div>
-          ) : null}
-          {!guestMode && onOpenFinance ? (
-            <MeterFinanceStatus
-              balance={Number(waterBalance.balance_eur)}
-              loading={waterBalanceLoading}
-              failed={waterBalanceFailed}
-              onOpenFinances={() => onOpenFinance('water')}
-            />
-          ) : null}
-        </div>
-      )}
-
-      {!meter && variant === 'meters' && !guestMode && onOpenFinance && (
-        <div className={meterKpiGridClass}>
-          <MeterFinanceStatus
-            balance={Number(waterBalance.balance_eur)}
-            loading={waterBalanceLoading}
-            failed={waterBalanceFailed}
-            onOpenFinances={() => onOpenFinance('water')}
-          />
-        </div>
-      )}
-
-      {meter && variant === 'meters' && waterMode === 'staff_only' && (
-        <p className="mt-5 rounded-xl border border-border bg-background px-3 py-3 text-sm text-secondary">
-          {t('account.waterStaffOnly')}
-        </p>
-      )}
-
-      {meter && variant === 'meters' && waterMode === 'owner_and_staff' && (
-        <form onSubmit={handleSubmit} className="mt-5 space-y-3">
-          <p className="text-sm font-medium text-foreground">{t('account.utilSubmitTitle')}</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-sm text-secondary">
-              {t('account.utilCurrentM3')}
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.1"
-                min={submitMin}
-                required
-                value={currentValue}
-                onChange={(e) => {
-                  onFormChange();
-                  setCurrentValue(e.target.value);
-                }}
-                className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-              />
-            </label>
-            <label className="block text-sm text-secondary">
-              {t('account.utilReadingDate')}
-              <input
-                type="date"
-                required
-                max={today}
-                value={readingDate}
-                onChange={(e) => {
-                  onFormChange();
-                  setReadingDate(e.target.value);
-                }}
-                className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-              />
-            </label>
-          </div>
-          {submitError && <p className="text-sm text-danger">{submitError}</p>}
-          {success && (
-            <div className="rounded-xl border border-accent/20 bg-accent-bg px-3 py-2 text-sm text-secondary">
-              <p className="font-medium text-accent">{t('account.utilSubmitOk')}</p>
-              {success.charge_created ? (
-                <p className="mt-1">
-                  {t('account.consumption')} {formatM3(Number(success.consumption_m3), locale)} {t('account.m3')}
-                  {' · '}
-                  {t('account.utilCharged')} {formatEur(Number(success.charge_amount_eur))}
-                </p>
-              ) : (
-                <p className="mt-1">{t('account.utilZeroCharge')}</p>
-              )}
-            </div>
-          )}
-          <button
-            type="submit"
-            disabled={submitting || serviceLocked}
-            className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
-          >
-            {submitting ? t('account.utilSubmitting') : t('account.utilSubmit')}
-          </button>
-        </form>
-      )}
-
-      {!guestMode && variant === 'meters' ? (
-        <div className="mt-6">
-          {waterLoading ? (
-            <p className="text-sm text-muted">{t('common.loading')}</p>
-          ) : (
-            <MeterReadingHistory
-              utility="water"
-              compact
-              emptyTitle={t('admin.noReadings')}
-              entries={buildWaterHistoryEntries(
-                readings as unknown as WaterHistoryInput[],
-                new Map(meter ? [[meter.id, meter.meter_number]] : []),
-              )}
-            />
-          )}
+            {submitError && <p className="text-sm text-danger">{submitError}</p>}
+            {success && (
+              <div className="rounded-xl border border-accent/20 bg-accent-bg px-3 py-2 text-sm text-secondary">
+                <p className="font-medium text-accent">{t('account.utilSubmitOk')}</p>
+                {success.charge_created ? (
+                  <p className="mt-1">
+                    {t('account.consumption')} {formatM3(Number(success.consumption_m3), locale)} {t('account.m3')}
+                    {' · '}
+                    {t('account.utilCharged')} {formatEur(Number(success.charge_amount_eur))}
+                  </p>
+                ) : (
+                  <p className="mt-1">{t('account.utilZeroCharge')}</p>
+                )}
+              </div>
+            )}
+            <button
+              type="submit"
+              disabled={submitting || serviceLocked || waterLoading || !meter}
+              className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
+            >
+              {submitting ? t('account.utilSubmitting') : t('account.utilSubmitShort')}
+            </button>
+            <p className="text-sm text-secondary">
+              {t('account.utilLastAcceptedReading', { value: waterLoading ? '…' : lastAcceptedLabel })}
+            </p>
+          </form>
         </div>
       ) : null}
-      {!guestMode && variant === 'finance' ? (
-      <div className="mt-6">
-        <p className="mb-2 text-[11px] uppercase tracking-wider text-muted">{t('account.utilHistory')}</p>
-        {waterLoading ? (
-          <p className="text-sm text-muted">{t('common.loading')}</p>
-        ) : readings.length === 0 ? (
-          <p className="text-sm text-secondary">{t('account.utilNoReadings')}</p>
-        ) : (
-          <div className="-mx-1 overflow-x-auto">
-            <table className="min-w-full text-left text-sm">
-              <thead className="text-[11px] uppercase tracking-wider text-muted">
-                <tr>
-                  <th className="px-2 py-1 font-medium">{t('account.utilColDate')}</th>
-                  <th className="px-2 py-1 font-medium">{t('account.previousReading')}</th>
-                  <th className="px-2 py-1 font-medium">{t('account.currentReading')}</th>
-                  <th className="px-2 py-1 font-medium">{t('account.consumption')}</th>
-                  <th className="px-2 py-1 font-medium">{t('account.utilTariff')}</th>
-                  <th className="px-2 py-1 font-medium">{t('account.utilCharged')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {readings.map((row) => {
-                  const reversed = row.status === 'reversed';
-                  return (
-                    <tr key={row.id} className={reversed ? 'text-muted' : 'text-secondary'}>
-                      <td className="whitespace-nowrap px-2 py-1.5">
-                        {formatOwnerDate(row.reading_date, dateLocale)}
-                        {reversed ? ` · ${t('account.utilReversed')}` : ''}
-                      </td>
-                      <td className="whitespace-nowrap px-2 py-1.5">{formatM3(Number(row.previous_value), locale)}</td>
-                      <td className="whitespace-nowrap px-2 py-1.5">{formatM3(Number(row.current_value), locale)}</td>
-                      <td className="whitespace-nowrap px-2 py-1.5">{formatM3(Number(row.consumption_m3), locale)}</td>
-                      <td className="whitespace-nowrap px-2 py-1.5">{Number(row.tariff_eur_per_m3).toFixed(2)}</td>
-                      <td className="whitespace-nowrap px-2 py-1.5">{formatEur(Number(row.charge_amount_eur))}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+
+      {waterMeters.length > 0 && waterStaffOnly && meter ? (
+        <div className="rounded-xl border border-border bg-surface px-5 py-4 md:px-6">
+          <p className="text-sm text-secondary">
+            {t('account.utilLastAcceptedReading', { value: waterLoading ? '…' : lastAcceptedLabel })}
+          </p>
+        </div>
+      ) : null}
+
+      {waterShowHistory ? (
+        <div className="overflow-hidden rounded-xl border border-border bg-surface">
+          <button
+            type="button"
+            className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left md:px-5"
+            onClick={() => setReadingHistoryOpen((v) => !v)}
+            aria-expanded={readingHistoryOpen}
+          >
+            <span className="text-sm font-semibold text-foreground">
+              {t('account.utilReadingHistoryWater')}
+            </span>
+            {readingHistoryOpen ? (
+              <ChevronUp className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+            )}
+          </button>
+          {readingHistoryOpen ? (
+            <div className="border-t border-border px-4 pb-4 pt-3 md:px-5">
+              {waterLoading ? (
+                <p className="text-sm text-muted">{t('common.loading')}</p>
+              ) : !meter && waterMeters.length > 1 ? (
+                <p className="text-sm text-secondary">{t('account.pickMeter')}</p>
+              ) : (
+                <OwnerMeterHistoryList
+                  rows={waterHistoryRows}
+                  emptyTitle={t('admin.noReadings')}
+                />
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {electricityEnabled ? (
+        <p className="text-xs text-muted">{t('account.metersSwitchToElectricity')}</p>
       ) : null}
     </div>
   );
@@ -902,339 +819,109 @@ export function OwnerUtilities({
 
   return (
     <div className="space-y-4">
-      {waterEnabled && financeTab === 'water' && (
-        <>
-          <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('account.financeTabWater')}</p>
-                <p className="mt-1 text-sm text-secondary">
-                  {t('account.utilTariff')}: {tariff ? `${Number(tariff.price_eur_per_m3).toFixed(2)} ${t('account.perM3')}` : '—'}
-                </p>
-              </div>
-              <BalanceBadge balance={Number(waterBalance.balance_eur)} loading={waterLoading} />
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-                <div className="text-[11px] text-muted">{t('account.utilCharged')}</div>
-                <div className="mt-1 text-lg font-semibold">{formatEur(Number(waterBalance.charged_eur))}</div>
-              </div>
-              <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-                <div className="text-[11px] text-muted">{t('account.utilPaid')}</div>
-                <div className="mt-1 text-lg font-semibold">{formatEur(Number(waterBalance.paid_eur))}</div>
-              </div>
-              <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-                <div className="text-[11px] text-muted">{t('account.debt')}</div>
-                <div className={`mt-1 text-lg font-semibold ${waterBalance.balance_eur > 0 ? 'text-danger' : 'text-muted'}`}>
-                  {formatEur(Math.max(0, Number(waterBalance.balance_eur)))}
-                </div>
-              </div>
-              <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-                <div className="text-[11px] text-muted">{t('account.overpay')}</div>
-                <div className={`mt-1 text-lg font-semibold ${waterBalance.balance_eur < 0 ? 'text-success' : 'text-muted'}`}>
-                  {formatEur(Math.max(0, -Number(waterBalance.balance_eur)))}
-                </div>
-              </div>
-            </div>
-          </div>
+      {waterEnabled && financeTab === 'water' ? (
+        <OwnerUtilityFinanceSummary
+          moduleLabel={t('account.financeTabWater')}
+          historyTitle={t('account.utilWaterFinanceHistory')}
+          balanceEur={Number(waterBalance.balance_eur)}
+          loading={waterLoading || waterBalanceLoading}
+          ledger={waterLedger}
+          emptyHistory={t('account.utilNoWaterLedger')}
+        />
+      ) : null}
 
-          <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
-            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('account.utilWaterOps')}</p>
-            <div className="mt-3">
-              {waterLoading ? (
-                <p className="text-sm text-muted">{t('common.loading')}</p>
-              ) : (
-                <LedgerList
-                  rows={waterLedger}
-                  empty={t('account.utilNoWaterLedger')}
-                  dateLocale={dateLocale}
-                  supabase={supabase}
-                  receiptModule="water"
-                />
-              )}
-            </div>
-          </div>
+      {electricityEnabled && financeTab === 'electricity' ? (
+        <OwnerUtilityFinanceSummary
+          moduleLabel={t('account.financeTabElectricity')}
+          historyTitle={t('account.utilElectricityFinanceHistory')}
+          balanceEur={Number(electricityBalance.balance_eur)}
+          loading={electricityLoading}
+          ledger={electricityLedger}
+          emptyHistory={t('account.utilNoElLedger')}
+        />
+      ) : null}
 
-          <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
-            <p className="mb-2 text-[11px] uppercase tracking-wider text-muted">{t('account.utilHistory')}</p>
-            {waterLoading ? (
-              <p className="text-sm text-muted">{t('common.loading')}</p>
-            ) : readings.length === 0 ? (
-              <p className="text-sm text-secondary">{t('account.utilNoReadings')}</p>
-            ) : (
-              <div className="-mx-1 overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <thead className="text-[11px] uppercase tracking-wider text-muted">
-                    <tr>
-                      <th className="px-2 py-1 font-medium">{t('account.utilColDate')}</th>
-                      <th className="px-2 py-1 font-medium">{t('account.consumption')}</th>
-                      <th className="px-2 py-1 font-medium">{t('account.utilCharged')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {readings.map((row) => (
-                      <tr key={row.id} className={row.status === 'reversed' ? 'text-muted' : 'text-secondary'}>
-                        <td className="whitespace-nowrap px-2 py-1.5">
-                          {formatOwnerDate(row.reading_date, dateLocale)}
-                          {row.status === 'reversed' ? ` · ${t('account.utilReversed')}` : ''}
-                        </td>
-                        <td className="whitespace-nowrap px-2 py-1.5">{formatM3(Number(row.consumption_m3), locale)} {t('account.m3')}</td>
-                        <td className="whitespace-nowrap px-2 py-1.5">{formatEur(Number(row.charge_amount_eur))}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </>
-      )}
+      {capitalEnabled && financeTab === 'capital' ? (
+        <div className="space-y-4">
+          <OwnerUtilityFinanceSummary
+            moduleLabel={t('account.financeTabCapital')}
+            historyTitle={t('account.utilCapitalFinanceHistory')}
+            balanceEur={Number(capitalBalance.balance_eur)}
+            loading={capitalLoading}
+            ledger={capitalFinanceLedger}
+            emptyHistory={t('account.utilFinanceOpsEmpty')}
+          />
 
-      {electricityEnabled && financeTab === 'electricity' && (
-        <>
-          <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('account.financeTabElectricity')}</p>
-              </div>
-              <BalanceBadge balance={Number(electricityBalance.balance_eur)} loading={electricityLoading} />
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-                <div className="text-[11px] text-muted">{t('account.utilCharged')}</div>
-                <div className="mt-1 text-lg font-semibold">{formatEur(Number(electricityBalance.charged_eur))}</div>
-              </div>
-              <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-                <div className="text-[11px] text-muted">{t('account.utilPaid')}</div>
-                <div className="mt-1 text-lg font-semibold">{formatEur(Number(electricityBalance.paid_eur))}</div>
-              </div>
-              <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-                <div className="text-[11px] text-muted">{t('account.debt')}</div>
-                <div className={`mt-1 text-lg font-semibold ${electricityBalance.balance_eur > 0 ? 'text-danger' : 'text-muted'}`}>
-                  {formatEur(Math.max(0, Number(electricityBalance.balance_eur)))}
-                </div>
-              </div>
-              <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-                <div className="text-[11px] text-muted">{t('account.overpay')}</div>
-                <div className={`mt-1 text-lg font-semibold ${electricityBalance.balance_eur < 0 ? 'text-success' : 'text-muted'}`}>
-                  {formatEur(Math.max(0, -Number(electricityBalance.balance_eur)))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
-            <p className="mb-2 text-[11px] uppercase tracking-wider text-muted">{t('account.elChargeHistory')}</p>
-            {electricityLoading ? (
-              <p className="text-sm text-muted">{t('common.loading')}</p>
-            ) : electricityCharges.length === 0 ? (
-              <p className="text-sm text-secondary">{t('account.utilNoReadings')}</p>
-            ) : (
-              <div className="-mx-1 overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <thead className="text-[11px] uppercase tracking-wider text-muted">
-                    <tr>
-                      <th className="px-2 py-1 font-medium">{t('account.utilColDate')}</th>
-                      <th className="px-2 py-1 font-medium">{t('account.elConsDay')}</th>
-                      <th className="px-2 py-1 font-medium">{t('account.elConsNight')}</th>
-                      <th className="px-2 py-1 font-medium">{t('account.elTariffDay')}</th>
-                      <th className="px-2 py-1 font-medium">{t('account.elTariffNight')}</th>
-                      <th className="px-2 py-1 font-medium">{t('account.utilCharged')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {electricityCharges.map((row) => (
-                      <tr key={row.id} className="text-secondary">
-                        <td className="whitespace-nowrap px-2 py-1.5">{formatOwnerDate(row.reading_date, dateLocale)}</td>
-                        <td className="whitespace-nowrap px-2 py-1.5">{formatKwh(Number(row.consumption_day), locale)}</td>
-                        <td className="whitespace-nowrap px-2 py-1.5">{formatKwh(Number(row.consumption_night), locale)}</td>
-                        <td className="whitespace-nowrap px-2 py-1.5">{formatElectricityTariff(Number(row.day_tariff_eur_per_kwh), locale)}</td>
-                        <td className="whitespace-nowrap px-2 py-1.5">{formatElectricityTariff(Number(row.night_tariff_eur_per_kwh), locale)}</td>
-                        <td className="whitespace-nowrap px-2 py-1.5">{formatEur(Number(row.total_amount_eur))}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
-            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('account.elOpsHistory')}</p>
-            <div className="mt-3">
-              {electricityLoading ? (
-                <p className="text-sm text-muted">{t('common.loading')}</p>
-              ) : (
-                <LedgerList
-                  rows={electricityLedger}
-                  empty={t('account.utilNoElLedger')}
-                  dateLocale={dateLocale}
-                  supabase={supabase}
-                  receiptModule="electricity"
-                />
-              )}
-            </div>
-          </div>
-        </>
-      )}
-
-      {capitalEnabled && financeTab === 'capital' && (
-        <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('account.financeTabCapital')}</p>
-            <p className="mt-1 text-sm text-secondary">{t('account.utilCapitalHint')}</p>
-          </div>
-          <BalanceBadge balance={Number(capitalBalance.balance_eur)} loading={capitalLoading} />
-        </div>
-
-        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-            <div className="text-[11px] text-muted">{t('account.utilCharged')}</div>
-            <div className="mt-1 text-lg font-semibold" data-capital-kpi="charged">
-              {formatEur(Number(capitalBalance.charged_eur))}
-            </div>
-            {capitalOpeningDebtAmt > 0 ? (
-              <p className="mt-0.5 text-[10px] text-muted">
-                {t('account.utilCapitalOpeningIncl', { amount: formatEur(capitalOpeningDebtAmt) })}
-              </p>
-            ) : null}
-          </div>
-          <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-            <div className="text-[11px] text-muted">{t('account.utilCashReceipts')}</div>
-            <div className="mt-1 text-lg font-semibold" data-capital-kpi="cash">
-              {formatEur(capitalCashReceipts)}
-            </div>
-          </div>
-          <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-            <div className="text-[11px] text-muted">{t('account.debt')}</div>
-            <div
-              className={`mt-1 text-lg font-semibold ${capitalDebtAmt > 0 ? 'text-danger' : 'text-muted'}`}
-              data-capital-kpi="balance"
-            >
-              {formatEur(capitalDebtAmt)}
-            </div>
-          </div>
-          <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-            <div className="text-[11px] text-muted">{t('account.overpay')}</div>
-            <div
-              className={`mt-1 text-lg font-semibold ${capitalOverpayAmt > 0 ? 'text-success' : 'text-muted'}`}
-              data-capital-kpi="overpay"
-            >
-              {formatEur(capitalOverpayAmt)}
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-5">
-          <p className="mb-2 text-[11px] uppercase tracking-wider text-muted">{t('account.utilAssessments')}</p>
-          {capitalLoading ? (
-            <p className="text-sm text-muted">{t('common.loading')}</p>
-          ) : assessments.length === 0 ? (
-            <p className="text-sm text-secondary">{t('account.utilNoCapital')}</p>
-          ) : (
-            <div className="space-y-2">
-              {assessments.map((a) => {
-                const docDate = capitalAssessmentDocumentDate({
-                  decision_date: a.decision_date,
-                  title: a.title,
-                });
-                return (
-                  <div key={a.id} className="rounded-xl border border-border bg-background px-3 py-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-foreground">{a.title}</p>
-                        {a.description ? <p className="mt-0.5 text-xs text-secondary">{a.description}</p> : null}
-                        <p className="mt-1 text-xs text-muted">
-                          {docDate ? `${t('account.utilDecision')}: ${formatOwnerDate(docDate, dateLocale)}` : ''}
-                          {docDate && a.due_date ? ' · ' : ''}
-                          {a.due_date ? `${t('account.utilDue')}: ${formatOwnerDate(a.due_date, dateLocale)}` : ''}
-                          {(docDate || a.due_date) ? ' · ' : ''}
-                          {labelAssessmentStatus(a.status, t)}
-                        </p>
+          {!capitalLoading && assessments.length > 0 ? (
+            <div className="overflow-hidden rounded-xl border border-border bg-surface">
+              <button
+                type="button"
+                className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left md:px-5"
+                onClick={() => setCapitalDecisionsOpen((v) => !v)}
+                aria-expanded={capitalDecisionsOpen}
+              >
+                <span className="text-sm font-semibold text-foreground">
+                  {t('account.utilAssessments')}
+                </span>
+                {capitalDecisionsOpen ? (
+                  <ChevronUp className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+                )}
+              </button>
+              {capitalDecisionsOpen ? (
+                <div className="space-y-2 border-t border-border px-4 pb-4 pt-3 md:px-5">
+                  {assessments.map((a) => {
+                    const docDate = capitalAssessmentDocumentDate({
+                      decision_date: a.decision_date,
+                      title: a.title,
+                    });
+                    return (
+                      <div key={a.id} className="rounded-xl border border-border bg-background px-3 py-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-foreground">{a.title}</p>
+                            {a.description ? (
+                              <p className="mt-0.5 text-xs text-secondary">{a.description}</p>
+                            ) : null}
+                            <p className="mt-1 text-xs text-muted">
+                              {docDate
+                                ? `${t('account.utilDecision')}: ${formatOwnerDate(docDate, dateLocale)}`
+                                : ''}
+                              {docDate && a.due_date ? ' · ' : ''}
+                              {a.due_date
+                                ? `${t('account.utilDue')}: ${formatOwnerDate(a.due_date, dateLocale)}`
+                                : ''}
+                              {docDate || a.due_date ? ' · ' : ''}
+                              {labelAssessmentStatus(a.status, t)}
+                            </p>
+                          </div>
+                          {chargesByAssessment.has(a.id) ? (
+                            <p className="text-sm font-semibold text-foreground">
+                              {formatEur(chargesByAssessment.get(a.id) ?? 0)}
+                            </p>
+                          ) : null}
+                        </div>
                       </div>
-                      {chargesByAssessment.has(a.id) ? (
-                        <p className="text-sm font-semibold text-foreground">
-                          {formatEur(chargesByAssessment.get(a.id) ?? 0)}
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
-          )}
+          ) : null}
         </div>
+      ) : null}
 
-        <div className="mt-5">
-          <p className="mb-2 text-[11px] uppercase tracking-wider text-muted">{t('account.utilCapitalOps')}</p>
-          {capitalLoading ? (
-            <p className="text-sm text-muted">{t('common.loading')}</p>
-          ) : (
-            <LedgerList
-              rows={capitalLedger}
-              titles={assessmentTitles}
-              empty={t('account.utilNoCapital')}
-              dateLocale={dateLocale}
-              supabase={supabase}
-              receiptModule="capital_repair"
-            />
-          )}
-        </div>
-      </div>
-      )}
-
-      {internetEnabled && financeTab === 'internet' && (
-        <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
-                {t('account.financeTabInternet')}
-              </p>
-              <p className="mt-1 text-sm text-secondary">{t('account.utilInternetHint')}</p>
-            </div>
-            <BalanceBadge balance={Number(internetBalance.balance_eur)} loading={internetLoading} />
-          </div>
-
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-              <div className="text-[11px] text-muted">{t('account.utilCharged')}</div>
-              <div className="mt-1 text-lg font-semibold">{formatEur(Number(internetBalance.charged_eur))}</div>
-            </div>
-            <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-              <div className="text-[11px] text-muted">{t('account.utilPaid')}</div>
-              <div className="mt-1 text-lg font-semibold">{formatEur(Number(internetBalance.paid_eur))}</div>
-            </div>
-            <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-              <div className="text-[11px] text-muted">{t('account.debt')}</div>
-              <div className={`mt-1 text-lg font-semibold ${internetBalance.balance_eur > 0 ? 'text-danger' : 'text-muted'}`}>
-                {formatEur(Math.max(0, Number(internetBalance.balance_eur)))}
-              </div>
-            </div>
-            <div className={`${compactKpiAlignClass} rounded-xl bg-background px-3 py-3`}>
-              <div className="text-[11px] text-muted">{t('account.overpay')}</div>
-              <div className={`mt-1 text-lg font-semibold ${internetBalance.balance_eur < 0 ? 'text-success' : 'text-muted'}`}>
-                {formatEur(Math.max(0, -Number(internetBalance.balance_eur)))}
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-5">
-            <p className="mb-2 text-[11px] uppercase tracking-wider text-muted">{t('account.utilInternetOps')}</p>
-            {internetLoading ? (
-              <p className="text-sm text-muted">{t('common.loading')}</p>
-            ) : (
-              <LedgerList
-                rows={internetLedger}
-                empty={t('account.utilNoInternet')}
-                dateLocale={dateLocale}
-                supabase={supabase}
-                receiptModule="internet"
-              />
-            )}
-          </div>
-        </div>
-      )}
+      {internetEnabled && financeTab === 'internet' ? (
+        <OwnerUtilityFinanceSummary
+          moduleLabel={t('account.financeTabInternet')}
+          historyTitle={t('account.utilInternetFinanceHistory')}
+          balanceEur={Number(internetBalance.balance_eur)}
+          loading={internetLoading}
+          ledger={internetLedger}
+          emptyHistory={t('account.utilFinanceOpsEmpty')}
+        />
+      ) : null}
     </div>
   );
 }

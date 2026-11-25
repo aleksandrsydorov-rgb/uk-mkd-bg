@@ -137,6 +137,16 @@ export function evaluateNotificationPolicy(input: PolicyEvalInput): PolicyDecisi
   const mode = personal.mode || DEFAULT_OWNER_STAFF_NOTIFICATION_MODE;
 
   if (!security) {
+    // Mute all optional notifications (including daily digest routing).
+    if (mode === 'NONE') {
+      return {
+        allow: false,
+        channel: 'none',
+        reason: 'personal_none',
+        suppressed: true,
+      };
+    }
+
     if (mode === 'INFORMATIONAL_OFF' && ev.importance === 'informational') {
       if (!(input.isAdminControlledTest && ev.eventKey === 'email_test')) {
         return {

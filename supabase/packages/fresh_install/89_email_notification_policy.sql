@@ -54,7 +54,7 @@ using (public.has_staff_role('администрация'));
 create table if not exists public.email_user_notification_prefs (
   user_id uuid primary key references auth.users (id) on delete cascade,
   mode text not null default 'ALL'
-    check (mode in ('ALL', 'IMPORTANT_ONLY', 'DAILY_DIGEST', 'CUSTOM', 'INFORMATIONAL_OFF')),
+    check (mode in ('ALL', 'IMPORTANT_ONLY', 'DAILY_DIGEST', 'CUSTOM', 'INFORMATIONAL_OFF', 'NONE')),
   role_hint text null
     check (role_hint is null or role_hint in ('admin', 'staff', 'owner')),
   updated_at timestamptz not null default now()
@@ -410,7 +410,7 @@ begin
   if v_uid is null then
     raise exception 'set_my_notification_prefs: not authenticated' using errcode = '28000';
   end if;
-  if v_mode not in ('ALL', 'IMPORTANT_ONLY', 'DAILY_DIGEST', 'CUSTOM', 'INFORMATIONAL_OFF') then
+  if v_mode not in ('ALL', 'IMPORTANT_ONLY', 'DAILY_DIGEST', 'CUSTOM', 'INFORMATIONAL_OFF', 'NONE') then
     raise exception 'set_my_notification_prefs: invalid mode' using errcode = '22023';
   end if;
   if v_role is not null and v_role not in ('admin', 'staff', 'owner') then

@@ -81,9 +81,10 @@ describe('EML-3 · three-level policy', () => {
     expect(security.channel).toBe('immediate');
   });
 
-  it('supports five personal modes including digest and custom', () => {
+  it('supports six personal modes including digest, custom, and none', () => {
     const complex = emptyComplex();
     const informational = 'meeting_published';
+    const important = 'ticket_status_decided';
 
     expect(
       evaluateNotificationPolicy({
@@ -123,6 +124,22 @@ describe('EML-3 · three-level policy', () => {
     });
     expect(all.allow).toBe(true);
     expect(all.channel).toBe('immediate');
+
+    const noneOptional = evaluateNotificationPolicy({
+      eventKey: important,
+      complex,
+      personal: { mode: 'NONE', eventOverrides: {} },
+    });
+    expect(noneOptional.allow).toBe(false);
+    expect(noneOptional.reason).toBe('personal_none');
+
+    const noneSecurity = evaluateNotificationPolicy({
+      eventKey: 'pb1_invite_create',
+      complex,
+      personal: { mode: 'NONE', eventOverrides: {} },
+    });
+    expect(noneSecurity.allow).toBe(true);
+    expect(noneSecurity.channel).toBe('immediate');
   });
 
   it('marks complex-disabled events in effective preview', () => {

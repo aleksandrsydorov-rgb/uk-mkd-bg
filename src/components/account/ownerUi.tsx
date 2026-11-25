@@ -77,22 +77,34 @@ export function OwnerWorkPanel({
   children,
   className = '',
   footer,
+  /** Stretch body for chat / fill layouts without changing outer chrome. */
+  fillHeight = false,
 }: {
   tabs?: ReactNode;
   children: ReactNode;
   className?: string;
   footer?: ReactNode;
+  fillHeight?: boolean;
 }) {
   return (
     <div
-      className={`overflow-hidden rounded-2xl border border-border bg-surface ${className}`}
+      className={`overflow-hidden rounded-2xl border border-border bg-surface ${
+        fillHeight ? 'flex min-h-0 flex-1 flex-col' : ''
+      } ${className}`}
     >
       {tabs ? (
-        <div className="border-b border-border px-3 pt-2 sm:px-4">{tabs}</div>
+        <div className={`shrink-0 px-3 pt-3 sm:px-4 sm:pt-4`}>{tabs}</div>
       ) : null}
-      <div className="px-3 py-4 sm:px-5 sm:py-5">{children}</div>
+      {/* Same horizontal inset for every tab; gap below tabs replaces the old border-b rule. */}
+      <div
+        className={`px-3 sm:px-5 ${tabs ? 'pb-4 pt-3 sm:pb-5 sm:pt-4' : 'py-4 sm:py-5'} ${
+          fillHeight ? 'flex min-h-0 flex-1 flex-col' : ''
+        }`}
+      >
+        {children}
+      </div>
       {footer ? (
-        <div className="border-t border-border px-3 py-3 sm:px-5">{footer}</div>
+        <div className="shrink-0 border-t border-border px-3 py-3 sm:px-5">{footer}</div>
       ) : null}
     </div>
   );

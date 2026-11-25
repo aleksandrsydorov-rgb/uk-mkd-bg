@@ -8,7 +8,7 @@ import { SignedStorageLink } from '@/components/SignedStorageMedia';
 import { ChatMedia } from '@/components/ChatMedia';
 import { expensePhotoUrls } from '@/lib/expenses';
 import { formatEur } from '@/lib/utilities';
-import { announcementGroup, chatDayLabel, formatOwnerDate, formatOwnerDateTime } from '@/lib/ownerFormat';
+import { announcementGroup, chatDayLabel, formatOwnerDateTime } from '@/lib/ownerFormat';
 import {
   CompactCard,
   EmptyState,
@@ -21,7 +21,7 @@ import {
 import { AppFilePicker } from '@/components/ui/AppFilePicker';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 
-export type ManagementTab = 'заявки' | 'объявления' | 'расходы' | 'чат';
+export type ManagementTab = 'заявки' | 'объявления' | 'расходы' | 'чат' | 'опросы';
 
 type Apt = {
   id: number;
@@ -84,6 +84,8 @@ function requestHuman(status: string | null | undefined, t: (k: string) => strin
   return t('account.reqStNew');
 }
 
+const EXPENSE_PAGE_SIZE = 20;
+
 export function OwnerManagement({
   tab,
   onTab,
@@ -104,6 +106,10 @@ export function OwnerManagement({
   chatEnabled = true,
   expensesEnabled = true,
   expensesOnly = false,
+  /** When true, parent owns the tab bar (Связь и новости) — no inner PillTabs/header. */
+  embedded = false,
+  /** Parent owns the year control (shared across Работа УК tabs). */
+  hideYearPicker = false,
   guestContext = false,
   guestRelationLabel = null,
 }: {
@@ -126,6 +132,8 @@ export function OwnerManagement({
   expensesEnabled?: boolean;
   /** Standalone «Работа УК» — only published expenses, no composite tabs. */
   expensesOnly?: boolean;
+  embedded?: boolean;
+  hideYearPicker?: boolean;
   guestContext?: boolean;
   guestRelationLabel?: string | null;
   chat: {
@@ -149,6 +157,8 @@ export function OwnerManagement({
   const [reqFilter, setReqFilter] = useState<'active' | 'done' | 'all'>('active');
   const [openReq, setOpenReq] = useState<number | null>(null);
   const [openAnn, setOpenAnn] = useState<number | null>(null);
+  const [openExpenseId, setOpenExpenseId] = useState<number | null>(null);
+  const [expenseVisibleCount, setExpenseVisibleCount] = useState(EXPENSE_PAGE_SIZE);
   const [jumpNew, setJumpNew] = useState(false);
   const stickRef = useRef(true);
   const prevChatLen = useRef(chat.messages.length);
@@ -160,6 +170,13 @@ export function OwnerManagement({
   const yearGroup = expensesByYear.get(expenseYear);
   const yearItems = yearGroup?.items ?? [];
   const yearTotal = yearGroup?.total ?? 0;
+  const visibleExpenses = yearItems.slice(0, expenseVisibleCount);
+  const hasMoreExpenses = yearItems.length > expenseVisibleCount;
+
+  useEffect(() => {
+    setExpenseVisibleCount(EXPENSE_PAGE_SIZE);
+    setOpenExpenseId(null);
+  }, [expenseYear]);
 
   useEffect(() => {
     if (tab !== 'чат') return;
@@ -218,7 +235,7 @@ export function OwnerManagement({
 
   return (
     <div className={tab === 'чат' && !expensesOnly ? 'flex min-h-0 flex-1 flex-col' : 'space-y-4'}>
-      {!expensesOnly ? (
+      {!expensesOnly && !embedded ? (
         <div className={tab === 'чат' ? 'shrink-0 space-y-3' : 'space-y-3'}>
           <SectionHeader title={t('account.mgmtTitle')} secondary={t('account.mgmtLead')} />
           {tabs.length > 0 ? <PillTabs items={tabs} value={tab} onChange={onTab} /> : null}
@@ -256,12 +273,6 @@ export function OwnerManagement({
                   : reqFilter === 'active'
                     ? t('account.noActiveReqs')
                     : t('account.noRequestsYet')
-              }
-              text={requests.length === 0 ? t('account.reqEmptyHint') : undefined}
-              action={
-                requests.length === 0 ? (
-                <PrimaryButton onClick={() => onRequestFormOpen(true)}>{t('account.createRequestPlus')}</PrimaryButton>
-                ) : undefined
               }
             />
           ) : (
@@ -346,46 +357,82 @@ export function OwnerManagement({
 
       {showExpenses ? (
         <div className="space-y-3">
-          <SectionHeader title={t('account.expensesTitle')} secondary={t('account.expLead')} />
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="rounded-xl border border-border bg-surface px-4 py-3">
-              <p className="text-xs text-muted">{expenseYear}</p>
-              <p className="mt-1 text-[11px] text-secondary">{t('account.expTotal')}</p>
-              <p className="text-lg font-semibold tabular-nums">{formatEur(yearTotal)}</p>
-              <p className="mt-1 text-[11px] text-secondary">{t('account.expCount')}</p>
-              <p className="text-sm tabular-nums text-foreground">{yearItems.length}</p>
+          {!hideYearPicker ? (
+            <div className="flex flex-wrap justify-end">
+              <PillTabs
+                aria-label={t('account.budgetYear')}
+                items={expenseYears.map((y) => ({ id: String(y), label: String(y) }))}
+                value={String(expenseYear)}
+                onChange={(id) => onExpenseYear(Number(id))}
+              />
             </div>
-            <PillTabs
-              items={expenseYears.map((y) => ({ id: String(y), label: String(y) }))}
-              value={String(expenseYear)}
-              onChange={(id) => onExpenseYear(Number(id))}
-            />
-          </div>
+          ) : null}
           {yearItems.length === 0 ? (
-            <EmptyState title={t('account.noExpensesYear', { year: expenseYear })} text={t('account.expEmptyHint')} />
+            <EmptyState title={t('account.noExpensesYear', { year: expenseYear })} />
           ) : (
-            yearItems.map((e) => {
-              const photos = expensePhotoUrls(e);
-              return (
-                <CompactCard key={e.id}>
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <p className="font-medium text-foreground">{e.title?.trim() || '—'}</p>
-                    <p className="font-semibold tabular-nums">{formatEur(Number(e.amount))}</p>
-                  </div>
-                  <p className="mt-1 text-xs text-muted">{formatOwnerDate(e.expense_date, dateLocale)}</p>
-                  {photos.length > 0 ? (
-                    <div className="mt-2 space-y-1">
-                      <p className="text-xs text-secondary">
-                        {photos.some((u) => /\.pdf($|\?)/i.test(u))
-                          ? t('account.openReceipt')
-                          : t('account.openPhotos')}
-                      </p>
-                      <ExpensePhotoStrip urls={photos} size="sm" />
-                    </div>
-                  ) : null}
-                </CompactCard>
-              );
-            })
+            <div className="overflow-hidden rounded-xl border border-border">
+              <ul className="divide-y divide-border">
+                {visibleExpenses.map((e) => {
+                  const photos = expensePhotoUrls(e);
+                  const open = openExpenseId === e.id;
+                  const hasDetails = photos.length > 0;
+                  const rowClass = 'flex w-full items-baseline gap-3 px-3 py-2.5 text-left';
+                  const rowBody = (
+                    <>
+                      <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                        {e.title?.trim() || '—'}
+                      </span>
+                      <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
+                        {formatEur(Number(e.amount))}
+                      </span>
+                    </>
+                  );
+                  return (
+                    <li key={e.id}>
+                      {hasDetails ? (
+                        <button
+                          type="button"
+                          className={`${rowClass} hover:bg-hover/60`}
+                          onClick={() => setOpenExpenseId(open ? null : e.id)}
+                          aria-expanded={open}
+                        >
+                          {rowBody}
+                        </button>
+                      ) : (
+                        <div className={rowClass}>{rowBody}</div>
+                      )}
+                      {open && hasDetails ? (
+                        <div className="space-y-1 border-t border-border/70 bg-surface-secondary/30 px-3 py-2">
+                          <p className="text-xs text-secondary">
+                            {photos.some((u) => /\.pdf($|\?)/i.test(u))
+                              ? t('account.openReceipt')
+                              : t('account.openPhotos')}
+                          </p>
+                          <ExpensePhotoStrip urls={photos} size="sm" />
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              {hasMoreExpenses ? (
+                <div className="border-t border-border px-3 py-2">
+                  <TextLinkButton
+                    onClick={() => setExpenseVisibleCount((n) => n + EXPENSE_PAGE_SIZE)}
+                  >
+                    {t('account.expShowMore')}
+                  </TextLinkButton>
+                </div>
+              ) : null}
+              <div className="flex items-baseline justify-between gap-3 border-t border-border bg-surface-secondary/50 px-3 py-2.5">
+                <span className="text-sm font-semibold text-foreground">
+                  {t('account.expTotalForYear', { year: expenseYear })}
+                </span>
+                <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
+                  {formatEur(yearTotal)}
+                </span>
+              </div>
+            </div>
           )}
         </div>
       ) : null}

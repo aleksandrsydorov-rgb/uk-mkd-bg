@@ -24,7 +24,7 @@ import {
 } from '@/lib/propertyBook';
 import { formatOwnerDate } from '@/lib/ownerFormat';
 import { ownerVisibleError } from '@/lib/ownerError';
-import { OwnerField, PillTabs } from '@/components/account/ownerUi';
+import { OwnerField } from '@/components/account/ownerUi';
 import type { Database } from '@/lib/database.types';
 import { useEffect, useState, type ReactNode } from 'react';
 
@@ -80,8 +80,7 @@ export function OwnerApartment({
   listingSaving,
   listingError = null,
   clarification,
-  initialTab = 'object',
-  onTabChange,
+  tab = 'object',
   onReportChange,
   onUpdateListing,
   onClarifyContact,
@@ -105,8 +104,8 @@ export function OwnerApartment({
     ownerCanComplete: boolean;
     ownerIssues: Array<{ code?: string; field?: string }>;
   } | null;
-  initialTab?: AptTab;
-  onTabChange?: (tab: AptTab) => void;
+  /** Active apartment sub-tab; controlled by the parent shell. */
+  tab?: AptTab;
   onReportChange: (message: string) => Promise<void>;
   onUpdateListing: (next: 'в собственности' | 'на продаже') => void;
   onClarifyContact?: (patch: {
@@ -121,7 +120,6 @@ export function OwnerApartment({
   transferPanel?: ReactNode;
 }) {
   const { t, locale, dateLocale } = useI18n();
-  const [tab, setTab] = useState<AptTab>(initialTab);
   const [changeOpen, setChangeOpen] = useState(false);
   const [changeText, setChangeText] = useState('');
   const [changeSaving, setChangeSaving] = useState(false);
@@ -142,10 +140,6 @@ export function OwnerApartment({
 
   const apartmentIdeal = formatIdealPartsPercent(property.ideal_parts_percent, locale);
   const myBookOwner = bookOwnerForEmail(people, sessionEmail);
-
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab, property.id]);
 
   useEffect(() => {
     setChangeOpen(false);
@@ -264,15 +258,6 @@ export function OwnerApartment({
     })),
   ];
 
-  const tabs: { id: AptTab; label: string }[] = [
-    { id: 'object', label: t('book.tabObject') },
-    { id: 'people', label: t('book.tabOwners') },
-    { id: 'residency', label: t('book.tabResidency') },
-    { id: 'animals', label: t('book.tabAnimals') },
-    { id: 'guests', label: t('book.tabGuestAccess') },
-    { id: 'transfer', label: t('book.tabOwnerChange') },
-  ];
-
   function isTechnicalContactEmail(email: string | null | undefined) {
     const e = (email ?? '').trim().toLowerCase();
     if (!e) return true;
@@ -345,11 +330,6 @@ export function OwnerApartment({
     return formatOwnerDate(raw, dateLocale);
   }
 
-  function selectTab(next: AptTab) {
-    setTab(next);
-    onTabChange?.(next);
-  }
-
   async function submitChange(e: React.FormEvent) {
     e.preventDefault();
     const msg = changeText.trim();
@@ -371,11 +351,14 @@ export function OwnerApartment({
   }
 
   return (
-    <div className="space-y-3">
-      <PillTabs aria-label={t('account.apt')} items={tabs} value={tab} onChange={selectTab} />
-
-      <div role="tabpanel" className="min-w-0">
-        {tab === 'object' ? (
+    <div className="min-w-0">
+      {/* Keep every panel mounted so forms (esp. owner transfer) retain values and focus. */}
+      <div
+        role="tabpanel"
+        id="apt-panel-object"
+        hidden={tab !== 'object'}
+        className="min-w-0"
+      >
           <div className="space-y-3">
             <section className="rounded-xl border border-border bg-background p-4 md:p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -577,102 +560,117 @@ export function OwnerApartment({
               </div>
             ) : null}
           </div>
-        ) : null}
+      </div>
 
-        {tab === 'people' ? (
-          ownerCards.length === 0 ? (
-            <p className="text-sm text-secondary">{t('book.ownersEmpty')}</p>
-          ) : (
-            <div className="grid gap-3">
-              {ownerCards.map((card) => (
-                <article
-                  key={card.key}
-                  className="space-y-3 rounded-xl border border-border bg-background px-4 py-3"
-                >
-                  <dl className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <dt className="text-xs text-muted">{t('book.ownerFullName')}</dt>
-                      <dd className="mt-0.5 text-sm font-medium text-foreground">{card.fullName}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted">{t('onboarding.entityKind')}</dt>
-                      <dd className="mt-0.5 text-sm text-foreground">{card.entityKind}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted">{t('book.ownershipShare')}</dt>
-                      <dd className="mt-0.5 text-sm text-foreground">{card.share ?? '—'}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted">{t('login.emailLabel')}</dt>
-                      <dd className="mt-0.5 break-all text-sm text-foreground">
-                        {card.email ?? t('book.contactNotAvailable')}
-                      </dd>
-                    </div>
-                    {card.phone ? (
-                      <div>
-                        <dt className="text-xs text-muted">{t('onboarding.phone')}</dt>
-                        <dd className="mt-0.5 text-sm text-foreground">{card.phone}</dd>
-                      </div>
-                    ) : null}
-                  </dl>
-                </article>
-              ))}
-            </div>
-          )
-        ) : null}
-
-        {tab === 'residency' ? (
-          residencyPanel ?? (
-            <div className="space-y-4">
-              <div>
-                <p className="text-xs text-muted">{t('account.occupancy')}</p>
-                <p className="mt-0.5 text-sm font-medium text-foreground">
-                  {labelOccupancy(occupancyStatus, t)}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-muted">{t('book.absence')}</p>
-                {absences.length === 0 ? (
-                  <p className="mt-1 text-sm text-secondary">{t('book.absenceEmpty')}</p>
-                ) : (
-                  <div className="mt-2 grid gap-2">
-                    {absences.map((a) => (
-                      <PersonCard
-                        key={a.id}
-                        name={`${fmtDate(a.from_date)} — ${a.to_date ? fmtDate(a.to_date) : '…'}`}
-                        role={t('book.absence')}
-                        lines={a.note ? [a.note] : []}
-                      />
-                    ))}
+      <div
+        role="tabpanel"
+        id="apt-panel-people"
+        hidden={tab !== 'people'}
+        className="min-w-0"
+      >
+        {ownerCards.length === 0 ? (
+          <p className="text-sm text-secondary">{t('book.ownersEmpty')}</p>
+        ) : (
+          <div className="grid gap-3">
+            {ownerCards.map((card) => (
+              <article
+                key={card.key}
+                className="space-y-3 rounded-xl border border-border bg-background px-4 py-3"
+              >
+                <dl className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-muted">{t('book.ownerFullName')}</dt>
+                    <dd className="mt-0.5 text-sm font-medium text-foreground">{card.fullName}</dd>
                   </div>
-                )}
-              </div>
-              <div>
-                <p className="text-xs text-muted">{t('book.occupantsLongStay')}</p>
-                {occupantRows.length === 0 ? (
-                  <p className="mt-1 text-sm text-secondary">{t('book.occupantsEmpty')}</p>
-                ) : (
-                  <div className="mt-2 grid gap-2">
-                    {occupantRows.map((row) => (
-                      <PersonCard
-                        key={row.key}
-                        name={row.name}
-                        role={labelRegistryRelation('occupant', t)}
-                        lines={[
-                          `${t('book.registeredAt')}: ${fmtDate(row.in)}`,
-                          `${t('book.deregisteredAt')}: ${row.out ? fmtDate(row.out) : t('book.stillRegistered')}`,
-                        ]}
-                      />
-                    ))}
+                  <div>
+                    <dt className="text-xs text-muted">{t('onboarding.entityKind')}</dt>
+                    <dd className="mt-0.5 text-sm text-foreground">{card.entityKind}</dd>
                   </div>
-                )}
-              </div>
-            </div>
-          )
-        ) : null}
+                  <div>
+                    <dt className="text-xs text-muted">{t('book.ownershipShare')}</dt>
+                    <dd className="mt-0.5 text-sm text-foreground">{card.share ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted">{t('login.emailLabel')}</dt>
+                    <dd className="mt-0.5 break-all text-sm text-foreground">
+                      {card.email ?? t('book.contactNotAvailable')}
+                    </dd>
+                  </div>
+                  {card.phone ? (
+                    <div>
+                      <dt className="text-xs text-muted">{t('onboarding.phone')}</dt>
+                      <dd className="mt-0.5 text-sm text-foreground">{card.phone}</dd>
+                    </div>
+                  ) : null}
+                </dl>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
 
-        {tab === 'animals' ? (
-          animalsPanel ??
+      <div
+        role="tabpanel"
+        id="apt-panel-residency"
+        hidden={tab !== 'residency'}
+        className="min-w-0"
+      >
+        {residencyPanel ?? (
+          <div className="space-y-4">
+            <div>
+              <p className="text-xs text-muted">{t('account.occupancy')}</p>
+              <p className="mt-0.5 text-sm font-medium text-foreground">
+                {labelOccupancy(occupancyStatus, t)}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-muted">{t('book.absence')}</p>
+              {absences.length === 0 ? (
+                <p className="mt-1 text-sm text-secondary">{t('book.absenceEmpty')}</p>
+              ) : (
+                <div className="mt-2 grid gap-2">
+                  {absences.map((a) => (
+                    <PersonCard
+                      key={a.id}
+                      name={`${fmtDate(a.from_date)} — ${a.to_date ? fmtDate(a.to_date) : '…'}`}
+                      role={t('book.absence')}
+                      lines={a.note ? [a.note] : []}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+            <div>
+              <p className="text-xs text-muted">{t('book.occupantsLongStay')}</p>
+              {occupantRows.length === 0 ? (
+                <p className="mt-1 text-sm text-secondary">{t('book.occupantsEmpty')}</p>
+              ) : (
+                <div className="mt-2 grid gap-2">
+                  {occupantRows.map((row) => (
+                    <PersonCard
+                      key={row.key}
+                      name={row.name}
+                      role={labelRegistryRelation('occupant', t)}
+                      lines={[
+                        `${t('book.registeredAt')}: ${fmtDate(row.in)}`,
+                        `${t('book.deregisteredAt')}: ${row.out ? fmtDate(row.out) : t('book.stillRegistered')}`,
+                      ]}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div
+        role="tabpanel"
+        id="apt-panel-animals"
+        hidden={tab !== 'animals'}
+        className="min-w-0"
+      >
+        {animalsPanel ??
           (pets.length === 0 ? (
             <p className="text-sm text-secondary">{t('book.animalsEmpty')}</p>
           ) : (
@@ -690,16 +688,25 @@ export function OwnerApartment({
                 </article>
               ))}
             </div>
-          ))
-        ) : null}
+          ))}
+      </div>
 
-        {tab === 'guests' ? (
-          guestsPanel ?? <p className="text-sm text-secondary">{t('account.guestModeEmpty')}</p>
-        ) : null}
+      <div
+        role="tabpanel"
+        id="apt-panel-guests"
+        hidden={tab !== 'guests'}
+        className="min-w-0"
+      >
+        {guestsPanel ?? <p className="text-sm text-secondary">{t('account.guestModeEmpty')}</p>}
+      </div>
 
-        {tab === 'transfer' ? (
-          transferPanel ?? <p className="text-sm text-secondary">{t('account.ownerTransferHint')}</p>
-        ) : null}
+      <div
+        role="tabpanel"
+        id="apt-panel-transfer"
+        hidden={tab !== 'transfer'}
+        className="min-w-0"
+      >
+        {transferPanel ?? <p className="text-sm text-secondary">{t('account.ownerTransferHint')}</p>}
       </div>
     </div>
   );

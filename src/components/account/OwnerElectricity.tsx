@@ -1,26 +1,31 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
-import { isMissingRelation } from '@/lib/polls';
-import { MeterFinanceStatus, meterKpiCardClass, meterKpiGridClass } from '@/components/account/MeterFinanceStatus';
 import { formatOwnerDate } from '@/lib/ownerFormat';
-import { emptyBalance, formatKwh, todayIsoDate, type UtilityBalance } from '@/lib/utilities';
+import { isMissingRelation } from '@/lib/polls';
+import { formatKwh, todayIsoDate } from '@/lib/utilities';
 import type { FinanceTab } from '@/components/account/OwnerUtilities';
 import {
+  displayElectricityMeterNumber,
   electricityActiveMeterReadings,
   mapSubmitElectricityError,
   pairElectricityReadings,
-  displayElectricityMeterNumber,
+  type ElectricityCharge,
+  type ElectricityLedger,
   type ElectricityMeter,
   type ElectricityMode,
   type ElectricitySubmitResult,
   type MeterReadingRow,
 } from '@/lib/electricity';
-import { buildElectricityHistoryEntries } from '@/lib/meterReadingHistory';
-import { MeterReadingHistory } from '@/components/meters/MeterReadingHistory';
+import {
+  OwnerMeterHistoryList,
+  type OwnerMeterHistoryRow,
+} from '@/components/meters/OwnerMeterHistoryList';
+import { OwnerMeterIdentityCard } from '@/components/meters/OwnerMeterIdentityCard';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 
 export function OwnerElectricity({
   supabase,
@@ -29,9 +34,9 @@ export function OwnerElectricity({
   rows,
   meters,
   onSubmitted,
-  onOpenFinance,
   serviceLocked = false,
   guestMode = false,
+  waterModuleEnabled = false,
 }: {
   supabase: SupabaseClient<Database>;
   propertyId: number;
@@ -42,6 +47,7 @@ export function OwnerElectricity({
   onOpenFinance?: (tab: FinanceTab) => void;
   serviceLocked?: boolean;
   guestMode?: boolean;
+  waterModuleEnabled?: boolean;
 }) {
   const { t, dateLocale, locale } = useI18n();
   const pairs = useMemo(() => pairElectricityReadings(rows, meters), [rows, meters]);
@@ -49,26 +55,15 @@ export function OwnerElectricity({
     () => meters.filter((m) => m.retired_at == null),
     [meters],
   );
-  const [selectedMeterId, setSelectedMeterId] = useState('');
-  const meter = useMemo(() => {
-    if (selectedMeterId) {
-      return activeMeters.find((m) => m.id === selectedMeterId) ?? null;
-    }
-    if (activeMeters.length === 1) return activeMeters[0] ?? null;
-    // Multi-meter: do not invent a random first device until the owner picks one.
-    return null;
-  }, [activeMeters, selectedMeterId]);
-  const displayMeter = meter ?? (activeMeters.length === 1 ? activeMeters[0] : null);
+  // One electricity meter per apartment: auto-select, never show a picker.
+  const meter = activeMeters.length >= 1 ? activeMeters[0] ?? null : null;
   const shown = useMemo(
-    () => electricityActiveMeterReadings(pairs, displayMeter),
-    [pairs, displayMeter],
+    () => electricityActiveMeterReadings(pairs, meter),
+    [pairs, meter],
   );
-  const historyEntries = useMemo(
-    () => buildElectricityHistoryEntries(pairs),
-    [pairs],
-  );
-  const prevDay = shown.previousDay;
-  const prevNight = shown.previousNight;
+  const [charges, setCharges] = useState<ElectricityCharge[]>([]);
+  const [ledger, setLedger] = useState<ElectricityLedger[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const submitFloorDay = shown.submitFloorDay;
   const submitFloorNight = shown.submitFloorNight;
   const [dayValue, setDayValue] = useState('');
@@ -77,42 +72,122 @@ export function OwnerElectricity({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [success, setSuccess] = useState<ElectricitySubmitResult | null>(null);
-  const [balance, setBalance] = useState<UtilityBalance>(emptyBalance());
-  const [balanceLoading, setBalanceLoading] = useState(true);
-  const [balanceFailed, setBalanceFailed] = useState(false);
+  const [readingHistoryOpen, setReadingHistoryOpen] = useState(false);
   const idempotencyKeyRef = useRef<string | null>(null);
-  const meterReady = Boolean(meter);
-  const showSubmitForm = mode === 'owner_and_staff' && activeMeters.length > 0;
-  const canSubmit = showSubmitForm && meterReady;
+  const showSubmitForm = mode === 'owner_and_staff' && meter != null;
   const today = todayIsoDate();
 
-  const loadBalance = useCallback(async () => {
+  useEffect(() => {
     if (guestMode) {
-      setBalance(emptyBalance());
-      setBalanceLoading(false);
-      setBalanceFailed(false);
+      setCharges([]);
+      setLedger([]);
       return;
     }
-    setBalanceLoading(true);
-    setBalanceFailed(false);
-    try {
-      const { data, error } = await supabase.rpc('get_electricity_balance', { p_property_id: propertyId });
-      if (error && !isMissingRelation(error, 'get_electricity_balance')) throw error;
-      const row = ((data as UtilityBalance[] | null) ?? [])[0];
-      setBalance(row ? { ...emptyBalance(), ...row } : emptyBalance());
-      setBalanceFailed(false);
-    } catch (err) {
-      if (process.env.NODE_ENV !== 'production') console.error(err);
-      setBalance(emptyBalance());
-      setBalanceFailed(true);
-    } finally {
-      setBalanceLoading(false);
-    }
-  }, [propertyId, supabase, guestMode]);
+    let cancelled = false;
+    setHistoryLoading(true);
+    void (async () => {
+      try {
+        const [chargeRes, ledgerRes] = await Promise.all([
+          supabase
+            .from('electricity_charges')
+            .select('*')
+            .eq('property_id', propertyId)
+            .order('reading_date', { ascending: false })
+            .limit(40),
+          supabase
+            .from('electricity_ledger')
+            .select('*')
+            .eq('property_id', propertyId)
+            .order('created_at', { ascending: false })
+            .limit(40),
+        ]);
+        if (cancelled) return;
+        if (chargeRes.error && !isMissingRelation(chargeRes.error, 'electricity_charges')) {
+          throw chargeRes.error;
+        }
+        if (ledgerRes.error && !isMissingRelation(ledgerRes.error, 'electricity_ledger')) {
+          throw ledgerRes.error;
+        }
+        setCharges((chargeRes.data as ElectricityCharge[] | null) ?? []);
+        setLedger((ledgerRes.data as ElectricityLedger[] | null) ?? []);
+      } catch (err) {
+        if (process.env.NODE_ENV !== 'production') console.error(err);
+        if (!cancelled) {
+          setCharges([]);
+          setLedger([]);
+        }
+      } finally {
+        if (!cancelled) setHistoryLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [guestMode, propertyId, supabase, rows]);
 
-  useEffect(() => {
-    void loadBalance();
-  }, [loadBalance]);
+  const historyRows = useMemo((): OwnerMeterHistoryRow[] => {
+    const chargeByDayReading = new Map<number, number>();
+    for (const c of charges) {
+      const dayId = Number(c.day_reading_id);
+      const total = Number(c.total_amount_eur);
+      if (Number.isFinite(dayId) && Number.isFinite(total) && total > 0) {
+        chargeByDayReading.set(dayId, total);
+      }
+    }
+    const readingRows: OwnerMeterHistoryRow[] = pairs.map((pair) => {
+      const cancelled = String(pair.status ?? '') === 'reversed';
+      const dayId = pair.day_reading_id;
+      const linkedCharge =
+        dayId != null && !cancelled ? chargeByDayReading.get(dayId) ?? null : null;
+      return {
+        kind: 'reading' as const,
+        id: pair.key,
+        date: pair.reading_date,
+        meterNumber: pair.meter_number,
+        utility: 'electricity' as const,
+        valuePrimary: pair.day,
+        valueSecondary: pair.night,
+        chargeEur: linkedCharge,
+        cancelled,
+      };
+    });
+    const opRows: OwnerMeterHistoryRow[] = ledger
+      .filter((row) => {
+        // Charge rows are already reflected via electricity_charges → reading pair.
+        if (row.kind === 'charge') return false;
+        return true;
+      })
+      .map((row) => {
+        const kind = String(row.kind ?? '');
+        const credit = kind === 'payment' || kind === 'adjustment_credit';
+        const label =
+          kind === 'payment'
+            ? t('account.meterOpPayment')
+            : kind === 'adjustment_debit'
+              ? t('account.meterOpAdjustmentDebit')
+              : kind === 'adjustment_credit'
+                ? t('account.meterOpAdjustmentCredit')
+                : t('account.meterOpOpening');
+        return {
+          kind: 'operation' as const,
+          id: `el-${row.id}`,
+          date: String(row.created_at).slice(0, 10),
+          label,
+          amountEur: Number(row.amount_eur),
+          credit,
+        };
+      });
+    return [...readingRows, ...opRows];
+  }, [pairs, charges, ledger, t]);
+
+  const lastAcceptedLabel =
+    shown.currentDay != null || shown.currentNight != null
+      ? `${shown.currentDay != null ? formatKwh(shown.currentDay, locale) : '—'} / ${
+          shown.currentNight != null ? formatKwh(shown.currentNight, locale) : '—'
+        } ${t('account.kwh')}${
+          shown.readingDate ? ` · ${formatOwnerDate(shown.readingDate, dateLocale)}` : ''
+        }`
+      : '—';
 
   function onFormChange() {
     if (!submitting) idempotencyKeyRef.current = null;
@@ -120,7 +195,7 @@ export function OwnerElectricity({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!canSubmit || submitting) return;
+    if (!showSubmitForm || !meter || submitting) return;
     setSubmitError(null);
     setSuccess(null);
 
@@ -155,29 +230,16 @@ export function OwnerElectricity({
       idempotencyKeyRef.current = crypto.randomUUID();
     }
 
-    if (activeMeters.length > 1 && !selectedMeterId) {
-      setSubmitError(t('admin.elReadingsNeedMeter'));
-      return;
-    }
     setSubmitting(true);
     try {
-      const rpcArgs: {
-        p_property_id: number;
-        p_day_reading: number;
-        p_night_reading: number;
-        p_reading_date: string;
-        p_idempotency_key: string;
-        p_meter_id?: string;
-      } = {
+      const { data, error } = await supabase.rpc('submit_electricity_reading', {
         p_property_id: propertyId,
         p_day_reading: Number(day.toFixed(3)),
         p_night_reading: Number(night.toFixed(3)),
         p_reading_date: readingDate,
         p_idempotency_key: idempotencyKeyRef.current,
-      };
-      const mid = selectedMeterId || meter?.id;
-      if (mid) rpcArgs.p_meter_id = mid;
-      const { data, error } = await supabase.rpc('submit_electricity_reading', rpcArgs);
+        p_meter_id: meter.id,
+      });
       if (error) {
         const key = mapSubmitElectricityError(error.message);
         const map = {
@@ -186,9 +248,9 @@ export function OwnerElectricity({
           future: t('account.utilErrFuture'),
           conflict: t('account.utilErrConflict'),
           disabled: t('account.elErrDisabled'),
-          staffOnly: t('account.elStaffOnly'),
-          noMeter: t('account.elErrNoMeter'),
-          meterRequired: t('admin.elReadingsNeedMeter'),
+          staffOnly: t('account.metersStaffOnly'),
+          noMeter: t('account.elNoMeter'),
+          meterRequired: t('account.pickMeter'),
           meterNotOnProperty: t('admin.elReadingsMeterNotOnProperty'),
           generic: t('account.utilErrGeneric'),
         } as const;
@@ -207,11 +269,10 @@ export function OwnerElectricity({
             propertyId,
             entityId: `el_read:${propertyId}:${readingDate}`,
             payload: { utility: 'electricity', reading_date: readingDate },
-          })
+          }),
         )
         .catch(() => undefined);
       await onSubmitted();
-      await loadBalance();
     } catch {
       setSubmitError(t('account.utilErrGeneric'));
     } finally {
@@ -219,112 +280,25 @@ export function OwnerElectricity({
     }
   }
 
+  const elNumber = meter
+    ? displayElectricityMeterNumber(meter.meter_number) || String(meter.meter_number ?? '').trim()
+    : '';
+
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
-        <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
-          {t('account.meterTabElectricity')}
-        </p>
-        {displayMeter ? (
-          <div className="mt-3 rounded-xl border border-border bg-background px-3 py-3 text-sm text-secondary">
-            <p className="font-medium text-foreground">{t('account.elMeter')}</p>
-            <p className="mt-1">
-              {t('account.elMeterShort', {
-                n: displayElectricityMeterNumber(displayMeter.meter_number),
-              })}
-            </p>
-            <p className="mt-0.5">
-              {t('account.elInstalledAt')}: {formatOwnerDate(displayMeter.installed_at, dateLocale)}
-            </p>
-            <p className="mt-0.5">
-              {t('account.elInitialDay')}:{' '}
-              {formatKwh(Number(displayMeter.initial_day_reading), locale)} {t('account.kwh')}
-            </p>
-            <p className="mt-0.5">
-              {t('account.elInitialNight')}:{' '}
-              {formatKwh(Number(displayMeter.initial_night_reading), locale)} {t('account.kwh')}
-            </p>
-          </div>
-        ) : activeMeters.length > 1 ? (
-          <p className="mt-3 text-sm text-secondary">{t('admin.elReadingsNeedMeter')}</p>
-        ) : (
-          <p className="mt-3 text-sm text-secondary">{t('account.elNoMeter')}</p>
-        )}
-        <div className={meterKpiGridClass}>
-          <div className={meterKpiCardClass}>
-            <div className="text-[11px] text-muted">{t('account.elDayReading')}</div>
-            <div className="mt-1 text-lg font-semibold text-foreground">
-              {shown.currentDay != null ? `${formatKwh(shown.currentDay, locale)} ${t('account.kwh')}` : '—'}
-            </div>
-          </div>
-          <div className={meterKpiCardClass}>
-            <div className="text-[11px] text-muted">{t('account.elNightReading')}</div>
-            <div className="mt-1 text-lg font-semibold text-foreground">
-              {shown.currentNight != null ? `${formatKwh(shown.currentNight, locale)} ${t('account.kwh')}` : '—'}
-            </div>
-          </div>
-          <div className={meterKpiCardClass}>
-            <div className="text-[11px] text-muted">{t('account.previousReading')}</div>
-            <div className="mt-1 text-sm font-semibold text-foreground">
-              {prevDay != null || prevNight != null
-                ? `${prevDay != null ? formatKwh(prevDay, locale) : '—'} / ${prevNight != null ? formatKwh(prevNight, locale) : '—'} ${t('account.kwh')}`
-                : '—'}
-            </div>
-          </div>
-          <div className={meterKpiCardClass}>
-            <div className="text-[11px] text-muted">{t('account.utilLastReading')}</div>
-            <div className="mt-1 text-sm font-semibold text-foreground">
-              {shown.readingDate ? formatOwnerDate(shown.readingDate, dateLocale) : '—'}
-            </div>
-          </div>
-          {!guestMode && onOpenFinance ? (
-            <MeterFinanceStatus
-              balance={Number(balance.balance_eur)}
-              loading={balanceLoading}
-              failed={balanceFailed}
-              onOpenFinances={() => onOpenFinance('electricity')}
-            />
-          ) : null}
-        </div>
+      <OwnerMeterIdentityCard
+        title={t('account.meterLabel')}
+        meterNumber={meter ? elNumber || null : null}
+        emptyMessage={t('account.meterUnassigned')}
+        footnote={mode === 'staff_only' && meter ? t('account.metersStaffOnly') : null}
+      />
 
-        {mode === 'staff_only' && (
-          <p className="mt-4 rounded-xl border border-border bg-background px-3 py-2 text-sm text-secondary">
-            {t('account.elStaffOnly')}
-          </p>
-        )}
-
-        {mode === 'owner_and_staff' && activeMeters.length === 0 && (
-          <p className="mt-4 rounded-xl border border-border bg-background px-3 py-2 text-sm text-secondary">
-            {t('account.elNoMeter')}
-          </p>
-        )}
-
-        {showSubmitForm && (
-          <form onSubmit={handleSubmit} className="mt-5 space-y-3">
-            <p className="text-sm font-medium text-foreground">{t('account.utilSubmitTitle')}</p>
-            {activeMeters.length > 1 ? (
-              <label className="block text-sm text-secondary">
-                {t('admin.waterReadingsPickMeter')}
-                <select
-                  className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-                  value={selectedMeterId}
-                  onChange={(e) => {
-                    onFormChange();
-                    setSelectedMeterId(e.target.value);
-                    setSubmitError(null);
-                  }}
-                  required
-                  disabled={submitting}
-                >
-                  <option value="">{t('admin.waterReadingsPickMeterPh')}</option>
-                  {activeMeters.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {displayElectricityMeterNumber(m.meter_number) || m.id.slice(0, 8)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
+      {showSubmitForm ? (
+        <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
+          <form onSubmit={handleSubmit} className="space-y-3">
+            <p className="text-sm font-semibold text-foreground">
+              {t('account.utilSubmitTitleElectricity')}
+            </p>
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="block text-sm text-secondary">
                 {t('account.elDayReading')}
@@ -373,42 +347,79 @@ export function OwnerElectricity({
                 />
               </label>
             </div>
-            {submitError && <p className="text-sm text-danger">{submitError}</p>}
-            {success && (
+            {submitError ? <p className="text-sm text-danger">{submitError}</p> : null}
+            {success ? (
               <div className="rounded-xl border border-accent/20 bg-accent-bg px-3 py-2 text-sm text-secondary">
                 <p className="font-medium text-accent">
-                  {success.charge_created === false ? t('account.elSubmitPending') : t('account.elSubmitOk')}
+                  {success.charge_created === false
+                    ? t('account.elSubmitPending')
+                    : t('account.elSubmitOk')}
                 </p>
                 <p className="mt-1">
-                  {t('account.consumption')} {t('account.elDayShort')}: {formatKwh(Number(success.consumption_day), locale)} {t('account.kwh')}
+                  {t('account.consumption')} {t('account.elDayShort')}:{' '}
+                  {formatKwh(Number(success.consumption_day), locale)} {t('account.kwh')}
                   {' · '}
-                  {t('account.elNightShort')}: {formatKwh(Number(success.consumption_night), locale)} {t('account.kwh')}
+                  {t('account.elNightShort')}:{' '}
+                  {formatKwh(Number(success.consumption_night), locale)} {t('account.kwh')}
                 </p>
               </div>
-            )}
-            {!canSubmit ? (
-              <p className="text-xs text-muted">{t('admin.elReadingsNeedMeter')}</p>
             ) : null}
             <button
               type="submit"
-              disabled={submitting || serviceLocked || !canSubmit}
+              disabled={submitting || serviceLocked}
               className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {submitting ? t('account.utilSubmitting') : t('account.elSubmit')}
+              {submitting ? t('account.utilSubmitting') : t('account.utilSubmitShort')}
             </button>
+            <p className="text-sm text-secondary">
+              {t('account.utilLastAcceptedReading', { value: lastAcceptedLabel })}
+            </p>
           </form>
-        )}
-      </div>
-
-      {!guestMode ? (
-        <div className="rounded-xl border border-border bg-surface p-5 md:p-6">
-          <MeterReadingHistory
-            utility="electricity"
-            compact
-            emptyTitle={t('admin.noReadings')}
-            entries={historyEntries}
-          />
         </div>
+      ) : null}
+
+      {mode === 'staff_only' && meter ? (
+        <div className="rounded-xl border border-border bg-surface px-5 py-4 md:px-6">
+          <p className="text-sm text-secondary">
+            {t('account.utilLastAcceptedReading', { value: lastAcceptedLabel })}
+          </p>
+        </div>
+      ) : null}
+
+      {!guestMode && meter ? (
+        <div className="overflow-hidden rounded-xl border border-border bg-surface">
+          <button
+            type="button"
+            className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left md:px-5"
+            onClick={() => setReadingHistoryOpen((v) => !v)}
+            aria-expanded={readingHistoryOpen}
+          >
+            <span className="text-sm font-semibold text-foreground">
+              {t('account.utilReadingHistoryElectricity')}
+            </span>
+            {readingHistoryOpen ? (
+              <ChevronUp className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+            )}
+          </button>
+          {readingHistoryOpen ? (
+            <div className="border-t border-border px-4 pb-4 pt-3 md:px-5">
+              {historyLoading ? (
+                <p className="text-sm text-muted">{t('common.loading')}</p>
+              ) : (
+                <OwnerMeterHistoryList
+                  rows={historyRows}
+                  emptyTitle={t('admin.noReadings')}
+                />
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {waterModuleEnabled ? (
+        <p className="text-xs text-muted">{t('account.metersSwitchToWater')}</p>
       ) : null}
     </div>
   );

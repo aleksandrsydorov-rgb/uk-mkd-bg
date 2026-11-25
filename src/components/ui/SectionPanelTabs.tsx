@@ -57,9 +57,8 @@ export function SectionPanelTabs({
   const useLinks = items.some((item) => Boolean(item.href));
 
   // Keep the active tab visible inside the horizontal track only.
-  // Never call scrollIntoView here: with block:'nearest' it also scrolls the
-  // cabinet <main> back to the tab bar whenever `items` is a new array
-  // (every parent re-render / chat poll) — spontaneous jump to top.
+  // Never call scrollIntoView / focus({ preventScroll:false }) here: they also
+  // scroll the cabinet <main> whenever tabs remount or items identity changes.
   useEffect(() => {
     const el = activeRef.current;
     if (!el) return;
@@ -71,8 +70,12 @@ export function SectionPanelTabs({
     const right = left + el.offsetWidth;
     const viewLeft = scroller.scrollLeft;
     const viewRight = viewLeft + scroller.clientWidth;
-    if (left < viewLeft) scroller.scrollLeft = left;
-    else if (right > viewRight) scroller.scrollLeft = right - scroller.clientWidth;
+    if (left < viewLeft || right > viewRight) {
+      const nextLeft =
+        left < viewLeft ? left : Math.max(0, right - scroller.clientWidth);
+      // Assign scrollLeft only — do not use scrollTo/scrollIntoView (page jump).
+      scroller.scrollLeft = nextLeft;
+    }
   }, [value]);
 
   const enabledItems = items.filter((item) => !item.disabled);

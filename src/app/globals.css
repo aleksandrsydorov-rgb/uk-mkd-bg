@@ -140,6 +140,19 @@ table tbody tr:hover {
   background: #f8fafb;
 }
 
+/*
+ * Work-area scroll lives on <main> (shell is h-dvh overflow-hidden).
+ * scrollbar-gutter keeps layout width stable when main's bar appears/hides.
+ */
+[data-workplace-work-area='true'] {
+  scrollbar-gutter: stable;
+}
+
+/* «Связь и новости»: tab content scrolls in this pane — reserve gutter like <main>. */
+[data-comm-scroll='true'] {
+  scrollbar-gutter: stable;
+}
+
 /* SectionPanelTabs: keep overflow scroll for narrow viewports, hide the bar itself. */
 .section-panel-tabs-scroll {
   overflow-x: auto;

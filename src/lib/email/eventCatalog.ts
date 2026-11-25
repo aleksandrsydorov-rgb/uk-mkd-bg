@@ -65,9 +65,15 @@ export const NOTIFICATION_MODES = [
   'DAILY_DIGEST',
   'CUSTOM',
   'INFORMATIONAL_OFF',
+  /** Optional + digest off; security_mandatory still delivers immediately. */
+  'NONE',
 ] as const;
 
 export type NotificationMode = (typeof NOTIFICATION_MODES)[number];
+
+export function isNotificationMode(raw: string | null | undefined): raw is NotificationMode {
+  return (NOTIFICATION_MODES as readonly string[]).includes(String(raw ?? ''));
+}
 
 export const EMAIL_EVENT_CATALOG: readonly EmailEventDefinition[] = [
   // ——— Property Book ———

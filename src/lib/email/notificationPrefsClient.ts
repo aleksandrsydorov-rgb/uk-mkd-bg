@@ -4,7 +4,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/lib/database.types';
-import type { NotificationMode } from '@/lib/email/eventCatalog';
+import { isNotificationMode, type NotificationMode } from '@/lib/email/eventCatalog';
 import type {
   ComplexNotificationState,
   PersonalNotificationState,
@@ -19,6 +19,11 @@ function asBoolMap(v: unknown): Record<string, boolean> {
     out[k] = val === true;
   }
   return out;
+}
+
+function normalizeMode(raw: unknown, fallback: NotificationMode = 'ALL'): NotificationMode {
+  const mode = String(raw ?? fallback);
+  return isNotificationMode(mode) ? mode : fallback;
 }
 
 export async function fetchAdminNotificationPolicy(supabase: Sb): Promise<ComplexNotificationState> {
@@ -78,14 +83,9 @@ export async function fetchMyNotificationPrefs(supabase: Sb): Promise<MyNotifica
     row.complex && typeof row.complex === 'object'
       ? (row.complex as Record<string, unknown>)
       : {};
-  const mode = String(row.mode ?? 'ALL') as NotificationMode;
   return {
     personal: {
-      mode: (
-        ['ALL', 'IMPORTANT_ONLY', 'DAILY_DIGEST', 'CUSTOM', 'INFORMATIONAL_OFF'] as string[]
-      ).includes(mode)
-        ? mode
-        : 'ALL',
+      mode: normalizeMode(row.mode),
       eventOverrides: asBoolMap(row.event_overrides),
       role: (row.role_hint as PersonalNotificationState['role']) ?? null,
     },
@@ -117,7 +117,7 @@ export async function saveMyNotificationPrefs(
       : {};
   return {
     personal: {
-      mode: String(row.mode ?? args.mode) as NotificationMode,
+      mode: normalizeMode(row.mode, args.mode),
       eventOverrides: asBoolMap(row.event_overrides),
       role: (row.role_hint as PersonalNotificationState['role']) ?? null,
     },
@@ -141,18 +141,13 @@ export async function fetchPolicySnapshotForRecipient(
   } as never);
   if (error) throw error;
   const row = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
-  const mode = String(row.personal_mode ?? 'ALL') as NotificationMode;
   return {
     complex: {
       modules: asBoolMap(row.modules),
       events: asBoolMap(row.events),
     },
     personal: {
-      mode: (
-        ['ALL', 'IMPORTANT_ONLY', 'DAILY_DIGEST', 'CUSTOM', 'INFORMATIONAL_OFF'] as string[]
-      ).includes(mode)
-        ? mode
-        : 'ALL',
+      mode: normalizeMode(row.personal_mode),
       eventOverrides: asBoolMap(row.personal_overrides),
       role: null,
     },

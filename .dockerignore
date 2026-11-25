@@ -55,7 +55,6 @@ public/receipt-review
 **/*.sql.gz
 
 # OS junk
-$null
 Thumbs.db
 Desktop.ini
 **/.DS_Store
@@ -64,3 +63,8 @@ Desktop.ini
 Dockerfile*
 docker-compose*.yml
 .dockerignore
+
+# Root throwaway probes
+tmp-*.mjs
+tmp-*.ts
+tmp-*.js

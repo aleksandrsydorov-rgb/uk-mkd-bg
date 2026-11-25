@@ -1366,8 +1366,23 @@ function AccountPageInner() {
         .limit(500);
       if (error) return;
       const msgs = (data as ChatMessage[]) ?? [];
-      setChatMessages(msgs);
-      setUnreadChatCount(msgs.filter((m) => m.sender === 'uk' && !m.read_by_owner).length);
+      const unread = msgs.filter((m) => m.sender === 'uk' && !m.read_by_owner).length;
+      // Avoid re-renders (and tab-scroll side effects) when the poll payload is unchanged.
+      setChatMessages((prev) => {
+        if (
+          prev.length === msgs.length &&
+          prev.every(
+            (m, i) =>
+              m.id === msgs[i]?.id &&
+              m.read_by_owner === msgs[i]?.read_by_owner &&
+              m.message === msgs[i]?.message,
+          )
+        ) {
+          return prev;
+        }
+        return msgs;
+      });
+      setUnreadChatCount((prev) => (prev === unread ? prev : unread));
     } catch {}
   }, [property]);
 

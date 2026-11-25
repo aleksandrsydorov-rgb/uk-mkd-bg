@@ -173,14 +173,7 @@ export function PillTabs<T extends string>({
       aria-label={ariaLabel}
       value={value}
       onChange={(id) => onChange(id as T)}
-      items={items.map((item) => ({
-        id: item.id,
-        label: item.label,
-        icon: item.icon,
-        count: item.count,
-        disabled: item.disabled,
-        href: item.href,
-      }))}
+      items={items}
     />
   );
 }

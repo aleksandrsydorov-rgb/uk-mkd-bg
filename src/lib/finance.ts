@@ -96,13 +96,24 @@ export function applySupportCharge(debt: number, overpayment: number, amount: nu
   return { debt: roundMoney(d + (charge - o)), overpayment: 0 };
 }
 
-export function isUkAdminRole(role?: string | null) {
-  return role === 'администрация';
-}
+export {
+  isUkAdminRole,
+  isUkAccountantRole,
+  STAFF_ROLE_OPTIONS,
+  STAFF_ROLE_ADMIN,
+  STAFF_ROLE_ACCOUNTANT,
+  STAFF_ROLE_ENGINEER,
+  STAFF_ROLE_CLEANER,
+  STAFF_ROLE_GUARD,
+  STAFF_ROLE_GARDENER,
+  isFieldExpenseStaffRole,
+  isGardenerRole,
+  isEngineerRole,
+  isCleanerRole,
+  isAllowedStaffRoleValue,
+} from '@/lib/staffRoles';
 
-export function isUkAccountantRole(role?: string | null) {
-  return role === 'бухгалтер';
-}
+import { isUkAdminRole, isUkAccountantRole } from '@/lib/staffRoles';
 
 /** Exact active-role gating is resolved by the caller; only these roles may manage support fees. */
 export function canRecordSupportPayments(role?: string | null) {
@@ -124,10 +135,3 @@ export function canApproveUkExpenses(role?: string | null) {
   return canSetSupportRate(role);
 }
 
-export const STAFF_ROLE_OPTIONS = [
-  { value: 'администрация', label: 'Администратор' },
-  { value: 'бухгалтер', label: 'Бухгалтер' },
-  { value: 'инженер', label: 'Инженер' },
-  { value: 'уборщик', label: 'Уборщик' },
-  { value: 'охрана', label: 'Охрана' },
-] as const;

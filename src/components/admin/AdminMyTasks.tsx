@@ -13,6 +13,7 @@ import {
   workOrderClaimErrorKey,
   type ClaimableRequestRow,
   type MyWorkOrderRow,
+  type WorkOrderMessageRow,
 } from '@/lib/workOrders';
 import type { ClaimableSystemWorkOrder } from '@/lib/internet';
 import {
@@ -27,10 +28,16 @@ import {
 } from '@/components/admin/AdminUi';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import { AppFilePicker } from '@/components/ui/AppFilePicker';
 import {
   formatPropertyIdentityFromList,
   type PropertyIdentityFields,
 } from '@/lib/propertyIdentity';
+import {
+  EXPENSE_RECEIPTS_BUCKET,
+  expensePendingReceiptPath,
+  uploadPrivateFile,
+} from '@/lib/privateMedia';
 
 function statusTone(status: string): 'warning' | 'info' | 'success' | 'danger' | 'neutral' {
   if (status === 'open') return 'warning';
@@ -69,11 +76,23 @@ export function AdminMyTasks({
   supabase,
   locale,
   properties = [],
+  initialExpandedId = null,
+  initialPanel = null,
+  initialFilter = null,
+  onAddExpense,
 }: {
   supabase: SupabaseClient<Database>;
   locale: string;
   /** Optional Book properties for unambiguous apt labels (claimable requests). */
   properties?: PropertyIdentityFields[];
+  /** Deep-link from overview: expand this assigned task when the section opens. */
+  initialExpandedId?: string | null;
+  /** Deep-link: open «available requests» panel. */
+  initialPanel?: 'tasks' | 'requests' | null;
+  /** Deep-link filter from overview cards. */
+  initialFilter?: 'in_progress' | 'attention' | string | null;
+  /** Open shared «Мои расходы» form with this work order preselected. */
+  onAddExpense?: (workOrderId: string) => void;
 }) {
   const { t } = useI18n();
   const [rows, setRows] = useState<MyWorkOrderRow[]>([]);
@@ -85,9 +104,25 @@ export function AdminMyTasks({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [completeId, setCompleteId] = useState<string | null>(null);
   const [completionNote, setCompletionNote] = useState('');
-  const [panelTab, setPanelTab] = useState<PanelTab>('tasks');
+  const [panelTab, setPanelTab] = useState<PanelTab>(
+    initialPanel === 'requests' ? 'requests' : 'tasks',
+  );
   const [statusTab, setStatusTab] = useState<StatusTab>('active');
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [listFilter, setListFilter] = useState<string | null>(initialFilter ?? null);
+  const [expandedId, setExpandedId] = useState<string | null>(initialExpandedId);
+
+  useEffect(() => {
+    if (initialPanel === 'requests') setPanelTab('requests');
+    else if (initialPanel === 'tasks') setPanelTab('tasks');
+  }, [initialPanel]);
+
+  useEffect(() => {
+    setListFilter(initialFilter ?? null);
+    if (initialFilter === 'in_progress' || initialFilter === 'attention') {
+      setPanelTab('tasks');
+      setStatusTab('active');
+    }
+  }, [initialFilter]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -159,6 +194,13 @@ export function AdminMyTasks({
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!initialExpandedId) return;
+    setPanelTab('tasks');
+    setStatusTab('active');
+    setExpandedId(initialExpandedId);
+  }, [initialExpandedId]);
+
   function statusLabel(status: string) {
     if (status === 'open') return t('admin.woStatusOpen');
     if (status === 'in_progress') return t('admin.woStatusInProgress');
@@ -180,10 +222,27 @@ export function AdminMyTasks({
   }
 
   const visibleTasks = useMemo(() => {
-    if (statusTab === 'all') return rows;
-    if (statusTab === 'completed') return rows.filter((r) => r.status === 'completed');
-    return rows.filter((r) => r.status === 'open' || r.status === 'in_progress');
-  }, [rows, statusTab]);
+    let list = rows;
+    if (statusTab === 'completed') list = rows.filter((r) => r.status === 'completed');
+    else if (statusTab !== 'all') list = rows.filter((r) => r.status === 'open' || r.status === 'in_progress');
+
+    if (listFilter === 'in_progress') {
+      list = list.filter((r) => r.status === 'in_progress');
+    } else if (listFilter === 'attention') {
+      const startToday = new Date();
+      startToday.setHours(0, 0, 0, 0);
+      const soon = startToday.getTime() + 2 * 24 * 60 * 60 * 1000;
+      list = list.filter((r) => {
+        if (r.priority === 'high') return true;
+        if (r.status !== 'open' && r.status !== 'in_progress') return false;
+        if (!r.scheduled_for) return r.status === 'open';
+        const due = new Date(r.scheduled_for).getTime();
+        if (Number.isNaN(due)) return r.status === 'open';
+        return due < soon;
+      });
+    }
+    return list;
+  }, [rows, statusTab, listFilter]);
 
   const statusTabs = useMemo(
     () =>
@@ -433,7 +492,10 @@ export function AdminMyTasks({
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setStatusTab(tab.id)}
+                    onClick={() => {
+                      setListFilter(null);
+                      setStatusTab(tab.id);
+                    }}
                     className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
                       active
                         ? 'bg-accent text-white'
@@ -575,7 +637,7 @@ export function AdminMyTasks({
                           </dl>
 
                           {row.status === 'open' || row.status === 'in_progress' ? (
-                            <div className="flex flex-wrap gap-2">
+                            <div className="flex flex-wrap gap-2 sticky bottom-0 z-[1] bg-surface/95 py-2 backdrop-blur-sm supports-[backdrop-filter]:bg-surface/80">
                               {row.status === 'open' ? (
                                 <AdminPrimaryButton
                                   type="button"
@@ -599,6 +661,31 @@ export function AdminMyTasks({
                               ) : null}
                             </div>
                           ) : null}
+
+                          <WorkOrderThread
+                            supabase={supabase}
+                            workOrderId={row.id}
+                            locale={locale}
+                          />
+                          {row.status === 'open' || row.status === 'in_progress' ? (
+                            onAddExpense ? (
+                              <div className={`${adminFormPanelClass} space-y-2`}>
+                                <p className="text-sm font-semibold text-foreground">
+                                  {t('admin.woExpenseTitle')}
+                                </p>
+                                <p className="text-xs text-muted">{t('admin.woExpenseLead')}</p>
+                                <AdminPrimaryButton type="button" onClick={() => onAddExpense(row.id)}>
+                                  {t('admin.woExpenseOpenForm')}
+                                </AdminPrimaryButton>
+                              </div>
+                            ) : (
+                              <WorkOrderExpenseForm
+                                supabase={supabase}
+                                workOrderId={row.id}
+                                onDone={() => void load()}
+                              />
+                            )
+                          ) : null}
                         </div>
                       ) : null}
                     </div>
@@ -609,13 +696,13 @@ export function AdminMyTasks({
           </div>
         ) : (
           <div className="space-y-3">
-            <p className="text-sm text-muted">{t('admin.availableRequestsLead')}</p>
             {loading ? (
               <p className="text-sm text-muted">{t('common.loading')}</p>
             ) : !canSelfClaim || claimable.length === 0 ? (
-              <AdminEmptyState title={t('admin.availableRequestsEmpty')} />
+              <AdminEmptyState title={t('admin.overviewNoClaimable')} />
             ) : (
               <div className="space-y-2">
+                <p className="text-sm text-muted">{t('admin.availableRequestsLead')}</p>
                 {claimable.map((row) => (
                   <div
                     key={row.request_id}
@@ -671,5 +758,229 @@ export function AdminMyTasks({
         )}
       </section>
     </div>
+  );
+}
+
+export function WorkOrderThread({
+  supabase,
+  workOrderId,
+  locale,
+}: {
+  supabase: SupabaseClient<Database>;
+  workOrderId: string;
+  locale: string;
+}) {
+  const { t } = useI18n();
+  const [messages, setMessages] = useState<WorkOrderMessageRow[]>([]);
+  const [body, setBody] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const { data, error: rpcErr } = await supabase.rpc('list_work_order_messages', {
+        p_work_order_id: workOrderId,
+      });
+      if (rpcErr) throw rpcErr;
+      setMessages((data as WorkOrderMessageRow[] | null) ?? []);
+    } catch (e: unknown) {
+      setError(ownerVisibleError(e, t('admin.errGeneric')));
+      setMessages([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [supabase, workOrderId, t]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  async function handleSend(e: React.FormEvent) {
+    e.preventDefault();
+    const text = body.trim();
+    if (!text) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: rpcErr } = await supabase.rpc('post_work_order_message', {
+        p_work_order_id: workOrderId,
+        p_body: text,
+      });
+      if (rpcErr) throw rpcErr;
+      setBody('');
+      await reload();
+    } catch (err: unknown) {
+      setError(ownerVisibleError(err, t('admin.errGeneric')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={`${adminFormPanelClass} space-y-3`}>
+      <p className="text-sm font-semibold text-foreground">{t('admin.woThread')}</p>
+      {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
+      {loading ? (
+        <p className="text-sm text-muted">{t('common.loading')}</p>
+      ) : messages.length === 0 ? (
+        <p className="text-sm text-muted">{t('admin.woThreadEmpty')}</p>
+      ) : (
+        <ul className="max-h-56 space-y-2 overflow-y-auto pr-1">
+          {messages.map((m) => (
+            <li
+              key={m.id}
+              className={`rounded-[10px] border border-border px-3 py-2 text-sm ${
+                m.is_mine ? 'bg-accent-bg/40' : 'bg-surface-secondary/60'
+              }`}
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="font-medium text-foreground">{m.author_name}</span>
+                <span className="text-xs text-muted">
+                  {formatOwnerDateTime(m.created_at, locale)}
+                </span>
+              </div>
+              <p className="mt-1 whitespace-pre-wrap text-secondary">{m.body}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={(e) => void handleSend(e)} className="space-y-2">
+        <textarea
+          className={adminFieldClass}
+          rows={2}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          placeholder={t('admin.woThreadPlaceholder')}
+          maxLength={4000}
+        />
+        <div className="sticky bottom-0 flex justify-end bg-surface/95 py-1">
+          <AdminPrimaryButton type="submit" disabled={busy || !body.trim()}>
+            {busy ? t('common.saving') : t('admin.woThreadSend')}
+          </AdminPrimaryButton>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function WorkOrderExpenseForm({
+  supabase,
+  workOrderId,
+  onDone,
+}: {
+  supabase: SupabaseClient<Database>;
+  workOrderId: string;
+  onDone: () => void;
+}) {
+  const { t } = useI18n();
+  const [title, setTitle] = useState('');
+  const [amount, setAmount] = useState('');
+  const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [files, setFiles] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setOk(null);
+    const amt = Number(String(amount).replace(',', '.'));
+    if (!title.trim() || !Number.isFinite(amt) || amt <= 0) {
+      setError(t('admin.errGeneric'));
+      return;
+    }
+    if (files.length < 1) {
+      setError(t('admin.woExpenseNeedReceipt'));
+      return;
+    }
+    setBusy(true);
+    const uploaded: string[] = [];
+    try {
+      for (const file of files.slice(0, 3)) {
+        const path = expensePendingReceiptPath(file.name);
+        uploaded.push(await uploadPrivateFile(supabase, EXPENSE_RECEIPTS_BUCKET, path, file));
+      }
+      const { error: rpcErr } = await supabase.rpc('engineer_submit_work_order_expense', {
+        p_work_order_id: workOrderId,
+        p_expense_date: expenseDate,
+        p_amount: amt,
+        p_title: title.trim(),
+        p_photo_urls: uploaded,
+      });
+      if (rpcErr) throw rpcErr;
+      setTitle('');
+      setAmount('');
+      setFiles([]);
+      setOk(t('admin.woExpenseOk'));
+      onDone();
+    } catch (err: unknown) {
+      if (uploaded.length > 0) {
+        await supabase.storage.from(EXPENSE_RECEIPTS_BUCKET).remove(uploaded).catch(() => undefined);
+      }
+      setError(ownerVisibleError(err, t('admin.errGeneric')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => void handleSubmit(e)} className={`${adminFormPanelClass} space-y-3`}>
+      <div>
+        <p className="text-sm font-semibold text-foreground">{t('admin.woExpenseTitle')}</p>
+        <p className="mt-1 text-xs text-muted">{t('admin.woExpenseLead')}</p>
+      </div>
+      {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
+      {ok ? <AdminInlineAlert tone="success">{ok}</AdminInlineAlert> : null}
+      <label className="block space-y-1 text-sm">
+        <span className="text-muted">{t('admin.expTitlePh')}</span>
+        <input
+          className={adminFieldClass}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          maxLength={200}
+          required
+        />
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block space-y-1 text-sm">
+          <span className="text-muted">{t('admin.woExpenseAmount')}</span>
+          <input
+            className={adminFieldClass}
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            required
+          />
+        </label>
+        <label className="block space-y-1 text-sm">
+          <span className="text-muted">{t('admin.expOpeningTransition')}</span>
+          <input
+            type="date"
+            className={adminFieldClass}
+            value={expenseDate}
+            onChange={(e) => setExpenseDate(e.target.value)}
+            required
+          />
+        </label>
+      </div>
+      <div className="space-y-1 text-sm">
+        <AppFilePicker
+          label={t('admin.woExpenseReceipt')}
+          files={files}
+          onChange={setFiles}
+          accept="image/*,.pdf"
+          multiple
+        />
+      </div>
+      <div className="sticky bottom-0 flex justify-end bg-surface/95 py-1">
+        <AdminPrimaryButton type="submit" disabled={busy}>
+          {busy ? t('common.saving') : t('admin.woExpenseSubmit')}
+        </AdminPrimaryButton>
+      </div>
+    </form>
   );
 }

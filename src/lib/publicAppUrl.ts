@@ -117,16 +117,29 @@ export function getPublicAppOrigin(
   return 'http://localhost:3000';
 }
 
+function allowLocalhostInvitesFromEnv(env?: EnvProbe): boolean {
+  const raw = String(
+    env?.EMAIL_ALLOW_LOCALHOST_INVITES ?? process.env.EMAIL_ALLOW_LOCALHOST_INVITES ?? '',
+  )
+    .trim()
+    .toLowerCase();
+  return raw === '1' || raw === 'true' || raw === 'yes';
+}
+
 /** True when an invite absolute URL is safe to put in outbound email. */
-export function isPublicInviteUrl(url: string): boolean {
+export function isPublicInviteUrl(url: string, envOverride?: EnvProbe): boolean {
   const raw = String(url ?? '').trim();
   if (!raw) return false;
   try {
     const u = new URL(raw);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
-    if (isLocalhostOrigin(u.origin)) return false;
-    // Must be the invite acceptance route — never a bare login page.
-    if (!u.pathname.includes('/auth/invite')) return false;
+    const localOk = allowLocalhostInvitesFromEnv(envOverride);
+    if (isLocalhostOrigin(u.origin) && !localOk) return false;
+    // Owner PB1 or staff workplace invite routes — never a bare login page.
+    const path = u.pathname;
+    const isOwnerInvite = path.includes('/auth/invite') && !path.includes('/auth/staff-invite');
+    const isStaffInvite = path.includes('/auth/staff-invite');
+    if (!isOwnerInvite && !isStaffInvite) return false;
     if (!u.searchParams.get('token')) return false;
     return true;
   } catch {
@@ -151,6 +164,15 @@ export function buildInviteAbsoluteUrl(
 ): string {
   const token = encodeURIComponent(inviteToken);
   return buildAbsoluteAppUrl(`/auth/invite?token=${token}`, envOverride, browserOrigin);
+}
+
+export function buildStaffInviteAbsoluteUrl(
+  inviteToken: string,
+  envOverride?: EnvProbe,
+  browserOrigin?: string | null
+): string {
+  const token = encodeURIComponent(inviteToken);
+  return buildAbsoluteAppUrl(`/auth/staff-invite?token=${token}`, envOverride, browserOrigin);
 }
 
 /** True when an absolute URL is unsafe to send (localhost / private / empty). */

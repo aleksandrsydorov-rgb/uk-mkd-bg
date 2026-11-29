@@ -1,0 +1,54 @@
+/** Canonical UK staff role values (DB `staff.role`) and UI helpers. */
+
+export const STAFF_ROLE_ADMIN = 'администрация';
+export const STAFF_ROLE_ACCOUNTANT = 'бухгалтер';
+export const STAFF_ROLE_ENGINEER = 'инженер';
+export const STAFF_ROLE_CLEANER = 'уборщик';
+export const STAFF_ROLE_GUARD = 'охрана';
+export const STAFF_ROLE_GARDENER = 'садовник';
+
+/** Ordered options for the personnel form (value = DB role). */
+export const STAFF_ROLE_OPTIONS = [
+  { value: STAFF_ROLE_ADMIN },
+  { value: STAFF_ROLE_ACCOUNTANT },
+  { value: STAFF_ROLE_ENGINEER },
+  { value: STAFF_ROLE_CLEANER },
+  { value: STAFF_ROLE_GARDENER },
+  { value: STAFF_ROLE_GUARD },
+] as const;
+
+export type StaffRoleValue = (typeof STAFF_ROLE_OPTIONS)[number]['value'];
+
+export function isUkAdminRole(role?: string | null) {
+  return role === STAFF_ROLE_ADMIN;
+}
+
+export function isUkAccountantRole(role?: string | null) {
+  return role === STAFF_ROLE_ACCOUNTANT;
+}
+
+export function isEngineerRole(role?: string | null) {
+  return role === STAFF_ROLE_ENGINEER;
+}
+
+export function isCleanerRole(role?: string | null) {
+  return role === STAFF_ROLE_CLEANER;
+}
+
+export function isGardenerRole(role?: string | null) {
+  return role === STAFF_ROLE_GARDENER;
+}
+
+export function isGuardRoleValue(role?: string | null) {
+  return role === STAFF_ROLE_GUARD;
+}
+
+/** Engineer + gardener: own expense submit / my-expenses workplace. */
+export function isFieldExpenseStaffRole(role?: string | null) {
+  return isEngineerRole(role) || isGardenerRole(role);
+}
+
+export function isAllowedStaffRoleValue(role?: string | null) {
+  const r = String(role ?? '').trim();
+  return STAFF_ROLE_OPTIONS.some((o) => o.value === r);
+}

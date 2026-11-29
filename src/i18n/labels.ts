@@ -60,6 +60,7 @@ export function labelStaffRole(raw: string | null | undefined, t: Translate) {
   if (r === 'бухгалтер') return t('admin.roleAccountant');
   if (r === 'инженер') return t('admin.roleEngineer');
   if (r === 'уборщик') return t('admin.roleCleaner');
+  if (r === 'садовник') return t('admin.roleGardener');
   if (r === 'охрана') return t('admin.roleGuard');
   if (!r) return '—';
   warnUnknownLabel('staff role', r);
@@ -116,7 +117,15 @@ export function labelTransfer(raw: string, t: Translate) {
   return t('status.trWait');
 }
 
-export function labelExpenseStatus(published: boolean, t: Translate) {
+export function labelExpenseStatus(
+  published: boolean,
+  t: Translate,
+  status?: string | null,
+) {
+  const s = (status ?? '').trim().toLowerCase();
+  if (s === 'на исправлении' || s === 'returned' || s === 'needs_revision') {
+    return t('admin.expStatusReturned');
+  }
   return published ? t('status.expPublished') : t('status.expPending');
 }
 
@@ -125,6 +134,7 @@ export function labelCategory(raw: string | null | undefined, t: Translate) {
   if (raw === 'электрика') return t('cat.electric');
   if (raw === 'уборка') return t('cat.cleaning');
   if (raw === 'отопление') return t('cat.heating');
+  if (raw === 'озеленение') return t('cat.landscaping');
   if (raw === 'книга') return t('cat.book');
   return t('cat.other');
 }

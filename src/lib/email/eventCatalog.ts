@@ -430,6 +430,78 @@ export function listEventsForModule(moduleKey: string): EmailEventDefinition[] {
   return EMAIL_EVENT_CATALOG.filter((e) => e.moduleKey === moduleKey);
 }
 
+const WIRED_OR_MEETING: ReadonlySet<EventProducerStatus> = new Set([
+  'wired',
+  'informational_meeting',
+]);
+
+/**
+ * Events shown in personal preference UI for a cabinet role.
+ * Engineer/staff: workplace tasks only — no admin policy / finance / Book events.
+ */
+export function listEventsForPersonalPrefs(
+  roleHint:
+    | 'admin'
+    | 'staff'
+    | 'owner'
+    | 'engineer'
+    | 'gardener'
+    | 'cleaner'
+    | 'accountant'
+    | 'guard' = 'owner',
+): EmailEventDefinition[] {
+  const wired = EMAIL_EVENT_CATALOG.filter((e) => WIRED_OR_MEETING.has(e.producerStatus));
+  if (roleHint === 'admin') return [...wired];
+  if (roleHint === 'owner') {
+    return wired.filter(
+      (e) =>
+        e.importance === 'security_mandatory' ||
+        e.recipientKind === 'owner_email' ||
+        e.recipientKind === 'invitee_email' ||
+        e.recipientKind === 'affected_transfer_emails' ||
+        e.recipientKind === 'meeting_participants' ||
+        e.recipientKind === 'ticket_participants' ||
+        e.recipientKind === 'self',
+    );
+  }
+  // Field cabinets (engineer / gardener / cleaner / guard): no wired producers for
+  // workplace modules yet — only security-mandatory self events. Avoid fake toggles.
+  if (
+    roleHint === 'engineer' ||
+    roleHint === 'gardener' ||
+    roleHint === 'cleaner' ||
+    roleHint === 'guard'
+  ) {
+    return wired.filter(
+      (e) => e.importance === 'security_mandatory' && e.recipientKind === 'self',
+    );
+  }
+  // Accountant: finance registry is in-app; keep security-mandatory only unless
+  // a wired finance_staff personal event exists for this mailbox.
+  if (roleHint === 'accountant') {
+    return wired.filter((e) => {
+      if (e.importance === 'security_mandatory' && e.recipientKind === 'self') return true;
+      if (e.access === 'finance_staff' && e.recipientKind === 'self') return true;
+      return false;
+    });
+  }
+  // Other staff — assigned cleaning/inventory/tickets; not admin finance/Book modules
+  const staffAccess = new Set([
+    'assigned_cleaning_staff',
+    'inventory_staff',
+    'ticket_participants',
+  ]);
+  return wired.filter((e) => {
+    if (e.access === 'book_admin' || e.access === 'book_admin_or_system') return false;
+    if (e.access === 'finance_staff') return false;
+    if (e.moduleKey === 'email_test') return false;
+    if (staffAccess.has(e.access)) return true;
+    if (e.recipientKind === 'ticket_participants') return true;
+    if (e.importance === 'security_mandatory' && e.recipientKind === 'self') return true;
+    return false;
+  });
+}
+
 export function catalogModuleKeys(): string[] {
   // Rental stays out of the catalog; Meetings informational events are offered (RC8+).
   return [

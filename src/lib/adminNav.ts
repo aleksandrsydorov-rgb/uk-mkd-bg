@@ -10,6 +10,7 @@ export type AdminNavSection =
   | 'мои_задачи'
   | 'счётчики'
   | 'вода'
+  | 'показания'
   | 'персонал'
   | 'настройки'
   | 'уведомления'
@@ -26,6 +27,7 @@ export type AdminNavSection =
   | 'собрания'
   | 'решения'
   | 'расходы'
+  | 'мои_расходы'
   | 'отчётность'
   | 'тарифы'
   | 'опросы'
@@ -67,7 +69,13 @@ export type AdminNavFlags = {
   /** Finance workplace for internet (register / payment card). */
   showInternetFinance: boolean;
   showExpenses: boolean;
+  /** Engineer personal expense workplace (own rows only). */
+  showMyExpenses: boolean;
   showBudget: boolean;
+  /** Unified water+electricity readings workplace for engineer. */
+  showReadings: boolean;
+  /** Engineer technical internet workplace (system WOs, no finance). */
+  showEngineerInternet: boolean;
   showTariffs: boolean;
   showReporting: boolean;
   showRequests: boolean;
@@ -274,6 +282,13 @@ export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
         ...(f.showAnnouncements ? (['объявления'] as const) : []),
         ...(f.showPolls ? (['опросы'] as const) : []),
         ...(f.showChat ? (['чат'] as const) : []),
+      ]),
+    },
+    {
+      // Same IA as admin: meetings + building docs are not Communication (polls stay in comms).
+      id: 'docs',
+      labelKey: 'menuDocs',
+      items: nonempty([
         ...(f.showMeetings ? (['собрания'] as const) : []),
         ...(f.showDocuments ? (['документы'] as const) : []),
       ]),
@@ -301,6 +316,7 @@ export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
     'maintenance',
     'services',
     'comms',
+    'docs',
     'settings',
   ];
   const ranked = [...filled].sort(
@@ -309,8 +325,167 @@ export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
   return ranked.slice(0, 6).sort((a, b) => priority.indexOf(a.id) - priority.indexOf(b.id));
 }
 
-export function buildRoleNavGroups(f: AdminNavFlags): AdminNavGroup[] {
-  return f.isComplexAdmin ? buildAdminNavGroups(f) : buildStaffNavGroups(f);
+/**
+ * Engineer — flat agreed menu (one leaf per group, no nested duplicate labels):
+ * Обзор · Мои задачи · Объекты · Показания · Интернет · Мои расходы · Мои настройки
+ * Documents catalog is intentionally omitted (server also denies building_documents).
+ */
+export function buildEngineerNavGroups(f: AdminNavFlags): AdminNavGroup[] {
+  const groups: AdminNavGroup[] = [
+    { id: 'overview', labelKey: 'overview', items: ['обзор'] },
+    {
+      id: 'mytasks',
+      labelKey: 'myTasks',
+      items: nonempty([...(f.showMyTasks ? (['мои_задачи'] as const) : [])]),
+    },
+    {
+      id: 'objects',
+      labelKey: 'menuObjects',
+      items: nonempty([...(f.showApartments ? (['квартиры'] as const) : [])]),
+    },
+    {
+      id: 'readings',
+      labelKey: 'readingsNav',
+      items: nonempty([...(f.showReadings ? (['показания'] as const) : [])]),
+    },
+    {
+      id: 'internet',
+      labelKey: 'internet',
+      items: nonempty([...(f.showEngineerInternet ? (['интернет'] as const) : [])]),
+    },
+    {
+      id: 'myexpenses',
+      labelKey: 'myExpenses',
+      items: nonempty([...(f.showMyExpenses ? (['мои_расходы'] as const) : [])]),
+    },
+    {
+      id: 'settings',
+      labelKey: 'mySettings',
+      items: nonempty([...(f.showSettings ? (['настройки'] as const) : [])]),
+    },
+  ];
+  return groups.filter((g) => g.items.length > 0);
+}
+
+/**
+ * Gardener — workplace without meters/internet/owner PII:
+ * Обзор · Мои задачи · Мои расходы · Мои настройки
+ * Inventory leaf only when a real field issue/return flag is on (session stocktake ≠ checkout).
+ */
+export function buildGardenerNavGroups(f: AdminNavFlags): AdminNavGroup[] {
+  const groups: AdminNavGroup[] = [
+    { id: 'overview', labelKey: 'overview', items: ['обзор'] },
+    {
+      id: 'mytasks',
+      labelKey: 'myTasks',
+      items: nonempty([...(f.showMyTasks ? (['мои_задачи'] as const) : [])]),
+    },
+    {
+      id: 'myexpenses',
+      labelKey: 'myExpenses',
+      items: nonempty([...(f.showMyExpenses ? (['мои_расходы'] as const) : [])]),
+    },
+    {
+      id: 'inventory',
+      labelKey: 'myInventory',
+      items: nonempty([
+        ...(f.showInventoryStaff ? (['моя_инвентаризация'] as const) : []),
+      ]),
+    },
+    {
+      id: 'settings',
+      labelKey: 'mySettings',
+      items: nonempty([...(f.showSettings ? (['настройки'] as const) : [])]),
+    },
+  ];
+  return groups.filter((g) => g.items.length > 0);
+}
+
+/**
+ * Cleaner — minimal workplace:
+ * Обзор · Мои задачи · Мои настройки
+ * Inventory only when a real materials issue/return flag is on (not empty warehouse).
+ */
+export function buildCleanerNavGroups(f: AdminNavFlags): AdminNavGroup[] {
+  const groups: AdminNavGroup[] = [
+    { id: 'overview', labelKey: 'overview', items: ['обзор'] },
+    {
+      id: 'mytasks',
+      labelKey: 'myTasks',
+      items: nonempty([...(f.showMyTasks ? (['мои_задачи'] as const) : [])]),
+    },
+    {
+      id: 'inventory',
+      labelKey: 'myInventory',
+      items: nonempty([
+        ...(f.showInventoryStaff ? (['моя_инвентаризация'] as const) : []),
+      ]),
+    },
+    {
+      id: 'settings',
+      labelKey: 'mySettings',
+      items: nonempty([...(f.showSettings ? (['настройки'] as const) : [])]),
+    },
+  ];
+  return groups.filter((g) => g.items.length > 0);
+}
+
+/**
+ * Accountant — finance workplace only (no dual-entry tech metering, no staff/system):
+ * Обзор · Финансы · Экономика · (Объекты for fee context) · Мои настройки
+ */
+export function buildAccountantNavGroups(f: AdminNavFlags): AdminNavGroup[] {
+  const groups: AdminNavGroup[] = [
+    { id: 'overview', labelKey: 'overview', items: ['обзор'] },
+    {
+      id: 'objects',
+      labelKey: 'menuObjects',
+      items: nonempty([...(f.showApartments ? (['квартиры'] as const) : [])]),
+    },
+    {
+      id: 'finance',
+      labelKey: 'menuFinance',
+      items: nonempty([
+        ...(f.showSupportFee ? (['такса'] as const) : []),
+        ...(f.showCapital ? (['капремонт'] as const) : []),
+        ...(f.showWaterFinance ? (['вода'] as const) : []),
+        ...(f.showElectricityFinance ? (['электроэнергия'] as const) : []),
+        ...(f.showInternetFinance ? (['интернет'] as const) : []),
+      ]),
+    },
+    {
+      id: 'economy',
+      labelKey: 'menuEconomyManagement',
+      items: nonempty([
+        ...(f.showExpenses ? (['расходы'] as const) : []),
+        ...(f.showBudget ? (['бюджет'] as const) : []),
+        ...(f.showTariffs ? (['тарифы'] as const) : []),
+        ...(f.showReporting ? (['отчётность'] as const) : []),
+      ]),
+    },
+    {
+      id: 'settings',
+      labelKey: 'mySettings',
+      items: nonempty([...(f.showSettings ? (['настройки'] as const) : [])]),
+    },
+  ];
+  return groups.filter((g) => g.items.length > 0);
+}
+
+export function buildRoleNavGroups(
+  f: AdminNavFlags & {
+    isEngineer?: boolean;
+    isGardener?: boolean;
+    isCleaner?: boolean;
+    isAccountant?: boolean;
+  },
+): AdminNavGroup[] {
+  if (f.isComplexAdmin) return buildAdminNavGroups(f);
+  if (f.isEngineer) return buildEngineerNavGroups(f);
+  if (f.isGardener) return buildGardenerNavGroups(f);
+  if (f.isCleaner) return buildCleanerNavGroups(f);
+  if (f.isAccountant) return buildAccountantNavGroups(f);
+  return buildStaffNavGroups(f);
 }
 
 /** Same leaf under Финансы and Коммунальные/учёт (or Economy for такса / staff Maintenance). */

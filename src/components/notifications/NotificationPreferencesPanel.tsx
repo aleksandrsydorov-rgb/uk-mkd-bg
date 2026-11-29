@@ -14,10 +14,10 @@ import {
 } from 'lucide-react';
 import type { Database } from '@/lib/database.types';
 import {
-  EMAIL_EVENT_CATALOG,
   NOTIFICATION_MODES,
   SUGGESTED_ADMIN_NOTIFICATION_MODE,
   isSecurityMandatory,
+  listEventsForPersonalPrefs,
   type NotificationMode,
 } from '@/lib/email/eventCatalog';
 import { previewEffectiveEvent } from '@/lib/email/notificationPolicy';
@@ -28,10 +28,20 @@ import {
 import { isMissingRpcError } from '@/lib/ownershipChange';
 import { toUserFacingMessage } from '@/lib/userFacingError';
 
+type PrefsRoleHint =
+  | 'admin'
+  | 'staff'
+  | 'owner'
+  | 'engineer'
+  | 'gardener'
+  | 'cleaner'
+  | 'accountant'
+  | 'guard';
+
 type Props = {
   supabase: SupabaseClient<Database>;
   t: (key: string, vars?: Record<string, string | number>) => string;
-  roleHint?: 'admin' | 'staff' | 'owner';
+  roleHint?: PrefsRoleHint;
   compact?: boolean;
 };
 
@@ -95,13 +105,7 @@ export function NotificationPreferencesPanel({
     setShowAllEvents(false);
   }, [mode]);
 
-  const visibleEvents = useMemo(
-    () =>
-      EMAIL_EVENT_CATALOG.filter(
-        (e) => e.producerStatus === 'wired' || e.producerStatus === 'informational_meeting'
-      ),
-    []
-  );
+  const visibleEvents = useMemo(() => listEventsForPersonalPrefs(roleHint), [roleHint]);
 
   const previews = useMemo(() => {
     return visibleEvents.map((ev) =>
@@ -134,7 +138,15 @@ export function NotificationPreferencesPanel({
     try {
       const next = await saveMyNotificationPrefs(supabase, {
         mode,
-        roleHint,
+        // Persist as staff for engineer — DB role_hint check allows admin|staff|owner only.
+        roleHint:
+          roleHint === 'engineer' ||
+          roleHint === 'gardener' ||
+          roleHint === 'cleaner' ||
+          roleHint === 'accountant' ||
+          roleHint === 'guard'
+            ? 'staff'
+            : roleHint,
         eventOverrides: mode === 'CUSTOM' ? overrides : undefined,
       });
       setMode(next.personal.mode);

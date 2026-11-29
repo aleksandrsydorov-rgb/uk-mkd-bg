@@ -3,7 +3,11 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient as createBrowserClient } from '@/lib/supabase/client';
-import { signOutFully } from '@/lib/authSession';
+import {
+  redirectAfterVerifiedLogout,
+  signOutFully,
+  subscribeAuthLogoutBroadcast,
+} from '@/lib/authSession';
 import { resolveAccess } from '@/lib/access';
 import { normalizeEmail } from '@/lib/email';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -39,6 +43,7 @@ import {
   adminCardClass,
   adminFieldClass,
 } from '@/components/admin/AdminUi';
+import { NotificationPreferencesPanel } from '@/components/notifications/NotificationPreferencesPanel';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import {
   formatPropertyIdentityFromList,
@@ -60,8 +65,11 @@ function GuardCabinetInner() {
   const [selectedPostId, setSelectedPostId] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [photoById, setPhotoById] = useState<Record<string, File | null>>({});
+  const [showSettings, setShowSettings] = useState(false);
 
   const kindLabel = (k: string) => {
     const key = `guard.kind_${k}` as const;
@@ -132,7 +140,11 @@ function GuardCabinetInner() {
       try {
         const access = await resolveAccess(email, supabase);
         if (cancelled) return;
-        if (!access.isStaff || !isGuardRole(access.staff?.role)) {
+        if (
+          !access.isStaff ||
+          !isGuardRole(access.staff?.role) ||
+          access.staff?.active !== true
+        ) {
           router.replace(access.isStaff ? '/admin' : access.isOwner ? '/account' : '/');
           return;
         }
@@ -153,6 +165,19 @@ function GuardCabinetInner() {
     setLoading(true);
     setError(null);
     try {
+      const { data: authData } = await supabase.auth.getUser();
+      const email = normalizeEmail(authData.user?.email ?? '');
+      if (!email) {
+        router.replace('/');
+        return;
+      }
+      const access = await resolveAccess(email, supabase);
+      if (!access.isStaff || !isGuardRole(access.staff?.role) || access.staff?.active !== true) {
+        setAllowed(false);
+        router.replace('/');
+        return;
+      }
+
       const [postsRes, shiftRes] = await Promise.all([
         supabase.rpc('list_active_security_posts'),
         supabase.rpc('guard_my_shift'),
@@ -196,7 +221,7 @@ function GuardCabinetInner() {
     } finally {
       setLoading(false);
     }
-  }, [supabase, t]);
+  }, [router, supabase, t]);
 
   useEffect(() => {
     if (allowed) void refresh();
@@ -313,17 +338,51 @@ function GuardCabinetInner() {
     }
   }
 
-  async function logout() {
-    try {
-      await signOutFully(supabase);
-    } finally {
-      setAllowed(false);
-      setStaffName('');
-      setQueue([]);
-      setShift(null);
-      router.replace('/');
-    }
+  function clearGuardClientState() {
+    setAllowed(false);
+    setStaffName('');
+    setQueue([]);
+    setShift(null);
+    setPosts([]);
+    setError(null);
   }
+
+  async function logout() {
+    if (logoutBusy) return;
+    setLogoutBusy(true);
+    setLogoutError(null);
+    const result = await signOutFully(supabase);
+    if (!result.ok) {
+      setLogoutError(t('common.logoutFailed'));
+      setLogoutBusy(false);
+      return;
+    }
+    clearGuardClientState();
+    redirectAfterVerifiedLogout('/');
+  }
+
+  useEffect(() => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        clearGuardClientState();
+        if (typeof window !== 'undefined' && window.location.pathname.startsWith('/guard')) {
+          redirectAfterVerifiedLogout('/');
+        }
+      }
+    });
+    const unsubBroadcast = subscribeAuthLogoutBroadcast(() => {
+      clearGuardClientState();
+      if (typeof window !== 'undefined' && window.location.pathname.startsWith('/guard')) {
+        redirectAfterVerifiedLogout('/');
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+      unsubBroadcast();
+    };
+  }, [supabase]);
 
   function rowDetail(row: GuardQueueRow) {
     const modeHint =
@@ -439,17 +498,59 @@ function GuardCabinetInner() {
               <p className="text-xs text-muted">{staffName || t('guard.role')}</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <LanguageSwitcher />
-            <button type="button" onClick={() => void logout()} className="text-sm text-accent hover:underline">
-              {t('common.logout')}
+            <button
+              type="button"
+              onClick={() => setShowSettings((v) => !v)}
+              className="min-h-10 rounded-lg border border-border px-3 text-sm text-secondary"
+            >
+              {t('guard.settings')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              disabled={logoutBusy}
+              className="min-h-10 rounded-lg border border-border px-3 text-sm text-secondary disabled:opacity-60"
+            >
+              {logoutBusy ? t('common.loggingOut') : t('common.logout')}
             </button>
           </div>
         </div>
+        {logoutError ? (
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 border-t border-danger/25 bg-danger-bg px-4 py-2 text-sm text-danger">
+            <p className="min-w-0 flex-1">{logoutError}</p>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              disabled={logoutBusy}
+              className="shrink-0 rounded-lg border border-danger/30 bg-surface px-3 py-1.5 text-sm font-medium text-danger disabled:opacity-60"
+            >
+              {t('common.logoutRetry')}
+            </button>
+          </div>
+        ) : null}
       </header>
 
       <main className="mx-auto max-w-3xl space-y-4 px-4 py-5">
         {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
+
+        {showSettings ? (
+          <section className={`${adminCardClass} space-y-3 p-4 md:p-5`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold">{t('guard.settingsTitle')}</h2>
+              <button
+                type="button"
+                className="text-sm text-accent hover:underline"
+                onClick={() => setShowSettings(false)}
+              >
+                {t('guard.backToPost')}
+              </button>
+            </div>
+            <p className="text-sm text-secondary">{t('guard.settingsLead')}</p>
+            <NotificationPreferencesPanel supabase={supabase} t={t} roleHint="guard" compact />
+          </section>
+        ) : null}
 
         {!shift ? (
           <section className={`${adminCardClass} space-y-4 p-4 md:p-5`}>
@@ -460,7 +561,7 @@ function GuardCabinetInner() {
             {loading ? (
               <p className="text-sm text-muted">{t('common.loading')}</p>
             ) : posts.length === 0 ? (
-              <p className="text-sm text-muted">{t('guard.noPosts')}</p>
+              <AdminInlineAlert tone="warning">{t('guard.noPosts')}</AdminInlineAlert>
             ) : (
               <>
                 {posts.length > 1 ? (

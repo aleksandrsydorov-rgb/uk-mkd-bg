@@ -15,6 +15,7 @@ export const REQUEST_WORK_CATEGORIES = [
   'электрика',
   'уборка',
   'отопление',
+  'озеленение',
   'другое',
 ] as const;
 export type RequestWorkCategory = (typeof REQUEST_WORK_CATEGORIES)[number];
@@ -51,6 +52,7 @@ export type MyWorkOrderRow = {
   status: string;
   priority: string;
   scheduled_for: string | null;
+  target_property_id?: number | null;
   apartment_number: string | null;
   location_description: string | null;
   request_id: number | null;
@@ -60,6 +62,18 @@ export type MyWorkOrderRow = {
   completed_at: string | null;
   completion_note: string | null;
   created_at: string;
+  internet_action?: string | null;
+};
+
+export type WorkOrderMessageRow = {
+  id: string;
+  work_order_id: string;
+  author_staff_id: number | null;
+  author_email: string;
+  author_name: string;
+  body: string;
+  created_at: string;
+  is_mine: boolean;
 };
 
 export type ClaimableRequestRow = {
@@ -124,13 +138,18 @@ export function canSeeMyWorkOrders(
   // Administration may claim/complete any open WO (incl. internet system tasks).
   if (role === 'администрация') return true;
   // Legacy bootstrap until staff_work_capabilities rows exist for known worker roles.
-  return role === 'уборщик' || role === 'инженер';
+  return role === 'уборщик' || role === 'инженер' || role === 'садовник';
 }
 
 /** @deprecated Prefer list_work_order_assignees RPC; kept for transitional UX. */
 export function isAssignableWorkRole(role?: string | null) {
-  // Align with is_work_order_assignee_role SQL (admin + cleaner + engineer).
-  return role === 'администрация' || role === 'уборщик' || role === 'инженер';
+  // Align with is_work_order_assignee_role SQL (admin + cleaner + engineer + gardener).
+  return (
+    role === 'администрация' ||
+    role === 'уборщик' ||
+    role === 'инженер' ||
+    role === 'садовник'
+  );
 }
 
 export function workOrderClaimErrorKey(message: string): string | null {

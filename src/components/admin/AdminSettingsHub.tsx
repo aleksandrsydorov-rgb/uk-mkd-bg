@@ -21,6 +21,7 @@ import {
 import { AdminBuildingProfile } from '@/components/admin/AdminBuildingProfile';
 import { AdminInitialSetup } from '@/components/admin/AdminInitialSetup';
 import { parseModuleCatalogFilter } from '@/components/admin/AdminModuleCatalogPanel';
+import { NotificationPreferencesPanel } from '@/components/notifications/NotificationPreferencesPanel';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 
@@ -54,6 +55,10 @@ type Props = {
   activeTab: SettingsTabId;
   onTabChange: (tab: SettingsTabId) => void;
   onNavigateSection: (section: string) => void;
+  /** Field/finance staff: personal settings only (hide complex/modules/access/finance cards). */
+  personalOnly?: boolean;
+  /** Personal notification catalog filter for this cabinet role. */
+  personalRoleHint?: 'engineer' | 'gardener' | 'cleaner' | 'accountant' | 'staff';
   overviewCards: {
     key: OverviewCardKey;
     label: string;
@@ -129,9 +134,14 @@ export function AdminSettingsHub({
   activeTab,
   onTabChange,
   onNavigateSection,
+  personalOnly = false,
+  personalRoleHint = 'engineer',
   overviewCards,
 }: Props) {
-  const tabs = SETTINGS_TABS.map((id) => {
+  const visibleTabs = personalOnly
+    ? (['hub', 'notify', 'security'] as const satisfies readonly SettingsTabId[])
+    : SETTINGS_TABS;
+  const tabs = visibleTabs.map((id) => {
     const icons = {
       hub: LayoutDashboard,
       complex: Building2,
@@ -164,44 +174,59 @@ export function AdminSettingsHub({
     body = (
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
-          <HubRow
-            title={t('admin.settingsTabComplex')}
-            lead={t('admin.settingsHubComplexLead')}
-            icon={Building2}
-            onClick={() => onTabChange('complex')}
-          />
-          <HubRow
-            title={t('admin.settingsTabModules')}
-            lead={t('admin.settingsHubModulesLead')}
-            icon={Boxes}
-            onClick={() => onTabChange('modules')}
-          />
-          <HubRow
-            title={t('admin.settingsTabAccess')}
-            lead={t('admin.settingsHubAccessLead')}
-            icon={KeyRound}
-            onClick={() => onTabChange('access')}
-          />
-          <HubRow
-            title={t('admin.settingsTabNotify')}
-            lead={t('admin.settingsHubNotifyLead')}
-            icon={Bell}
-            onClick={() => onNavigateSection('уведомления')}
-          />
-          <HubRow
-            title={t('admin.settingsTabFinance')}
-            lead={t('admin.settingsHubFinanceLead')}
-            icon={Wallet}
-            onClick={() => onTabChange('finance')}
-          />
+          {!personalOnly ? (
+            <>
+              <HubRow
+                title={t('admin.settingsTabComplex')}
+                lead={t('admin.settingsHubComplexLead')}
+                icon={Building2}
+                onClick={() => onTabChange('complex')}
+              />
+              <HubRow
+                title={t('admin.settingsTabModules')}
+                lead={t('admin.settingsHubModulesLead')}
+                icon={Boxes}
+                onClick={() => onTabChange('modules')}
+              />
+              <HubRow
+                title={t('admin.settingsTabAccess')}
+                lead={t('admin.settingsHubAccessLead')}
+                icon={KeyRound}
+                onClick={() => onTabChange('access')}
+              />
+              <HubRow
+                title={t('admin.settingsTabNotify')}
+                lead={t('admin.settingsHubNotifyLead')}
+                icon={Bell}
+                onClick={() => onNavigateSection('уведомления')}
+              />
+              <HubRow
+                title={t('admin.settingsTabFinance')}
+                lead={t('admin.settingsHubFinanceLead')}
+                icon={Wallet}
+                onClick={() => onTabChange('finance')}
+              />
+            </>
+          ) : (
+            <HubRow
+              title={t('admin.settingsTabNotify')}
+              lead={t('admin.settingsPersonalNotifyLead')}
+              icon={Bell}
+              onClick={() => onTabChange('notify')}
+            />
+          )}
           <HubRow
             title={t('admin.settingsTabSecurity')}
-            lead={t('admin.settingsHubSecurityLead')}
+            lead={
+              personalOnly
+                ? t('admin.settingsPersonalSecurityLead')
+                : t('admin.settingsHubSecurityLead')
+            }
             icon={Shield}
             onClick={() => onTabChange('security')}
           />
         </div>
-        {canManageCriticalAccess ? (
+        {canManageCriticalAccess && !personalOnly ? (
           <HubRow
             title={t('admin.is1Title')}
             lead={t('admin.settingsHubInitialSetupLead')}
@@ -210,6 +235,10 @@ export function AdminSettingsHub({
           />
         ) : null}
       </div>
+    );
+  } else if (personalOnly && (activeTab === 'complex' || activeTab === 'modules' || activeTab === 'access' || activeTab === 'finance')) {
+    body = (
+      <p className="text-sm text-secondary">{t('admin.errNoAccess')}</p>
     );
   } else if (activeTab === 'complex') {
     body = (
@@ -317,20 +346,31 @@ export function AdminSettingsHub({
       </div>
     );
   } else if (activeTab === 'notify') {
-    // Legacy tab — page redirects to section=уведомления; keep a soft pointer if redirect lags.
-    body = (
-      <div className="space-y-3 rounded-[12px] border border-border p-4">
-        <p className="text-[15px] font-semibold text-foreground">{t('admin.settingsTabNotify')}</p>
-        <p className="text-sm text-secondary">{t('admin.settingsHubNotifyLead')}</p>
-        <button
-          type="button"
-          className={adminBtnSecondaryClass}
-          onClick={() => onNavigateSection('уведомления')}
-        >
-          {t('admin.settingsHubOpen')} →
-        </button>
-      </div>
-    );
+    if (personalOnly) {
+      body = (
+        <NotificationPreferencesPanel
+          supabase={supabase}
+          t={t}
+          roleHint={personalRoleHint}
+          compact
+        />
+      );
+    } else {
+      // Legacy tab — page redirects to section=уведомления; keep a soft pointer if redirect lags.
+      body = (
+        <div className="space-y-3 rounded-[12px] border border-border p-4">
+          <p className="text-[15px] font-semibold text-foreground">{t('admin.settingsTabNotify')}</p>
+          <p className="text-sm text-secondary">{t('admin.settingsHubNotifyLead')}</p>
+          <button
+            type="button"
+            className={adminBtnSecondaryClass}
+            onClick={() => onNavigateSection('уведомления')}
+          >
+            {t('admin.settingsHubOpen')} →
+          </button>
+        </div>
+      );
+    }
   } else if (activeTab === 'finance') {
     body = (
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -361,7 +401,15 @@ export function AdminSettingsHub({
       </div>
     );
   } else if (activeTab === 'security') {
-    body = (
+    body = personalOnly ? (
+      <div className="space-y-2 rounded-[12px] border border-border p-4">
+        <p className="text-[15px] font-semibold text-foreground">
+          {t('admin.settingsTabSecurity')}
+        </p>
+        <p className="text-sm text-secondary">{t('admin.settingsPersonalSecurityLead')}</p>
+        <p className="text-xs text-muted">{t('admin.settingsPersonalSecurityHint')}</p>
+      </div>
+    ) : (
       <div className="grid gap-3 sm:grid-cols-2">
         <HubCard
           title={t('admin.platformTitle')}
@@ -381,7 +429,9 @@ export function AdminSettingsHub({
 
   return (
     <div className="min-w-0 space-y-4">
-      <p className="text-sm text-secondary">{t('admin.settingsLead')}</p>
+      <p className="text-sm text-secondary">
+        {t(personalOnly ? 'admin.settingsPersonalLead' : 'admin.settingsLead')}
+      </p>
       <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
         <AdminTabBar
           aria-label={t('admin.settingsTitle')}

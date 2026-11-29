@@ -1,11 +1,22 @@
 export const EXPENSE_PENDING = 'на проверке';
 export const EXPENSE_PUBLISHED = 'опубликован';
+export const EXPENSE_RETURNED = 'на исправлении';
 export const MAX_EXPENSE_PHOTOS = 5;
 
 export function isExpensePublished(expense: { status?: string | null }) {
   const s = (expense.status ?? '').trim().toLowerCase();
   if (!s) return true;
   return s === EXPENSE_PUBLISHED || s === 'approved' || s === 'published';
+}
+
+export function isExpenseReturned(expense: { status?: string | null }) {
+  const s = (expense.status ?? '').trim().toLowerCase();
+  return s === EXPENSE_RETURNED || s === 'returned' || s === 'needs_revision';
+}
+
+export function isExpensePendingReview(expense: { status?: string | null }) {
+  const s = (expense.status ?? '').trim().toLowerCase();
+  return s === EXPENSE_PENDING || s.includes('проверке');
 }
 
 /** Historical opening row. Receipt is not required. */

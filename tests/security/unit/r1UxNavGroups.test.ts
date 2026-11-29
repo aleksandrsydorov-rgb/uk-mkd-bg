@@ -27,6 +27,8 @@ const allOn: AdminNavFlags = {
   showCapital: true,
   showInternet: true,
   showExpenses: true,
+  showMyExpenses: false,
+  showReadings: false,
   showBudget: true,
   showTariffs: true,
   showReporting: true,
@@ -98,6 +100,8 @@ describe('R1-UX admin/staff navigation groups', () => {
       showSupportFee: false,
       showCapital: false,
       showExpenses: false,
+      showMyExpenses: false,
+      showReadings: false,
       showBudget: false,
       showTariffs: false,
       showServiceLock: false,
@@ -184,6 +188,8 @@ describe('R1-UX admin/staff navigation groups', () => {
       showSupportFee: false,
       showCapital: false,
       showExpenses: false,
+      showMyExpenses: false,
+      showReadings: false,
       showBudget: false,
       showTariffs: false,
       showUserActivation: false,
@@ -233,6 +239,8 @@ describe('R1-UX admin/staff navigation groups', () => {
       showInternetFinance: false,
       showElectricityFinance: false,
       showExpenses: false,
+      showMyExpenses: false,
+      showReadings: false,
       showBudget: false,
       showTariffs: false,
       showReporting: false,
@@ -309,5 +317,51 @@ describe('R1-UX admin/staff navigation groups', () => {
       'maintenance',
     );
     expect(resolveDualEntryNavGroupId({ section: 'вода', tab: 'finance', groups })).toBe('finance');
+  });
+
+  it('staff keeps polls in Communication and meetings/docs outside it', () => {
+    const groups = buildStaffNavGroups({
+      ...allOn,
+      isComplexAdmin: false,
+      // Shrink other groups so comms + docs survive the 6-group cap.
+      showMyTasks: false,
+      showInventoryStaff: false,
+      showApartments: false,
+      showBook: false,
+      showTransfers: false,
+      showSupportFee: false,
+      showCapital: false,
+      showWaterFinance: false,
+      showElectricityFinance: false,
+      showInternetFinance: false,
+      showExpenses: false,
+      showMyExpenses: false,
+      showReadings: false,
+      showBudget: false,
+      showTariffs: false,
+      showServiceLock: false,
+      showUserActivation: false,
+      showReporting: false,
+      showWater: false,
+      showElectricity: false,
+      showInternet: false,
+      showInventory: false,
+      showWorkOrders: false,
+      showSecurity: false,
+      showCleaning: false,
+      showRequests: true,
+      showAnnouncements: true,
+      showPolls: true,
+      showChat: true,
+      showMeetings: true,
+      showDocuments: true,
+      showSettings: true,
+    });
+    const comms = groups.find((g) => g.id === 'comms');
+    const docs = groups.find((g) => g.id === 'docs');
+    expect(comms?.items).toEqual(['объявления', 'опросы', 'чат']);
+    expect(comms?.items).not.toContain('собрания');
+    expect(comms?.items).not.toContain('документы');
+    expect(docs?.items).toEqual(['собрания', 'документы']);
   });
 });

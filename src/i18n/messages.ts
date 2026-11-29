@@ -15464,7 +15464,7 @@ export const bg: Messages = {
     woExpenseNeedReceipt: 'Приложете файл за потвърждение.',
     woExpenseOpenForm: 'Добави разход',
     myExpenses: 'Мои разходи',
-    mySettings: 'Мои настройки',
+    mySettings: 'Моите настройки',
     myInventory: 'Инвентар',
     readingsNav: 'Показания',
     engExpLead:

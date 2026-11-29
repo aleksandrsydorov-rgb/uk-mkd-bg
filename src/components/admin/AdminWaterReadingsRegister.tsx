@@ -60,6 +60,7 @@ export function AdminWaterReadingsRegister({
   onOpenSubmit,
   onSubmitReading,
   listScrollRef,
+  hideOwnerSearch = false,
 }: {
   supabase: SupabaseClient<Database>;
   properties: PropertyOption[];
@@ -72,6 +73,7 @@ export function AdminWaterReadingsRegister({
   onOpenSubmit: () => void;
   onSubmitReading: (row: WaterReadingRegisterRow, rowEl: HTMLElement | null) => void;
   listScrollRef?: React.MutableRefObject<HTMLDivElement | null>;
+  hideOwnerSearch?: boolean;
 }) {
   const { t, locale } = useI18n();
   const [filters, setFilters] = useState<WaterReadingRegisterFilters>(() => {
@@ -170,7 +172,10 @@ export function AdminWaterReadingsRegister({
     () => listBlocksFromProperties(properties, filters.section),
     [properties, filters.section],
   );
-  const visible = useMemo(() => filterWaterReadingRegisterRows(rows, filters), [rows, filters]);
+  const visible = useMemo(
+    () => filterWaterReadingRegisterRows(rows, filters, { hideOwnerSearch }),
+    [rows, filters, hideOwnerSearch],
+  );
   const stats = useMemo(() => countWaterReadingRegisterStats(visible), [visible]);
   const filtersActive = waterReadingFiltersActive(filters);
   const countLabel =
@@ -214,7 +219,9 @@ export function AdminWaterReadingsRegister({
         search={{
           value: filters.query,
           onChange: (query) => patchFilters({ query }),
-          placeholder: t('admin.waterReadingsSearchPh'),
+          placeholder: t(
+            hideOwnerSearch ? 'admin.engineerReadingsSearchPh' : 'admin.waterReadingsSearchPh',
+          ),
         }}
         section={{
           value: filters.section,

@@ -55,6 +55,8 @@ export function AdminMetricCard({
   onClick,
   alert = false,
   align = 'left',
+  icon: Icon,
+  showChevron = false,
   'aria-label': ariaLabel,
 }: {
   label: string;
@@ -63,33 +65,59 @@ export function AdminMetricCard({
   onClick?: () => void;
   alert?: boolean;
   align?: 'left' | 'center';
+  icon?: LucideIcon;
+  showChevron?: boolean;
   'aria-label'?: string;
 }) {
   const centered = align === 'center';
   const interactive = typeof onClick === 'function';
-  const className = `${adminCardClass} flex h-full min-h-[5.5rem] w-full flex-col px-3 py-2.5 ${
-    centered ? 'items-center justify-center text-center' : 'text-left'
+  const className = `${adminCardClass} flex h-full min-h-[5.5rem] w-full px-3 py-2.5 ${
+    Icon || showChevron
+      ? 'flex-row items-start gap-2 text-left'
+      : `flex-col ${centered ? 'items-center justify-center text-center' : 'text-left'}`
   } ${
     interactive
       ? 'cursor-pointer hover:bg-hover/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2'
       : ''
   }`;
-  const body = (
-    <>
-      <span className="text-xs text-muted">{label}</span>
+  const textBlock = (
+    <span className={`min-w-0 ${Icon || showChevron ? 'flex-1' : 'contents'}`}>
+      <span className="block text-xs leading-snug text-muted break-words whitespace-normal">{label}</span>
       <span
-        className={`mt-1 whitespace-nowrap text-xl font-semibold tabular-nums leading-none ${alert ? 'text-danger' : 'text-foreground'}`}
+        className={`mt-1 block whitespace-nowrap text-xl font-semibold tabular-nums leading-none ${alert ? 'text-danger' : 'text-foreground'}`}
       >
         {value}
       </span>
       {secondary ? (
-        <span className={`mt-1 text-xs text-secondary ${centered ? 'max-w-full' : ''}`}>{secondary}</span>
+        <span className={`mt-1 block text-xs text-secondary ${centered && !Icon ? 'max-w-full' : ''}`}>
+          {secondary}
+        </span>
+      ) : null}
+    </span>
+  );
+  const body = (
+    <>
+      {Icon ? (
+        <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-bg text-accent">
+          <Icon className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+        </span>
+      ) : null}
+      {textBlock}
+      {showChevron ? (
+        <span className="mt-1 shrink-0 text-accent" aria-hidden>
+          →
+        </span>
       ) : null}
     </>
   );
   if (interactive) {
     return (
-      <button type="button" onClick={onClick} aria-label={ariaLabel ?? label} className={className}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={ariaLabel ?? `${label}: ${value}`}
+        className={className}
+      >
         {body}
       </button>
     );

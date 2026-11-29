@@ -121,6 +121,7 @@ export function AdminWater({
   onTabChange,
   focusPropertyId,
   onPropertyChange,
+  fieldOnly = false,
 }: {
   supabase: SupabaseClient<Database>;
   properties: PropertyOption[];
@@ -133,6 +134,8 @@ export function AdminWater({
   onTabChange?: (tab: AdminUtilityTab) => void;
   focusPropertyId?: number | '';
   onPropertyChange?: (id: number | '') => void;
+  /** Engineer field workplace: meters + readings only (no tariffs/payments/balances). */
+  fieldOnly?: boolean;
 }) {
   const { t, locale } = useI18n();
   const pathname = usePathname() || '/admin';
@@ -143,6 +146,12 @@ export function AdminWater({
   const canFinance = canManageWaterFinance(staffRole);
   const canSubmit = canSubmitWaterStaff(staffRole, staffActive);
   const waterTabs = useMemo(() => {
+    if (fieldOnly) {
+      return [
+        { id: 'readings' as AdminUtilityTab, label: t('admin.waterTabReadings') },
+        { id: 'meter' as AdminUtilityTab, label: t('admin.waterTabMeters') },
+      ];
+    }
     const items: { id: AdminUtilityTab; label: string }[] = [
       { id: 'overview', label: t('admin.utilTabOverview') },
       { id: 'meter', label: t('admin.waterTabMeters') },
@@ -153,7 +162,7 @@ export function AdminWater({
     // finance stays URL-routable from Финансы nav; not shown in the five-tab chrome.
     if (canFinance) items.push({ id: 'finance', label: t('admin.utilTabFinance') });
     return items;
-  }, [t, canFinance]);
+  }, [t, canFinance, fieldOnly]);
   const allowedWaterTabs = useMemo(() => waterTabs.map((item) => item.id), [waterTabs]);
   const PANEL_TAB_IDS: readonly AdminUtilityTab[] = [
     'overview',
@@ -1697,9 +1706,14 @@ export function AdminWater({
       {activeTab === 'readings' ? (
         <AdminWaterReadingsRegister
           supabase={supabase}
-          properties={sorted}
+          properties={
+            fieldOnly
+              ? sorted.map((p) => ({ ...p, owner_name: null }))
+              : sorted
+          }
           canOperate={canSee}
           canSubmit={canSubmit}
+          hideOwnerSearch={fieldOnly}
           refreshSignal={readingsRefreshSignal}
           focusReadingId={detailReadingId}
           focusMeterId={detailReadingMeterId}

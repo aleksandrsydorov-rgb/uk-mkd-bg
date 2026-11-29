@@ -234,15 +234,19 @@ export function buildWaterReadingRegisterRows(
 export function filterWaterReadingRegisterRows(
   rows: WaterReadingRegisterRow[],
   filters: WaterReadingRegisterFilters,
+  opts?: { hideOwnerSearch?: boolean },
 ): WaterReadingRegisterRow[] {
   const q = String(filters.query ?? '').trim().toLowerCase();
+  const hideOwner = opts?.hideOwnerSearch === true;
   return rows.filter((row) => {
     if (filters.section && row.sectionCode !== filters.section) return false;
     if (filters.block && row.blockCode !== filters.block) return false;
     if (!q) return true;
-    const owner = String(row.ownerName ?? '').toLowerCase();
     const meter = row.meterNumber.toLowerCase();
-    return apartmentQueryMatches(row.apartmentNumber, q) || owner.includes(q) || meter.includes(q);
+    if (apartmentQueryMatches(row.apartmentNumber, q) || meter.includes(q)) return true;
+    if (hideOwner) return false;
+    const owner = String(row.ownerName ?? '').toLowerCase();
+    return owner.includes(q);
   });
 }
 

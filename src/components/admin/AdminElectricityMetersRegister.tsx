@@ -46,6 +46,7 @@ export function AdminElectricityMetersRegister({
   focusMeterId,
   onOpenMeter,
   listScrollRef,
+  hideOwnerSearch = false,
 }: {
   supabase: SupabaseClient<Database>;
   properties: PropertyOption[];
@@ -53,7 +54,10 @@ export function AdminElectricityMetersRegister({
   focusMeterId?: string | null;
   onOpenMeter: (row: ElectricityMeterRegisterRow, rowEl: HTMLElement | null) => void;
   listScrollRef?: React.MutableRefObject<HTMLDivElement | null>;
+  /** Reserved for engineer field workplace — meters search already omits owner. */
+  hideOwnerSearch?: boolean;
 }) {
+  void hideOwnerSearch;
   const { t } = useI18n();
   const [filters, setFilters] = useState<ElectricityMeterRegisterFilters>(() => {
     if (typeof window === 'undefined') return EMPTY_ELECTRICITY_METER_FILTERS;

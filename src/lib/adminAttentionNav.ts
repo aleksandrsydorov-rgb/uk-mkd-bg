@@ -116,6 +116,6 @@ export function adminNavGroupBadgeIsChatTone(
 }
 
 export function assertPollBadgeNotOnMeetingsOrDocs(): boolean {
-  const pollSection = String(ADMIN_ATTENTION_TARGETS.open_poll.section);
-  return pollSection === 'опросы' && pollSection !== 'собрания' && pollSection !== 'документы';
+  // Poll attention must stay on «опросы», never meetings/docs leaves.
+  return ADMIN_ATTENTION_TARGETS.open_poll.section === 'опросы';
 }

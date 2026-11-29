@@ -107,15 +107,26 @@ export function NotificationPreferencesPanel({
 
   const visibleEvents = useMemo(() => listEventsForPersonalPrefs(roleHint), [roleHint]);
 
+  const personalRole =
+    roleHint === 'engineer' ||
+    roleHint === 'gardener' ||
+    roleHint === 'cleaner' ||
+    roleHint === 'accountant' ||
+    roleHint === 'guard'
+      ? ('staff' as const)
+      : roleHint === 'admin' || roleHint === 'staff' || roleHint === 'owner'
+        ? roleHint
+        : ('staff' as const);
+
   const previews = useMemo(() => {
     return visibleEvents.map((ev) =>
       previewEffectiveEvent({
         eventKey: ev.eventKey,
         complex: { modules: complexModules, events: complexEvents },
-        personal: { mode, eventOverrides: overrides, role: roleHint },
+        personal: { mode, eventOverrides: overrides, role: personalRole },
       })
     );
-  }, [visibleEvents, complexModules, complexEvents, mode, overrides, roleHint]);
+  }, [visibleEvents, complexModules, complexEvents, mode, overrides, personalRole]);
 
   const modeEvents = useMemo(
     () => previews.filter((p) => p.effective !== 'blocked'),

@@ -695,6 +695,8 @@ export interface Database {
           option_id: number;
           property_id: number;
           weight: number | null;
+          registry_people_id: number | null;
+          exclusion_reason: string | null;
         };
         Insert: {
           id?: number;
@@ -703,6 +705,8 @@ export interface Database {
           option_id: number;
           property_id: number;
           weight?: number | null;
+          registry_people_id?: number | null;
+          exclusion_reason?: string | null;
         };
         Update: {
           id?: number;
@@ -711,6 +715,8 @@ export interface Database {
           option_id?: number;
           property_id?: number;
           weight?: number | null;
+          registry_people_id?: number | null;
+          exclusion_reason?: string | null;
         };
         Relationships: [];
       };
@@ -723,6 +729,7 @@ export interface Database {
           property_id: number;
           registry_people_id: number | null;
           weight: number | null;
+          exclusion_reason: string | null;
         };
         Insert: {
           id?: number;
@@ -732,6 +739,7 @@ export interface Database {
           property_id: number;
           registry_people_id?: number | null;
           weight?: number | null;
+          exclusion_reason?: string | null;
         };
         Update: {
           id?: number;
@@ -741,6 +749,7 @@ export interface Database {
           property_id?: number;
           registry_people_id?: number | null;
           weight?: number | null;
+          exclusion_reason?: string | null;
         };
         Relationships: [];
       };
@@ -1174,6 +1183,11 @@ export interface Database {
           opening_imported_at: string | null;
           opening_imported_by: string | null;
           receipt_enforced: boolean;
+          work_order_id: string | null;
+          description: string | null;
+          review_note: string | null;
+          property_id: number | null;
+          common_area: boolean;
         };
         Insert: {
           id?: number;
@@ -1196,6 +1210,11 @@ export interface Database {
           opening_imported_at?: string | null;
           opening_imported_by?: string | null;
           receipt_enforced?: boolean;
+          work_order_id?: string | null;
+          description?: string | null;
+          review_note?: string | null;
+          property_id?: number | null;
+          common_area?: boolean;
         };
         Update: {
           id?: number;
@@ -1218,6 +1237,11 @@ export interface Database {
           opening_imported_at?: string | null;
           opening_imported_by?: string | null;
           receipt_enforced?: boolean;
+          work_order_id?: string | null;
+          description?: string | null;
+          review_note?: string | null;
+          property_id?: number | null;
+          common_area?: boolean;
         };
         Relationships: [];
       };
@@ -4871,6 +4895,126 @@ export interface Database {
           has_setup_draft: boolean;
         }[];
       };
+      list_staff_module_workplace_ready: {
+        Args: { p_module_keys?: string[] | null };
+        Returns: {
+          module_key: string;
+          workplace_ready: boolean;
+          building_enabled: boolean;
+        }[];
+      };
+      list_work_order_messages: {
+        Args: { p_work_order_id: string };
+        Returns: {
+          id: string;
+          work_order_id: string;
+          author_staff_id: number | null;
+          author_email: string;
+          author_name: string;
+          body: string;
+          created_at: string;
+          is_mine: boolean;
+        }[];
+      };
+      post_work_order_message: {
+        Args: { p_work_order_id: string; p_body: string };
+        Returns: {
+          id: string;
+          work_order_id: string;
+          author_staff_id: number | null;
+          author_email: string;
+          body: string;
+          created_at: string;
+        };
+      };
+      engineer_submit_work_order_expense: {
+        Args: {
+          p_work_order_id: string;
+          p_expense_date: string;
+          p_amount: number;
+          p_title: string;
+          p_photo_urls?: string[] | null;
+        };
+        Returns: Database['public']['Tables']['uk_expenses']['Row'];
+      };
+      engineer_submit_expense: {
+        Args: {
+          p_expense_date: string;
+          p_amount: number;
+          p_title: string;
+          p_budget_category_id: string;
+          p_photo_urls?: string[] | null;
+          p_description?: string | null;
+          p_work_order_id?: string | null;
+          p_property_id?: number | null;
+          p_common_area?: boolean | null;
+        };
+        Returns: Database['public']['Tables']['uk_expenses']['Row'];
+      };
+      engineer_resubmit_expense: {
+        Args: {
+          p_expense_id: number;
+          p_expense_date: string;
+          p_amount: number;
+          p_title: string;
+          p_budget_category_id: string;
+          p_photo_urls?: string[] | null;
+          p_description?: string | null;
+          p_work_order_id?: string | null;
+          p_property_id?: number | null;
+          p_common_area?: boolean | null;
+        };
+        Returns: Database['public']['Tables']['uk_expenses']['Row'];
+      };
+      has_staff_role: { Args: { p_role: string }; Returns: boolean };
+      list_staff_with_activation: {
+        Args: Record<string, never>;
+        Returns: {
+          id: number;
+          name: string;
+          role: string;
+          email: string | null;
+          phone: string | null;
+          active: boolean | null;
+          activation_status: string;
+        }[];
+      };
+      admin_create_staff_invite: {
+        Args: { p_staff_id: number; p_ttl_hours?: number };
+        Returns: Json;
+      };
+      admin_resend_staff_invite: {
+        Args: { p_staff_id: number };
+        Returns: Json;
+      };
+      admin_revoke_staff_invites: {
+        Args: { p_staff_id: number };
+        Returns: number;
+      };
+      admin_deactivate_staff: {
+        Args: { p_staff_id: number };
+        Returns: undefined;
+      };
+      admin_set_staff_invite_delivery: {
+        Args: {
+          p_invite_id: string;
+          p_delivery_status: string;
+          p_delivery_error?: string | null;
+        };
+        Returns: undefined;
+      };
+      accept_staff_invite: {
+        Args: { p_token: string; p_mark_accepted?: boolean };
+        Returns: Json;
+      };
+      admin_return_uk_expense: {
+        Args: { p_expense_id: number; p_review_note: string };
+        Returns: Database['public']['Tables']['uk_expenses']['Row'];
+      };
+      staff_can_access_work_order: {
+        Args: { p_work_order_id: string };
+        Returns: boolean;
+      };
       admin_transition_module_lifecycle: {
         Args: {
           p_module_key: string;
@@ -5096,6 +5240,7 @@ export interface Database {
           status: string;
           priority: string;
           scheduled_for: string | null;
+          target_property_id: number | null;
           apartment_number: string | null;
           location_description: string | null;
           request_id: number | null;
@@ -5105,6 +5250,30 @@ export interface Database {
           completed_at: string | null;
           completion_note: string | null;
           created_at: string;
+          internet_action: string | null;
+        }[];
+      };
+      list_engineer_internet_workplace: {
+        Args: Record<string, never>;
+        Returns: {
+          work_order_id: string;
+          title: string;
+          instructions: string | null;
+          wo_status: string;
+          priority: string;
+          internet_action: string | null;
+          apartment_number: string | null;
+          property_id: number | null;
+          section_code: string | null;
+          block_code: string | null;
+          subscription_id: string | null;
+          subscription_status: string | null;
+          disable_reason: string | null;
+          period_end: string | null;
+          claimable: boolean;
+          assigned_to_me: boolean;
+          created_at: string;
+          completed_at: string | null;
         }[];
       };
       list_claimable_requests: {
@@ -5270,6 +5439,15 @@ export interface Database {
           apartment_count: number;
           total_building_weight: number;
           percentage: number;
+        }[];
+      };
+      owner_poll_ballot_preview: {
+        Args: Record<string, never>;
+        Returns: {
+          property_id: number;
+          registry_people_id: number | null;
+          vote_weight: number;
+          exclusion_reason: string | null;
         }[];
       };
       can_manage_support_fees: {

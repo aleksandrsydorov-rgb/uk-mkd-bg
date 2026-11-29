@@ -37,7 +37,7 @@ export async function createStaffInvite(
     p_ttl_hours: opts?.ttlHours ?? 72,
   });
   if (error) throw error;
-  const row = data as {
+  const row = data as unknown as {
     invite_id: string;
     staff_id: number;
     email: string;
@@ -62,7 +62,7 @@ export async function resendStaffInvite(
     p_staff_id: staffId,
   });
   if (error) throw error;
-  const row = data as {
+  const row = data as unknown as {
     invite_id: string;
     staff_id: number;
     email: string;

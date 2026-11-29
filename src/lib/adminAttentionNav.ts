@@ -1,0 +1,121 @@
+/**
+ * Admin/staff workplace: attention badges → nav leaf.
+ * Polls must never attach to «собрания» or «документы».
+ * Does not change notification delivery — routing of counters only.
+ */
+import type { AdminNavSection } from '@/lib/adminNav';
+
+export type AdminAttentionKind =
+  | 'pending_transfer'
+  | 'open_poll'
+  | 'chat_unread'
+  | 'new_request'
+  | 'pending_expense'
+  | 'support_debt'
+  | 'internet_open_task'
+  | 'service_lock_active';
+
+export type AdminAttentionTarget = {
+  section: AdminNavSection;
+  /** Bottom-nav / overview attention key when different from section. */
+  clearsWhen: string;
+};
+
+export const ADMIN_ATTENTION_TARGETS: Record<AdminAttentionKind, AdminAttentionTarget> = {
+  pending_transfer: {
+    section: 'смены',
+    clearsWhen: 'transfer leaves status ожидает',
+  },
+  open_poll: {
+    section: 'опросы',
+    clearsWhen: 'poll stops accepting votes (closed / deadline)',
+  },
+  chat_unread: {
+    section: 'чат',
+    clearsWhen: 'admin marks thread seen (chatSeenAt)',
+  },
+  new_request: {
+    section: 'заявки',
+    clearsWhen: 'request leaves status новая',
+  },
+  pending_expense: {
+    section: 'расходы',
+    clearsWhen: 'UK expense published / no longer pending review',
+  },
+  support_debt: {
+    section: 'такса',
+    clearsWhen: 'aggregate support debt reaches 0',
+  },
+  internet_open_task: {
+    section: 'мои_задачи',
+    clearsWhen: 'internet open tasks count reaches 0',
+  },
+  service_lock_active: {
+    section: 'блокировка',
+    clearsWhen: 'no active service locks',
+  },
+};
+
+export type AdminMenuBadgeCounts = {
+  pendingTransfers: number;
+  openPolls: number;
+  unreadChats: number;
+  newRequests: number;
+  pendingExpenses: number;
+};
+
+/** Sidebar leaf badge — polls only on «опросы». */
+export function adminNavBadgeCount(
+  section: string,
+  counts: AdminMenuBadgeCounts,
+): number {
+  const map: Record<string, number> = {
+    [ADMIN_ATTENTION_TARGETS.pending_transfer.section]: Math.max(
+      0,
+      Number(counts.pendingTransfers) || 0,
+    ),
+    [ADMIN_ATTENTION_TARGETS.open_poll.section]: Math.max(0, Number(counts.openPolls) || 0),
+    [ADMIN_ATTENTION_TARGETS.chat_unread.section]: Math.max(0, Number(counts.unreadChats) || 0),
+    [ADMIN_ATTENTION_TARGETS.new_request.section]: Math.max(0, Number(counts.newRequests) || 0),
+    [ADMIN_ATTENTION_TARGETS.pending_expense.section]: Math.max(
+      0,
+      Number(counts.pendingExpenses) || 0,
+    ),
+  };
+  return map[section] ?? 0;
+}
+
+/**
+ * Sum of menu notification badges for a nav group's visible leaves.
+ * Dedupes the same section if it appears twice in one group; does not include
+ * overview-only attention (debt, internet tasks, locks).
+ */
+export function adminNavGroupBadgeCount(
+  sections: readonly string[],
+  counts: AdminMenuBadgeCounts,
+): number {
+  let sum = 0;
+  const seen = new Set<string>();
+  for (const section of sections) {
+    if (seen.has(section)) continue;
+    seen.add(section);
+    sum += adminNavBadgeCount(section, counts);
+  }
+  return sum;
+}
+
+/** Match leaf badge chrome: chat-only → danger; otherwise warning. */
+export function adminNavGroupBadgeIsChatTone(
+  sections: readonly string[],
+  counts: AdminMenuBadgeCounts,
+): boolean {
+  const chat = adminNavBadgeCount(ADMIN_ATTENTION_TARGETS.chat_unread.section, counts);
+  if (chat <= 0) return false;
+  const total = adminNavGroupBadgeCount(sections, counts);
+  return total > 0 && total === chat && sections.includes(ADMIN_ATTENTION_TARGETS.chat_unread.section);
+}
+
+export function assertPollBadgeNotOnMeetingsOrDocs(): boolean {
+  const pollSection = String(ADMIN_ATTENTION_TARGETS.open_poll.section);
+  return pollSection === 'опросы' && pollSection !== 'собрания' && pollSection !== 'документы';
+}

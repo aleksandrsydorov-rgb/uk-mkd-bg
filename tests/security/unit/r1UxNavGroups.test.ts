@@ -29,6 +29,7 @@ const allOn: AdminNavFlags = {
   showExpenses: true,
   showMyExpenses: false,
   showReadings: false,
+  showEngineerInternet: false,
   showBudget: true,
   showTariffs: true,
   showReporting: true,

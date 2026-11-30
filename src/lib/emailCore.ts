@@ -82,7 +82,9 @@ export type EmailModuleKey =
   | 'pkg_xfer'
   | 'meeting'
   | 'email_test'
-  | 'system';
+  | 'system'
+  | 'staff_invite'
+  | 'auth';
 
 export type EmailDeliveryStatus =
   | 'not_configured'
@@ -515,7 +517,7 @@ export type EmailCoreConsumer = {
 };
 
 export const EMAIL_CORE_CONSUMERS: Record<
-  'pb1' | 'userActivation' | 'pkgXfer' | 'meeting' | 'emailTest' | 'system',
+  'pb1' | 'userActivation' | 'pkgXfer' | 'meeting' | 'emailTest' | 'system' | 'staffInvite',
   EmailCoreConsumer
 > = {
   pb1: {
@@ -559,6 +561,17 @@ export const EMAIL_CORE_CONSUMERS: Record<
         ctx.version ?? 'v1',
       ]),
     honestyWhenNotReady: 'PROVIDER_NOT_CONFIGURED',
+  },
+  staffInvite: {
+    module: 'staff_invite',
+    buildIdempotencyKey: (ctx) =>
+      buildIdempotencyKey([
+        'staff_invite',
+        ctx.entityId ?? ctx.inviteId ?? 'e',
+        ctx.emailHash ?? ctx.toEmail,
+        ctx.version ?? 'v1',
+      ]),
+    honestyWhenNotReady: 'COPY_LINK',
   },
 };
 
@@ -895,6 +908,10 @@ export async function enqueueTransactionalEmail(
     consumer.module === 'pb1_invite' ||
     consumer.module === 'user_activation' ||
     consumer.module === 'email_test' ||
+    consumer.module === 'auth' ||
+    consumer.module === 'staff_invite' ||
+    args.templateKey === 'staff_invite' ||
+    eventKey === 'staff_invite' ||
     catalog?.importance === 'security_mandatory';
 
   if (!allowBeforeRegistration && !args.skipPolicyCheck) {

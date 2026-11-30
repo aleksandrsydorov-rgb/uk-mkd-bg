@@ -6,14 +6,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { enqueueTransactionalEmail } from '@/lib/emailCore';
+import { enqueueTransactionalEmail, type EmailTemplateLocale } from '@/lib/emailCore';
 import { isPublicInviteUrl } from '@/lib/publicAppUrl';
 import { labelStaffRole } from '@/i18n/labels';
+import { renderTransactionalEmail } from '@/lib/email/templates';
+import { runOutboxWorker } from '@/lib/email/outboxWorker';
 
 export type StaffInviteMailResult = {
   delivery: 'email_queued' | 'copy_link' | 'local_sink' | 'failed';
   localPath?: string;
   error?: string;
+  outbox_id?: number | null;
+  worker_sent?: number;
 };
 
 function localMailDir(): string {
@@ -22,33 +26,47 @@ function localMailDir(): string {
   return dir;
 }
 
-export function renderStaffInviteEmailHtml(input: {
-  staffName: string;
-  roleLabel: string;
-  inviteLink: string;
-  expiresAt?: string | null;
-}): string {
-  const exp = input.expiresAt
-    ? `<p style="color:#555;font-size:13px">Link expires: ${input.expiresAt}</p>`
-    : '';
-  return `<!doctype html><html><body style="font-family:system-ui,sans-serif;line-height:1.45;color:#111">
-  <h1 style="font-size:20px">AMADEUS 11 — staff invitation</h1>
-  <p>Hello ${escapeHtml(input.staffName || '')},</p>
-  <p>You are invited as <strong>${escapeHtml(input.roleLabel)}</strong>.</p>
-  <p>Set your password and open the workplace:</p>
-  <p><a href="${escapeHtml(input.inviteLink)}" style="display:inline-block;padding:10px 16px;background:#0f766e;color:#fff;text-decoration:none;border-radius:8px">Accept invitation</a></p>
-  <p style="font-size:12px;word-break:break-all">${escapeHtml(input.inviteLink)}</p>
-  ${exp}
-  <p style="color:#777;font-size:12px">If you did not expect this email, ignore it.</p>
-</body></html>`;
+function staffRoleLabelForMail(role: string, locale: EmailTemplateLocale): string {
+  const maps: Record<EmailTemplateLocale, Record<string, string>> = {
+    ru: {
+      'admin.roleAdmin': 'администратор комплекса',
+      'admin.roleAccountant': 'бухгалтер',
+      'admin.roleEngineer': 'инженер',
+      'admin.roleCleaner': 'уборщик',
+      'admin.roleGardener': 'садовник',
+      'admin.roleGuard': 'охрана',
+      'admin.roleUnknown': role,
+    },
+    bg: {
+      'admin.roleAdmin': 'администратор на комплекса',
+      'admin.roleAccountant': 'счетоводител',
+      'admin.roleEngineer': 'инженер',
+      'admin.roleCleaner': 'хигиенист',
+      'admin.roleGardener': 'градинар',
+      'admin.roleGuard': 'охрана',
+      'admin.roleUnknown': role,
+    },
+    en: {
+      'admin.roleAdmin': 'complex administrator',
+      'admin.roleAccountant': 'accountant',
+      'admin.roleEngineer': 'engineer',
+      'admin.roleCleaner': 'cleaner',
+      'admin.roleGardener': 'gardener',
+      'admin.roleGuard': 'security',
+      'admin.roleUnknown': role,
+    },
+  };
+  const map = maps[locale] ?? maps.bg;
+  return labelStaffRole(role, (k) => map[k] ?? role);
 }
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+function normalizeStaffInviteLocale(locale?: string | null): EmailTemplateLocale {
+  const raw = String(locale ?? 'bg')
+    .trim()
+    .toLowerCase()
+    .slice(0, 2);
+  if (raw === 'ru' || raw === 'en' || raw === 'bg') return raw;
+  return 'bg';
 }
 
 export async function deliverStaffInviteMail(
@@ -62,55 +80,105 @@ export async function deliverStaffInviteMail(
     inviteLink: string;
     expiresAt?: string | null;
     locale?: string;
+    /** When true (default), attempt worker for the enqueued outbox id. */
+    runWorker?: boolean;
   },
 ): Promise<StaffInviteMailResult> {
   const link = String(input.inviteLink ?? '').trim();
-  const roleLabel = labelStaffRole(input.role, (k) => {
-    const map: Record<string, string> = {
-      'admin.roleAdmin': 'Complex administrator',
-      'admin.roleAccountant': 'Accountant',
-      'admin.roleEngineer': 'Engineer',
-      'admin.roleCleaner': 'Cleaner',
-      'admin.roleGardener': 'Gardener',
-      'admin.roleGuard': 'Security',
-      'admin.roleUnknown': input.role,
-    };
-    return map[k] ?? input.role;
-  });
-  const html = renderStaffInviteEmailHtml({
-    staffName: input.staffName,
-    roleLabel,
-    inviteLink: link,
-    expiresAt: input.expiresAt,
+  const mailLocale = normalizeStaffInviteLocale(input.locale);
+  const roleLabel = staffRoleLabelForMail(input.role, mailLocale);
+  const payload = {
+    invite_link: link,
+    recipient_name: String(input.staffName || '').trim() || '—',
+    role_label: roleLabel,
+    staff_name: String(input.staffName || '').trim(),
+  };
+  const rendered = renderTransactionalEmail({
+    templateKey: 'staff_invite',
+    locale: mailLocale,
+    payload,
   });
 
   const safeEmail = input.toEmail.replace(/[^a-z0-9@._+-]/gi, '_');
   const localPath = path.join(localMailDir(), `staff-invite-${safeEmail}-${Date.now()}.html`);
-  fs.writeFileSync(localPath, html, 'utf8');
+  fs.writeFileSync(localPath, rendered.html, 'utf8');
 
-  // Always record delivery badge for admin UI
   const publicOk = isPublicInviteUrl(link);
-  let delivery: StaffInviteMailResult['delivery'] = publicOk ? 'email_queued' : 'local_sink';
+  let delivery: StaffInviteMailResult['delivery'] = publicOk ? 'email_queued' : 'copy_link';
   let err: string | undefined;
+  let outboxId: number | null = null;
+  let workerSent = 0;
 
   if (publicOk) {
     try {
-      await enqueueTransactionalEmail(supabase, {
-        consumer: 'emailTest',
+      let resolvedLocale = mailLocale;
+      if (!input.locale) {
+        try {
+          const { data: settings } = await supabase.rpc('admin_get_email_settings');
+          const row =
+            settings && typeof settings === 'object'
+              ? (settings as { template_locale?: string | null })
+              : null;
+          resolvedLocale = normalizeStaffInviteLocale(row?.template_locale);
+        } catch {
+          /* keep mailLocale */
+        }
+      }
+      const enqueue = await enqueueTransactionalEmail(supabase, {
+        consumer: 'staffInvite',
         toEmail: input.toEmail,
-        templateKey: 'email_test',
-        locale: (input.locale as 'ru' | 'en' | 'bg') || 'ru',
-        context: { toEmail: input.toEmail, nonce: `staff_invite:${input.inviteId}` },
+        templateKey: 'staff_invite',
+        eventKey: 'staff_invite',
+        locale: resolvedLocale,
+        context: {
+          toEmail: input.toEmail,
+          eventKey: 'staff_invite',
+          entityId: input.inviteId,
+          inviteId: input.inviteId,
+          version: 'v1',
+        },
         payload: {
-          subject: 'AMADEUS 11 staff invitation',
-          body_html: html,
-          invite_link: link,
-          invite_id: input.inviteId,
-          event_kind: 'staff_invite',
+          ...payload,
+          role_label: staffRoleLabelForMail(input.role, resolvedLocale),
         },
       });
+      outboxId = enqueue.outbox_id != null ? Number(enqueue.outbox_id) : null;
+      if (!enqueue.queued && !enqueue.ok) {
+        delivery = 'failed';
+        err = enqueue.fallback_status || 'enqueue_blocked';
+      } else if (input.runWorker !== false && outboxId != null && Number.isFinite(outboxId)) {
+        try {
+          const worker = await runOutboxWorker({
+            supabase,
+            limit: 1,
+            outboxIds: [outboxId],
+          });
+          workerSent = worker.sent;
+          if (worker.sent >= 1) {
+            delivery = 'email_queued';
+            err = undefined;
+          } else if (worker.skipped) {
+            // Queued for cron/worker loop — not a hard fail.
+            delivery = 'email_queued';
+            err = worker.reason ?? 'awaiting_worker';
+          } else if ((worker.failed ?? 0) > 0 || worker.last_send?.ok === false) {
+            delivery = 'failed';
+            err =
+              String(worker.last_send?.error_code ?? worker.last_send?.blocked_stage ?? 'provider_rejected')
+                .slice(0, 120);
+          } else if (worker.sent < 1) {
+            delivery = 'email_queued';
+            err = 'awaiting_worker';
+          }
+        } catch (workerErr: unknown) {
+          delivery = 'email_queued';
+          err =
+            err ??
+            (workerErr instanceof Error ? workerErr.message.slice(0, 200) : 'worker_failed');
+        }
+      }
     } catch (e: unknown) {
-      delivery = 'local_sink';
+      delivery = 'failed';
       err = e instanceof Error ? e.message.slice(0, 200) : 'enqueue_failed';
     }
   }
@@ -118,12 +186,25 @@ export async function deliverStaffInviteMail(
   try {
     await supabase.rpc('admin_set_staff_invite_delivery', {
       p_invite_id: input.inviteId,
-      p_delivery_status: delivery === 'email_queued' ? 'email' : delivery === 'local_sink' ? 'local_sink' : 'copy_link',
+      p_delivery_status:
+        delivery === 'email_queued'
+          ? 'email'
+          : delivery === 'failed'
+            ? 'failed'
+            : delivery === 'local_sink'
+              ? 'local_sink'
+              : 'copy_link',
       p_delivery_error: err ?? null,
     });
   } catch {
     /* ignore badge errors */
   }
 
-  return { delivery, localPath, error: err };
+  return {
+    delivery,
+    localPath,
+    error: err,
+    outbox_id: outboxId,
+    worker_sent: workerSent,
+  };
 }

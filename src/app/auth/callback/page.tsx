@@ -165,8 +165,16 @@ function AuthCallbackInner() {
       <main className="mx-auto max-w-lg space-y-4 px-4 py-8">
         <h1 className="text-xl font-semibold">{t('authCallback.title')}</h1>
         {error ? (
-          <div className="rounded-xl border border-danger/25 bg-danger-bg px-4 py-3 text-sm text-danger">
-            {error}
+          <div className="space-y-3">
+            <div className="rounded-xl border border-danger/25 bg-danger-bg px-4 py-3 text-sm text-danger">
+              {error}
+            </div>
+            <a
+              href="/#resident-login"
+              className="inline-flex min-h-10 items-center justify-center rounded-lg bg-accent px-4 text-sm font-medium text-accent-fg"
+            >
+              {t('authCallback.requestAgain')}
+            </a>
           </div>
         ) : (
           <p className="text-sm text-muted">{t('authCallback.working')}</p>

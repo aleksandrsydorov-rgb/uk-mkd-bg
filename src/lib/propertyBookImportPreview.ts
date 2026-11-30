@@ -29,6 +29,9 @@ export type BookPreviewOwnerRow = {
   section_code?: string | null;
   block_code?: string | null;
   entity_kind?: string | null;
+  /** Optional identity columns from owners sheet fixtures / imports. */
+  first_name?: string | null;
+  last_name?: string | null;
   /** Legacy owners sheets may still carry apartment-level ownership_type. */
   ownership_type?: string | null;
   _row?: string | number | null;

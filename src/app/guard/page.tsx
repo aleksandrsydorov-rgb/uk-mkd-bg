@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient as createBrowserClient } from '@/lib/supabase/client';
 import {
@@ -57,6 +58,7 @@ function GuardCabinetInner() {
   const [supabase] = useState(() => createBrowserClient());
   const [authReady, setAuthReady] = useState(false);
   const [allowed, setAllowed] = useState(false);
+  const [hasOwnerCabinet, setHasOwnerCabinet] = useState(false);
   const [staffName, setStaffName] = useState('');
   const [posts, setPosts] = useState<SecurityPostOption[]>([]);
   const [shift, setShift] = useState<GuardShiftView | null>(null);
@@ -149,6 +151,7 @@ function GuardCabinetInner() {
           return;
         }
         setStaffName(access.staff?.name ?? '');
+        setHasOwnerCabinet(access.isOwner);
         setAllowed(true);
       } catch {
         if (!cancelled) router.replace('/');
@@ -500,6 +503,14 @@ function GuardCabinetInner() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <LanguageSwitcher />
+            {hasOwnerCabinet ? (
+              <Link
+                href="/account"
+                className="min-h-10 rounded-lg border border-accent/25 bg-accent-bg px-3 text-sm text-accent"
+              >
+                {t('admin.navOwnerCabinet')}
+              </Link>
+            ) : null}
             <button
               type="button"
               onClick={() => setShowSettings((v) => !v)}

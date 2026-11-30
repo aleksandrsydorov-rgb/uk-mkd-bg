@@ -9,7 +9,7 @@ import { PublicFooter } from '@/components/public/PublicFooter';
 import { useI18n } from '@/i18n/I18nProvider';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { createClient } from '@/lib/supabase/client';
-import { signOutFully } from '@/lib/authSession';
+import { redirectAfterVerifiedLogout, signOutFully } from '@/lib/authSession';
 import { acceptPath, loadAcceptanceStatus, recordAcknowledgements } from '@/lib/portalLegal/acceptance';
 import {
   loadOwnerFirstLoginStatus,
@@ -124,6 +124,8 @@ export function OwnerOnboardingScreen() {
   const [supabase] = useState(() => createClient());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
   const [error, setError] = useState('');
   const [ukBlocked, setUkBlocked] = useState(false);
   const [ukFields, setUkFields] = useState<string[]>([]);
@@ -504,12 +506,50 @@ export function OwnerOnboardingScreen() {
           </Link>
           <button
             type="button"
-            className="underline underline-offset-2"
-            onClick={() => void signOutFully(supabase).then(() => router.replace('/'))}
+            className="underline underline-offset-2 disabled:opacity-60"
+            disabled={logoutBusy}
+            onClick={() => {
+              if (logoutBusy) return;
+              setLogoutBusy(true);
+              setLogoutError('');
+              void signOutFully(supabase).then((result) => {
+                if (!result.ok) {
+                  setLogoutError(t('common.logoutFailed'));
+                  setLogoutBusy(false);
+                  return;
+                }
+                redirectAfterVerifiedLogout('/');
+              });
+            }}
           >
-            {t('legal.acceptLogout')}
+            {logoutBusy ? t('common.loggingOut') : t('legal.acceptLogout')}
           </button>
         </p>
+        {logoutError ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-danger/25 bg-danger-bg px-3 py-2 text-sm text-danger">
+            <p className="min-w-0 flex-1">{logoutError}</p>
+            <button
+              type="button"
+              disabled={logoutBusy}
+              className="shrink-0 underline underline-offset-2 disabled:opacity-60"
+              onClick={() => {
+                if (logoutBusy) return;
+                setLogoutBusy(true);
+                setLogoutError('');
+                void signOutFully(supabase).then((result) => {
+                  if (!result.ok) {
+                    setLogoutError(t('common.logoutFailed'));
+                    setLogoutBusy(false);
+                    return;
+                  }
+                  redirectAfterVerifiedLogout('/');
+                });
+              }}
+            >
+              {t('common.logoutRetry')}
+            </button>
+          </div>
+        ) : null}
         </div>
       </main>
       <PublicFooter cabinetHref="/" />

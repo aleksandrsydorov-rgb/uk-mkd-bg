@@ -172,9 +172,13 @@ async function main() {
       path: path.join(OUT, 'polls-detail-1440.png'),
       fullPage: false,
     });
-    // close modal if possible
+    // Dismiss detail modal only — never click «Закрыть опрос» (same word used to collide).
     await page.keyboard.press('Escape').catch(() => {});
-    await page.getByRole('button', { name: /^Закрыть$/i }).first().click().catch(() => {});
+    await page
+      .locator('[role="dialog"] button[aria-label="Закрыть"], [role="dialog"] button[aria-label="Close"]')
+      .first()
+      .click()
+      .catch(() => {});
 
     await page.setViewportSize({ width: 390, height: 844 });
     await openPolls(page);

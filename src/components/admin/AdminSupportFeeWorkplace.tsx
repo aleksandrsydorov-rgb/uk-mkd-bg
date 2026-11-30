@@ -3006,15 +3006,38 @@ export function AdminSupportFeeWorkplace({
                 </button>
               </div>
               {(() => {
+                const preferYear = payPreferredBillingYear(pid);
+                // Early-eligible quote.amountDue is what closes the year after discount —
+                // preview must not use raw remaining_due (full base), or discount looks skipped.
+                const previewAssessments = own.map((a) => {
+                  if (
+                    payQuote &&
+                    preferYear != null &&
+                    Number(a.billing_year) === preferYear &&
+                    payQuote.earlyEligible &&
+                    payQuote.amountDue > 0
+                  ) {
+                    return { ...a, remaining_due: payQuote.amountDue };
+                  }
+                  return a;
+                });
                 const preview = previewSupportFeePaymentAllocation({
                   amount: Number(String(payAmount).replace(',', '.')) || 0,
-                  assessments: own,
-                  preferredBillingYear: payPreferredBillingYear(pid),
+                  assessments: previewAssessments,
+                  preferredBillingYear: preferYear,
                 });
                 if (!(Number(String(payAmount).replace(',', '.')) > 0)) return null;
                 return (
                   <div className="rounded-lg border border-border/70 bg-surface-2/40 px-3 py-2 text-xs text-secondary">
                     <p className="font-medium text-foreground">{t('admin.sfPayPreviewTitle')}</p>
+                    {payQuote?.earlyEligible && payQuote.discountAmount > 0 ? (
+                      <p className="mt-0.5 text-accent">
+                        {t('admin.sfCalcDiscountPolicyApplied', {
+                          pct: String(payQuote.discountPercent),
+                        })}
+                        {` · −${formatEurAmount(payQuote.discountAmount, locale)}`}
+                      </p>
+                    ) : null}
                     <ul className="mt-1 space-y-0.5">
                       {preview.lines.map((line) => (
                         <li key={line.assessmentId}>

@@ -334,6 +334,15 @@ export function OwnerOccupancy({
     setGuestError(null);
     try {
       const payload = payloadFromForm();
+      if (
+        !payload.is_permanent &&
+        payload.check_in &&
+        payload.check_out &&
+        payload.check_out < payload.check_in
+      ) {
+        setGuestError(t('account.guestCheckoutBeforeCheckin'));
+        return;
+      }
       if (editingGuestId != null) {
         await onUpdateGuest(editingGuestId, payload);
       } else {

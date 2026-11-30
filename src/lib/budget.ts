@@ -202,6 +202,11 @@ export function budgetExecutionOverspendCategories(
     }));
 }
 
+/** Complex (MC) budget fact — excludes apartment-linked staff expenses (`property_id` set). */
+export function isComplexBudgetUkExpense(exp: { property_id?: number | null }): boolean {
+  return exp.property_id == null;
+}
+
 /** Operational uk_expenses soft duplicate key (P1-UK). Opening path uses source_ref separately. */
 export type UkExpenseDuplicateCandidate = {
   id?: number | null;

@@ -1,9 +1,14 @@
+import { computeOwnerVoteWeightPercent } from '@/lib/propertyBookVoteWeight';
+
 export type PollCategory = 'покупка' | 'ремонт' | 'опрос';
 export type PollStatus = 'открыт' | 'закрыт';
 export type PollResult = 'идёт' | 'принято' | 'не принято';
 export type SuggestionStatus = 'новая' | 'принята' | 'отклонена';
 
+/** Decision threshold: ≥ 51% of the building's 100% ideal parts. */
 export const MAJORITY_SHARE = 0.51;
+/** Polls always use the full complex ideal-parts base (not sum of filled apartments). */
+export const BUILDING_IDEAL_PARTS_TOTAL = 100;
 /** Images + PDF per poll; same private bucket as legacy photo_url. */
 export const MAX_POLL_ATTACHMENTS = 5;
 /** Explicit extensions for the picker (no image/* / MIME jargon in hints). */
@@ -131,6 +136,8 @@ export interface PollVote {
   option_id: number;
   property_id: number;
   weight?: number | null;
+  exclusion_reason?: string | null;
+  registry_people_id?: number | null;
 }
 
 export interface PollVoteHistory {
@@ -140,6 +147,8 @@ export interface PollVoteHistory {
   option_id: number;
   property_id: number;
   weight: number | null;
+  exclusion_reason?: string | null;
+  registry_people_id?: number | null;
 }
 
 export interface PollSuggestion {
@@ -152,10 +161,21 @@ export interface PollSuggestion {
   status: SuggestionStatus | string;
 }
 
-export interface AreaShare {
+/** Property snapshot for client-side poll tallies (ideal parts only). */
+export type IdealPartsShare = {
   id: number;
-  area_sqm: number | null;
-}
+  ideal_parts_percent?: number | null;
+  /** @deprecated Not used as poll weight. Kept for call-site compatibility. */
+  area_sqm?: number | null;
+};
+
+/** @deprecated Use IdealPartsShare — area is not a poll weight. */
+export type AreaShare = IdealPartsShare;
+
+export type PollExclusionReason =
+  | 'missing_apartment_ideal_parts'
+  | 'missing_ownership_share'
+  | 'zero_vote_weight';
 
 export function isMissingRelation(
   error: { message?: string } | null | undefined,
@@ -170,28 +190,59 @@ export function todayIsoDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function propertyVoteWeight(areaOrIdeal: number | null | undefined) {
-  const n = Number(areaOrIdeal ?? 0);
+/** Positive ideal-parts percent, else 0 (excluded from tallies). */
+export function propertyIdealPartsWeight(ideal: number | null | undefined) {
+  const n = Number(ideal ?? 0);
   return n > 0 ? n : 0;
 }
 
-/** Prefer ideal_parts when present; else area (legacy client tally). */
+/**
+ * Ballot weight for one owner party:
+ * apartment ideal parts × ownership share ÷ 100.
+ * Missing apartment ideal or share ⇒ 0 (not counted toward any option).
+ */
+export function ownerBallotIdealWeight(
+  apartmentIdealPartsPercent: number | null | undefined,
+  ownershipSharePercent: number | null | undefined,
+): number {
+  return computeOwnerVoteWeightPercent(apartmentIdealPartsPercent, ownershipSharePercent) ?? 0;
+}
+
+/**
+ * @deprecated Area must not be used as poll weight. Returns 0 unless value is ideal-parts.
+ * Prefer {@link propertyIdealPartsWeight}.
+ */
+export function propertyVoteWeight(areaOrIdeal: number | null | undefined) {
+  return propertyIdealPartsWeight(areaOrIdeal);
+}
+
+/** Prefer apartment ideal parts; never fall back to area/m². */
 export function propertyIdealOrAreaWeight(p: {
   ideal_parts_percent?: number | null;
   area_sqm?: number | null;
 }) {
-  const ideal = Number(p.ideal_parts_percent ?? 0);
-  if (ideal > 0) return ideal;
-  return propertyVoteWeight(p.area_sqm);
+  return propertyIdealPartsWeight(p.ideal_parts_percent);
 }
 
-export function accountVoteWeight(properties: AreaShare[]) {
-  return properties.reduce((sum, p) => sum + propertyVoteWeight(p.area_sqm), 0);
+/**
+ * Owner cabinet “your poll weight” = Σ countable ideal-part weights.
+ * Pass precomputed party weights (from owner_poll_ballot_preview), not area_sqm.
+ */
+export function accountPollVoteWeight(partyWeights: Array<number | null | undefined>): number {
+  return partyWeights.reduce<number>((sum, w) => sum + propertyIdealPartsWeight(w), 0);
 }
 
-export function totalBuildingWeight(properties: AreaShare[]) {
-  const sum = properties.reduce((s, p) => s + propertyVoteWeight(p.area_sqm), 0);
-  return sum > 0 ? sum : properties.length;
+/**
+ * @deprecated Do not use area_sqm as poll weight. Kept for apartment-area summaries
+ * that incorrectly reused this helper — prefer summing area_sqm directly.
+ */
+export function accountVoteWeight(properties: IdealPartsShare[]) {
+  return properties.reduce((sum, p) => sum + propertyIdealPartsWeight(p.area_sqm), 0);
+}
+
+/** Building base for polls is always 100% ideal parts. */
+export function totalBuildingWeight(_properties?: IdealPartsShare[]) {
+  return BUILDING_IDEAL_PARTS_TOTAL;
 }
 
 export function isPollAcceptingVotes(poll: Poll) {
@@ -218,30 +269,59 @@ export type PollTallyAggregate = {
   percentage: number;
 };
 
+function countableVoteWeight(
+  vote: PollVote,
+  idealByPropertyId: Map<number, number>,
+): number {
+  if (vote.exclusion_reason) return 0;
+  const stored = Number(vote.weight ?? NaN);
+  if (Number.isFinite(stored)) {
+    return stored > 0 ? stored : 0;
+  }
+  // Legacy rows without weight: apartment ideal only (never area/m²).
+  return idealByPropertyId.get(vote.property_id) ?? 0;
+}
+
+/**
+ * Client-side tally for admin preview.
+ * Weight = stored ideal-parts ballot weight (or apartment ideal fallback).
+ * Base = 100% ideal parts. Accepted only if leading option ≥ 51% of that base.
+ */
 export function tallyPoll(
   options: PollOption[],
   votes: PollVote[],
-  properties: AreaShare[]
+  properties: IdealPartsShare[]
 ) {
-  const areaById = new Map(properties.map((p) => [p.id, propertyVoteWeight(p.area_sqm)]));
-  const total = totalBuildingWeight(properties);
+  const idealById = new Map(
+    properties.map((p) => [p.id, propertyIdealPartsWeight(p.ideal_parts_percent)]),
+  );
+  const total = BUILDING_IDEAL_PARTS_TOTAL;
   const rows = options.map((option) => {
     const related = votes.filter((v) => v.option_id === option.id);
-    const weight = related.reduce((sum, v) => {
-      const stored = Number(v.weight ?? 0);
-      const fallback = areaById.get(v.property_id) ?? 0;
-      return sum + (stored > 0 ? stored : fallback);
-    }, 0);
+    const weight = related.reduce(
+      (sum, v) => sum + countableVoteWeight(v, idealById),
+      0,
+    );
+    const apartments = new Set(
+      related.filter((v) => countableVoteWeight(v, idealById) > 0).map((v) => v.property_id),
+    ).size;
     return {
       option,
-      apartments: related.length,
+      apartments,
       weight,
       pctOfTotal: total > 0 ? (weight / total) * 100 : 0,
     };
   });
   const votedWeight = rows.reduce((s, r) => s + r.weight, 0);
-  const winner = [...rows].sort((a, b) => b.weight - a.weight)[0] ?? null;
-  const accepted = Boolean(winner && winner.pctOfTotal >= MAJORITY_SHARE * 100);
+  const winner =
+    [...rows].sort((a, b) => {
+      if (b.weight !== a.weight) return b.weight - a.weight;
+      if (a.option.sort_order !== b.option.sort_order) return a.option.sort_order - b.option.sort_order;
+      return a.option.id - b.option.id;
+    })[0] ?? null;
+  const accepted = Boolean(
+    winner && total > 0 && winner.weight / total >= MAJORITY_SHARE,
+  );
   return {
     total,
     votedWeight,
@@ -260,7 +340,8 @@ export function tallyFromAggregates(
 ): PollTally {
   const pollId = options[0]?.poll_id;
   const related = pollId == null ? [] : aggregates.filter((a) => a.poll_id === pollId);
-  const total = Number(related[0]?.total_building_weight ?? 0);
+  const totalRaw = Number(related[0]?.total_building_weight ?? BUILDING_IDEAL_PARTS_TOTAL);
+  const total = totalRaw > 0 ? totalRaw : BUILDING_IDEAL_PARTS_TOTAL;
   const byOption = new Map(related.map((a) => [a.option_id, a]));
   const rows = options.map((option) => {
     const row = byOption.get(option.id);
@@ -295,7 +376,12 @@ export function tallyFromAggregates(
 
 export function pollDecisionLabel(poll: Poll, accepted: boolean): PollResult {
   if (accepted || poll.result === 'принято') return 'принято';
-  if (!isPollAcceptingVotes(poll) || poll.result === 'не принято') return 'не принято';
+  // Final reject only after the poll is closed (admin close or post-deadline close).
+  // Open polls must not show «Не принято» just because the threshold is not met yet
+  // or voting has not started.
+  if (poll.status === 'открыт') return 'идёт';
+  if (poll.result === 'не принято' || poll.status === 'закрыт') return 'не принято';
+  if (!isPollAcceptingVotes(poll)) return 'не принято';
   return 'идёт';
 }
 
@@ -325,14 +411,14 @@ export function buildPollRatificationAgenda(args: {
     `Статус опроса: ${poll.status}`,
     `Результат опроса: ${resultLabel}`,
     winner
-      ? `Лидирующий вариант: «${winner.option.label}» — ${winnerPct}% (вес ${winner.weight.toFixed(2)}, квартир ${winner.apartments})`
+      ? `Лидирующий вариант: «${winner.option.label}» — ${winnerPct}% идеальных частей (вес ${winner.weight.toFixed(2)}, апартаментов ${winner.apartments})`
       : 'Варианты без голосов.',
-    `Учтено веса: ${tally.votedWeight.toFixed(2)} из ${tally.total.toFixed(2)}`,
+    `Учтено идеальных частей: ${tally.votedWeight.toFixed(2)}% из ${tally.total.toFixed(0)}%`,
     '',
     'Варианты:',
     ...tally.rows.map(
       (r) =>
-        `• ${r.option.label}: ${r.pctOfTotal.toFixed(1)}% (вес ${r.weight.toFixed(2)}, квартир ${r.apartments})`,
+        `• ${r.option.label}: ${r.pctOfTotal.toFixed(1)}% (вес ${r.weight.toFixed(2)}, апартаментов ${r.apartments})`,
     ),
   ].filter((x): x is string => Boolean(x));
 
@@ -348,4 +434,3 @@ export function buildPollRatificationAgenda(args: {
     proposed_decision_text: proposed,
   };
 }
-

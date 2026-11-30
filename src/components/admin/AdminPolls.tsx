@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { BarChart3 } from 'lucide-react';
+import { BarChart3, ChevronRight, Info } from 'lucide-react';
 import type { Database, Json } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { toUserFacingMessage } from '@/lib/userFacingError';
@@ -21,12 +21,11 @@ import {
   type PollVoteHistory,
 } from '@/lib/polls';
 import {
-  pollAdminLifecycleLabelKey,
-  pollAdminLifecycleTone,
   pollCardSummary,
   pollDecisionTone,
   validatePollCreateInput,
 } from '@/lib/pollsUi';
+import { PillTabs } from '@/components/account/ownerUi';
 import { PollDetails, PollOptionBars } from '@/components/PollPanel';
 import { PollAttachmentsView, PollPendingAttachments } from '@/components/PollAttachments';
 import { AppFilePicker, formatAcceptHint, formatFileSizeMb } from '@/components/ui/AppFilePicker';
@@ -36,7 +35,6 @@ import {
   labelPollStatus,
 } from '@/i18n/labels';
 import { formatOwnerDate, formatOwnerDateTime } from '@/lib/ownerFormat';
-import { formatM3 } from '@/lib/utilities';
 import {
   MAX_PRIVATE_UPLOAD_BYTES,
   messageForUploadError,
@@ -49,7 +47,6 @@ import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { AdminModal } from '@/components/admin/AdminModal';
 import {
   AdminEmptyState,
-  AdminInlineAlert,
   AdminPrimaryButton,
   AdminSecondaryButton,
   AdminTableShell,
@@ -71,6 +68,7 @@ type PropertyLite = {
   section_code?: string | null;
   block_code?: string | null;
   area_sqm?: number | null;
+  ideal_parts_percent?: number | null;
 };
 
 export function AdminPolls({
@@ -99,6 +97,7 @@ export function AdminPolls({
   const { t, locale } = useI18n();
   const [detailId, setDetailId] = useState<number | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [listFilter, setListFilter] = useState<'all' | 'open' | 'done'>('all');
   const { confirm, dialog } = useAppConfirm(t('common.close'));
   const [showHistory, setShowHistory] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -117,10 +116,23 @@ export function AdminPolls({
     options: ['За', 'Против'],
   });
 
-  const areaProps = useMemo(
-    () => properties.map((p) => ({ id: p.id, area_sqm: p.area_sqm ?? null })),
+  const idealProps = useMemo(
+    () =>
+      properties.map((p) => ({
+        id: p.id,
+        ideal_parts_percent: p.ideal_parts_percent ?? null,
+      })),
     [properties],
   );
+
+  const filteredPolls = useMemo(() => {
+    const rows = polls.filter((poll) => {
+      if (listFilter === 'open') return poll.status === 'открыт';
+      if (listFilter === 'done') return poll.status !== 'открыт';
+      return true;
+    });
+    return [...rows].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  }, [polls, listFilter]);
 
   const selected = polls.find((p) => p.id === detailId) ?? null;
   const detailOptions = selected
@@ -129,8 +141,21 @@ export function AdminPolls({
   const detailVotes = selected ? pollVotes.filter((v) => v.poll_id === selected.id) : [];
   const detailHistory = selected ? pollVoteHistory.filter((h) => h.poll_id === selected.id) : [];
   const detailDecision = selected
-    ? pollDecisionLabel(selected, tallyPoll(detailOptions, detailVotes, areaProps).accepted)
+    ? pollDecisionLabel(selected, tallyPoll(detailOptions, detailVotes, idealProps).accepted)
     : 'идёт';
+
+  function formatPollPeriod(poll: Poll) {
+    const start = formatOwnerDate(poll.voting_starts, locale);
+    const end = formatOwnerDate(poll.deadline, locale);
+    if (start !== '—' && end !== '—') {
+      // Compact range: DD.MM–DD.MM.YYYY when same year pattern from formatOwnerDate.
+      const startShort = start.length >= 10 ? start.slice(0, 5) : start;
+      return `${startShort}–${end}`;
+    }
+    if (start !== '—') return start;
+    if (end !== '—') return end;
+    return '—';
+  }
 
   function openCreate() {
     if (!canManage) {
@@ -308,11 +333,22 @@ export function AdminPolls({
       onError(t('admin.errNoAccess'));
       return;
     }
+    const closing = poll.status === 'открыт';
+    if (closing) {
+      const ok = await confirm({
+        title: t('admin.pollCloseConfirmTitle'),
+        description: t('admin.pollCloseConfirmBody'),
+        confirmLabel: t('admin.pollClose'),
+        cancelLabel: t('common.cancel'),
+        tone: 'danger',
+      });
+      if (!ok) return;
+    }
     setBusy(true);
     try {
       const { error } = await supabase.rpc('set_poll_lifecycle', {
         p_poll_id: poll.id,
-        p_close: poll.status === 'открыт',
+        p_close: closing,
       });
       if (error) throw error;
       await onChanged();
@@ -349,19 +385,39 @@ export function AdminPolls({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {dialog}
-      <p className="text-sm text-secondary">{t('admin.pollsLeadAdmin')}</p>
-      <AdminInlineAlert tone="info">{t('account.pollsNotMeeting')}</AdminInlineAlert>
 
-      <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
-        {canManage ? (
-          <div className="flex justify-end">
+      <section className={`${adminCardClass} space-y-3 p-3 md:p-4`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <PillTabs
+            aria-label={t('admin.polls')}
+            value={listFilter}
+            onChange={setListFilter}
+            items={[
+              { id: 'all' as const, label: t('admin.pollFilterAll'), count: polls.length },
+              {
+                id: 'open' as const,
+                label: t('admin.pollFilterOpen'),
+                count: polls.filter((p) => p.status === 'открыт').length,
+              },
+              {
+                id: 'done' as const,
+                label: t('admin.pollFilterDone'),
+                count: polls.filter((p) => p.status !== 'открыт').length,
+              },
+            ]}
+          />
+          {canManage ? (
             <AdminPrimaryButton type="button" onClick={openCreate} disabled={busy}>
               + {t('admin.pollFormTitle')}
             </AdminPrimaryButton>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
+        <p className="flex items-start gap-2 text-xs text-muted">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+          <span>{t('account.pollsNotMeeting')}</span>
+        </p>
 
       {showForm ? (
         <form onSubmit={(e) => void onSubmit(e)} className={adminFormPanelClass}>
@@ -513,65 +569,105 @@ export function AdminPolls({
         </form>
       ) : null}
 
-      {polls.length === 0 ? (
-        showForm ? null : (
-          <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
-            <span className="inline-flex h-12 w-12 items-center justify-center rounded-[12px] bg-accent-bg text-accent">
-              <BarChart3 className="h-6 w-6" aria-hidden strokeWidth={1.75} />
-            </span>
-            <p className="text-sm font-semibold text-foreground">{t('admin.pollEmptyTitle')}</p>
+      {showForm ? null : filteredPolls.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-2 px-2 py-6 text-center">
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] bg-accent-bg text-accent">
+            <BarChart3 className="h-5 w-5" aria-hidden strokeWidth={1.75} />
+          </span>
+          <p className="text-sm font-semibold text-foreground">{t('admin.pollEmptyTitle')}</p>
+          {polls.length === 0 ? (
             <p className="max-w-md text-xs text-muted">{t('admin.pollEmptyCreateHint')}</p>
-          </div>
-        )
+          ) : null}
+        </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {polls.map((poll) => {
-            const summary = pollCardSummary(poll, pollOptions, pollVotes, areaProps);
-            return (
-              <button
-                key={poll.id}
-                type="button"
-                onClick={() => {
-                  setShowHistory(false);
-                  setDetailId(poll.id);
-                }}
-                className="flex w-full flex-col gap-2 rounded-[12px] border border-border bg-surface p-3 text-left transition hover:bg-hover/40"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 truncate text-sm font-semibold text-foreground">
-                    {poll.title}
-                  </div>
-                  <StatusBadge
-                    label={t(pollAdminLifecycleLabelKey(summary.lifecycle))}
-                    tone={pollAdminLifecycleTone(summary.lifecycle)}
-                  />
-                </div>
-                <div className="text-xs text-muted">
-                  {labelPollCategory(poll.category, t)} · {formatOwnerDate(poll.voting_starts, locale)} –{' '}
-                  {formatOwnerDate(poll.deadline, locale)}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge
-                    label={labelPollDecision(summary.decision, t)}
-                    tone={pollDecisionTone(summary.decision)}
-                  />
-                  <span className="text-xs text-secondary">
-                    {t('admin.pollVotesN', { n: summary.voteCount })}
-                  </span>
-                </div>
-                {summary.leadingLabel ? (
-                  <div className="text-xs text-secondary">
-                    {t('admin.pollLeading', {
-                      label: summary.leadingLabel,
-                      pct: summary.leadingPct?.toFixed(1) ?? '0',
-                    })}
-                  </div>
-                ) : (
-                  <div className="text-xs text-muted">{t('admin.pollNoVotesYet')}</div>
-                )}
-              </button>
-            );
-          })}
+        <div className="-mx-3 overflow-x-auto md:-mx-4">
+          <table className="w-full min-w-[640px] border-t border-border text-sm">
+            <thead>
+              <tr className={adminTableHeadRowClass}>
+                <th className={`${adminTableCellClass} text-left`}>{t('admin.pollColPoll')}</th>
+                <th className={`${adminTableCellClass} text-left`}>{t('admin.pollColPeriod')}</th>
+                <th className={`${adminTableCellClass} text-right`}>{t('admin.pollColVotes')}</th>
+                <th className={`${adminTableCellClass} text-left`}>{t('admin.pollColLeader')}</th>
+                <th className={`${adminTableCellClass} text-left`}>{t('admin.pollColStatusResult')}</th>
+                <th className={`${adminTableCellClass} w-8`} aria-hidden />
+              </tr>
+            </thead>
+            <tbody>
+              {filteredPolls.map((poll) => {
+                const summary = pollCardSummary(poll, pollOptions, pollVotes, idealProps);
+                return (
+                  <tr
+                    key={poll.id}
+                    className={`${adminTableRowClass} cursor-pointer`}
+                    onClick={() => {
+                      setShowHistory(false);
+                      setDetailId(poll.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setShowHistory(false);
+                        setDetailId(poll.id);
+                      }
+                    }}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`${t('admin.pollOpenRow')}: ${poll.title}`}
+                  >
+                    <td className={`${adminTableCellClass} min-w-[14rem] w-[36%] align-top`}>
+                      <div className="whitespace-normal break-words font-medium leading-snug text-foreground">
+                        {poll.title}
+                      </div>
+                      <div className="mt-0.5 text-xs text-muted">{t('admin.pollThresholdHint')}</div>
+                    </td>
+                    <td className={`${adminTableCellClass} whitespace-nowrap align-top text-secondary`}>
+                      {formatPollPeriod(poll)}
+                    </td>
+                    <td className={`${adminTableCellClass} text-right tabular-nums align-top`}>
+                      {summary.voteCount}
+                    </td>
+                    <td className={`${adminTableCellClass} min-w-[7rem] align-top`}>
+                      {summary.leadingLabel ? (
+                        <span className="whitespace-normal break-words text-secondary">
+                          {summary.leadingLabel}
+                          {summary.leadingPct != null
+                            ? ` · ${summary.leadingPct.toFixed(1)}%`
+                            : ''}
+                        </span>
+                      ) : (
+                        <span className="text-muted">—</span>
+                      )}
+                    </td>
+                    <td className={`${adminTableCellClass} align-top`}>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StatusBadge
+                          label={
+                            summary.statusOpen
+                              ? t('admin.pollStatusOpen')
+                              : t('admin.pollStatusClosed')
+                          }
+                          tone={summary.statusOpen ? 'info' : 'neutral'}
+                        />
+                        {summary.finalResult ? (
+                          <StatusBadge
+                            label={
+                              summary.finalResult === 'принято'
+                                ? t('admin.pollResultAccepted')
+                                : t('admin.pollResultRejected')
+                            }
+                            tone={pollDecisionTone(summary.finalResult)}
+                          />
+                        ) : null}
+                      </div>
+                    </td>
+                    <td className={`${adminTableCellClass} align-middle text-muted`}>
+                      <ChevronRight className="h-4 w-4" aria-hidden strokeWidth={1.75} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
       </section>
@@ -622,13 +718,13 @@ export function AdminPolls({
               poll={selected}
               options={detailOptions}
               votes={detailVotes}
-              properties={areaProps}
+              properties={idealProps}
             />
             <PollOptionBars
               poll={selected}
               options={detailOptions}
               votes={detailVotes}
-              properties={areaProps}
+              properties={idealProps}
               alwaysShowStats
             />
             <div className="flex flex-wrap gap-2">
@@ -665,10 +761,22 @@ export function AdminPolls({
                         <th className={`${adminTableCellClass} text-right`}>
                           {t('admin.pollWeight')}
                         </th>
+                        <th className={adminTableCellClass}>{t('admin.pollExclusion')}</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {detailHistory.map((h) => (
+                      {detailHistory.map((h) => {
+                        const weight = Number(h.weight ?? 0);
+                        const excluded = Boolean(h.exclusion_reason) || weight <= 0;
+                        const exclusionKey =
+                          h.exclusion_reason === 'missing_ownership_share'
+                            ? 'admin.pollExclusionShare'
+                            : h.exclusion_reason === 'zero_vote_weight'
+                              ? 'admin.pollExclusionZero'
+                              : excluded
+                                ? 'admin.pollExclusionIdeal'
+                                : null;
+                        return (
                         <tr key={h.id} className={adminTableRowClass}>
                           <td className={adminTableCellClass}>
                             {formatOwnerDateTime(h.created_at, locale)}
@@ -679,11 +787,15 @@ export function AdminPolls({
                           <td className={adminTableCellClass}>
                             {detailOptions.find((o) => o.id === h.option_id)?.label ?? h.option_id}
                           </td>
-                          <td className={`${adminTableCellClass} text-right`}>
-                            {formatM3(Number(h.weight ?? 0), locale)}
+                          <td className={`${adminTableCellClass} text-right tabular-nums`}>
+                            {excluded ? '0%' : `${weight.toFixed(2)}%`}
+                          </td>
+                          <td className={`${adminTableCellClass} text-secondary`}>
+                            {exclusionKey ? t(exclusionKey) : '—'}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </AdminTableShell>

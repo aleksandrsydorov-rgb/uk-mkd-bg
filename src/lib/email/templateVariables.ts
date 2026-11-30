@@ -18,7 +18,8 @@ export type TemplateVarId =
   | 'reminder_type'
   | 'preferred_date'
   | 'time_slot'
-  | 'schedule_hint';
+  | 'schedule_hint'
+  | 'role_label';
 
 export type TemplateVarDef = {
   id: TemplateVarId;
@@ -46,6 +47,7 @@ const VAR: Record<TemplateVarId, TemplateVarDef> = {
   preferred_date: { id: 'preferred_date', labelKey: 'admin.tplVarPreferredDate' },
   time_slot: { id: 'time_slot', labelKey: 'admin.tplVarTimeSlot' },
   schedule_hint: { id: 'schedule_hint', labelKey: 'admin.tplVarScheduleHint' },
+  role_label: { id: 'role_label', labelKey: 'admin.tplVarRoleLabel' },
 };
 
 const BY_TEMPLATE: Record<string, TemplateVarId[]> = {
@@ -74,6 +76,7 @@ const BY_TEMPLATE: Record<string, TemplateVarId[]> = {
   inventory_assignment_changed: ['complex', 'link'],
   email_test: ['complex'],
   email_digest_daily: ['complex', 'link'],
+  staff_invite: ['complex', 'invite_link', 'recipient_name', 'role_label'],
 };
 
 /** Templates editable in Notifications → Templates (app Email Core only). */
@@ -97,6 +100,9 @@ export function variablesForTemplate(templateKey: string): TemplateVarDef[] {
     return ['complex', 'apartment', 'event_kind', 'link', 'invite_link'].map((id) => VAR[id as TemplateVarId]);
   }
   if (key.startsWith('meeting_')) return BY_TEMPLATE.meeting_published.map((id) => VAR[id]);
+  if (key === 'staff_invite' || key.startsWith('staff_invite')) {
+    return BY_TEMPLATE.staff_invite.map((id) => VAR[id]);
+  }
   if (key.startsWith('ticket_')) return BY_TEMPLATE.ticket_status_decided.map((id) => VAR[id]);
   if (key.startsWith('cleaning_')) return BY_TEMPLATE.cleaning_schedule_updated.map((id) => VAR[id]);
   if (
@@ -125,6 +131,7 @@ export function demoPayloadForTemplate(templateKey: string): Record<string, stri
     preferred_date: '2026-11-20',
     time_slot: '09:00–12:00',
     schedule_hint: '2026-11-20 · 09:00–12:00',
+    role_label: 'Engineer',
   };
   const allowed = new Set(vars.map((v) => v.id));
   for (const k of Object.keys(out)) {

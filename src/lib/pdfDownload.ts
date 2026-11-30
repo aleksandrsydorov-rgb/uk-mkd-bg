@@ -1,4 +1,7 @@
-async function renderHtmlToPdf(html: string) {
+async function renderHtmlChunkToPdfPages(
+  html: string,
+  pdf: import('jspdf').jsPDF | null,
+): Promise<import('jspdf').jsPDF> {
   const [{ jsPDF }, html2canvasMod] = await Promise.all([import('jspdf'), import('html2canvas')]);
   const html2canvas = html2canvasMod.default;
   const host = document.createElement('div');
@@ -13,37 +16,63 @@ async function renderHtmlToPdf(html: string) {
       backgroundColor: '#ffffff',
       useCORS: true,
       windowWidth: 794,
+      height: Math.min(host.scrollHeight + 8, 16000),
+      windowHeight: Math.min(host.scrollHeight + 8, 16000),
     });
-    const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
-    const pageW = pdf.internal.pageSize.getWidth();
-    const pageH = pdf.internal.pageSize.getHeight();
+    const doc = pdf ?? new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
     const imgW = pageW;
     const imgH = (canvas.height * imgW) / canvas.width;
     const imgData = canvas.toDataURL('image/jpeg', 0.92);
     let y = 0;
     let remaining = imgH;
-    pdf.addImage(imgData, 'JPEG', 0, y, imgW, imgH);
+    doc.addImage(imgData, 'JPEG', 0, y, imgW, imgH);
     remaining -= pageH;
     while (remaining > 0.5) {
       y -= pageH;
-      pdf.addPage();
-      pdf.addImage(imgData, 'JPEG', 0, y, imgW, imgH);
+      doc.addPage();
+      doc.addImage(imgData, 'JPEG', 0, y, imgW, imgH);
       remaining -= pageH;
     }
-    return pdf;
+    return doc;
   } finally {
     host.remove();
   }
 }
 
-export async function downloadHtmlAsPdf(filename: string, html: string) {
-  const pdf = await renderHtmlToPdf(html);
+async function renderHtmlToPdf(html: string) {
+  return renderHtmlChunkToPdfPages(html, null);
+}
+
+export async function downloadHtmlAsPdf(
+  filename: string,
+  html: string,
+  opts?: { htmlChunks?: string[] },
+) {
+  const chunks = opts?.htmlChunks?.filter(Boolean).length ? opts!.htmlChunks! : [html];
+  let pdf: import('jspdf').jsPDF | null = null;
+  for (let i = 0; i < chunks.length; i++) {
+    if (pdf && i > 0) pdf.addPage();
+    pdf = await renderHtmlChunkToPdfPages(chunks[i]!, pdf);
+  }
+  if (!pdf) {
+    pdf = await renderHtmlToPdf(html);
+  }
   pdf.save(filename);
 }
 
 /** Build a real PDF Blob from frozen HTML (browser). */
-export async function htmlToPdfBlob(html: string): Promise<Blob> {
-  const pdf = await renderHtmlToPdf(html);
+export async function htmlToPdfBlob(html: string, opts?: { htmlChunks?: string[] }): Promise<Blob> {
+  const chunks = opts?.htmlChunks?.filter(Boolean).length ? opts!.htmlChunks! : [html];
+  let pdf: import('jspdf').jsPDF | null = null;
+  for (let i = 0; i < chunks.length; i++) {
+    if (pdf && i > 0) pdf.addPage();
+    pdf = await renderHtmlChunkToPdfPages(chunks[i]!, pdf);
+  }
+  if (!pdf) {
+    pdf = await renderHtmlToPdf(html);
+  }
   return pdf.output('blob');
 }
 

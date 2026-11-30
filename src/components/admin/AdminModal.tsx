@@ -262,9 +262,11 @@ function CompactAdminModal({
         {subheader ? (
           <div className="shrink-0 border-b border-border px-5 pb-3 pt-1">{subheader}</div>
         ) : null}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto scroll-pb-6 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-4">
+          {children}
+        </div>
         {footer ? (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-3">
             {footer}
           </div>
         ) : null}

@@ -234,7 +234,15 @@ export function OwnerManagement({
   const showExpenses = expensesOnly || tab === 'расходы';
 
   return (
-    <div className={tab === 'чат' && !expensesOnly ? 'flex min-h-0 flex-1 flex-col' : 'space-y-4'}>
+    <div
+      className={
+        tab === 'чат' && !expensesOnly
+          ? 'flex min-h-0 flex-1 flex-col'
+          : embedded
+            ? 'min-h-0 space-y-4'
+            : 'space-y-4'
+      }
+    >
       {!expensesOnly && !embedded ? (
         <div className={tab === 'чат' ? 'shrink-0 space-y-3' : 'space-y-3'}>
           <SectionHeader title={t('account.mgmtTitle')} secondary={t('account.mgmtLead')} />
@@ -438,10 +446,11 @@ export function OwnerManagement({
       ) : null}
 
       {!expensesOnly && tab === 'чат' ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface md:min-h-[min(36rem,calc(100dvh-14rem))]">
-          <div className="shrink-0 border-b border-border px-4 py-2.5">
-            <p className="text-sm font-semibold">{t('account.tabChat')}</p>
-            <p className="truncate text-xs text-muted">
+        /* Fill remaining workplace height only — never force min-h from 100dvh (clips composer at 150% scale). */
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">
+          <div className="shrink-0 border-b border-border px-3 py-1.5 sm:px-4 sm:py-2.5 max-[640px]:py-1">
+            <p className="text-sm font-semibold max-[640px]:text-[13px]">{t('account.tabChat')}</p>
+            <p className="truncate text-xs text-muted max-[640px]:hidden sm:block">
               {t('common.uk')} ·{' '}
               {formatPropertyIdentity(
                 {
@@ -460,7 +469,7 @@ export function OwnerManagement({
           </div>
           <div
             ref={chat.scrollRef}
-            className="min-h-0 flex-1 overflow-y-auto px-3 py-3"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3"
             onScroll={(e) => {
               const el = e.currentTarget;
               stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -547,7 +556,10 @@ export function OwnerManagement({
               </button>
             </div>
           ) : null}
-          <form onSubmit={chat.onSend} className="shrink-0 border-t border-border px-3 py-2.5">
+          <form
+            onSubmit={chat.onSend}
+            className="shrink-0 border-t border-border bg-surface px-3 py-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:py-2.5"
+          >
             <div className="flex items-end gap-2">
               <AppFilePicker
                 variant="icon"
@@ -558,7 +570,7 @@ export function OwnerManagement({
                 onChange={(picked) => chat.setFile(picked[0] ?? null)}
               />
               <input
-                className="min-w-0 flex-1 rounded-2xl border border-border bg-background px-4 py-2.5 text-sm"
+                className="min-h-10 max-[640px]:min-h-10 min-w-0 flex-1 rounded-2xl border border-border bg-background px-3 py-2 text-sm sm:min-h-11 sm:px-4 sm:py-2.5"
                 value={chat.input}
                 onChange={(e) => chat.setInput(e.target.value)}
                 placeholder={t('account.chatPlaceholder')}
@@ -569,7 +581,7 @@ export function OwnerManagement({
                 type="submit"
                 disabled={chat.sending || (!chat.input.trim() && !chat.file)}
                 aria-label={t('common.send')}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-white disabled:opacity-40"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-white disabled:opacity-40 sm:h-11 sm:w-11"
               >
                 {chat.sending ? '…' : '↑'}
               </button>

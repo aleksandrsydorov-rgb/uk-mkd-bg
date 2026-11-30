@@ -24,6 +24,11 @@ export interface AccessProfile {
   isGuest: boolean;
 }
 
+/** Owner and active staff in one login — show both owner cabinet and staff workplace links. */
+export function hasDualCabinetAccess(access: AccessProfile): boolean {
+  return access.isStaff && (access.isOwner || access.isGuest);
+}
+
 export { isGuardRole, staffHomePath };
 
 /** Staff cabinet after login: `/guard` for охрана, otherwise `/admin`. */

@@ -3,12 +3,16 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useState, useRef, useCallback, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import { signOutFully } from '@/lib/authSession';
+import {
+  redirectAfterVerifiedLogout,
+  signOutFully,
+  subscribeAuthLogoutBroadcast,
+} from '@/lib/authSession';
 import type { Database } from '@/lib/database.types';
 import Link from 'next/link';
 import { navLogoutIcon, navSectionIcon } from '@/components/nav/NavIcons';
 import {
-  accountVoteWeight,
+  accountPollVoteWeight,
   isMissingRelation,
   isPollAcceptingVotes,
   type Poll,
@@ -137,6 +141,12 @@ import {
   type OwnerUkWorkTab,
 } from '@/lib/ownerNav';
 import {
+  OWNER_ATTENTION_TARGETS,
+  ownerMenuBadgeCount,
+  ownerMenuBadgeTone,
+  parseOwnerPollId,
+} from '@/lib/ownerAttentionNav';
+import {
   USER_ACTIVATION_ACTIVITY_THROTTLE_MINUTES,
   touchUserActivationActivity,
 } from '@/lib/userActivation';
@@ -241,6 +251,7 @@ function AccountPageInner() {
   const [devEmail, setDevEmail] = useState<string>('');
   const [authReady, setAuthReady] = useState(false);
   const [isStaff, setIsStaff] = useState(false);
+  const [staffWorkplaceHref, setStaffWorkplaceHref] = useState<'/admin' | '/guard'>('/admin');
 
   // ---------- ОСНОВНЫЕ ДАННЫЕ ----------
   const [loading, setLoading] = useState(false);
@@ -411,6 +422,9 @@ function AccountPageInner() {
   const [pollOptions, setPollOptions] = useState<PollOption[]>([]);
   const [pollVotes, setPollVotes] = useState<PollVote[]>([]);
   const [pollTallies, setPollTallies] = useState<PollTallyAggregate[]>([]);
+  const [pollBallotPreview, setPollBallotPreview] = useState<
+    Array<{ property_id: number; vote_weight: number; exclusion_reason: string | null }>
+  >([]);
   const [error, setError] = useState<string | null>(null);
   const [serviceLockScopes, setServiceLockScopes] = useState<string[]>([]);
   const serviceLocked = serviceLockScopes.length > 0;
@@ -462,9 +476,12 @@ function AccountPageInner() {
   const [chatSending, setChatSending] = useState(false);
   const [chatFile, setChatFile] = useState<File | null>(null);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  /** Deep-link / overview attention: expand this poll under Связь и новости → Опросы. */
+  const [focusPollId, setFocusPollId] = useState<number | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const chatFileRef = useRef<HTMLInputElement>(null);
   const chatPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const requestsPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // ---------- МЕНЮ ----------
   const [activeMenu, setActiveMenu] = useState<MenuSection>(() => {
@@ -500,6 +517,14 @@ function AccountPageInner() {
   });
   const inCommSection = activeMenu === 'ук';
   const inMgmtChat = inCommSection && managementTab === 'чат';
+  /** Keep OwnerManagement on the last non-poll tab while «Опросы» is shown (no remount). */
+  const lastNonPollCommTabRef = useRef<Exclude<OwnerCommTab, 'опросы'>>('заявки');
+  if (
+    isOwnerCommTab(managementTab) &&
+    managementTab !== 'опросы'
+  ) {
+    lastNonPollCommTabRef.current = managementTab;
+  }
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [expenseYearFilter, setExpenseYearFilter] = useState<number>(
     new Date().getFullYear()
@@ -554,6 +579,8 @@ function AccountPageInner() {
   const [listingSaving, setListingSaving] = useState(false);
   const [listingError, setListingError] = useState<string | null>(null);
   const [transfers, setTransfers] = useState<OwnerTransfer[]>([]);
+  const [logoutBusy, setLogoutBusy] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
   function clearAccountClientState() {
     setDevEmail('');
@@ -574,6 +601,7 @@ function AccountPageInner() {
     setPollOptions([]);
     setPollVotes([]);
     setPollTallies([]);
+    setPollBallotPreview([]);
     setTransfers([]);
     setGuests([]);
     setRegistryPeople([]);
@@ -608,13 +636,18 @@ function AccountPageInner() {
   }, [supabase]);
 
   useEffect(() => {
+    const leaveAccountShell = () => {
+      clearAccountClientState();
+      if (typeof window !== 'undefined' && window.location.pathname.startsWith('/account')) {
+        redirectAfterVerifiedLogout('/');
+      }
+    };
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       // Ignore INITIAL_SESSION here — restoreUser owns first paint.
       if (event === 'SIGNED_OUT') {
-        clearAccountClientState();
-        router.replace('/');
+        leaveAccountShell();
         return;
       }
       if (
@@ -625,7 +658,11 @@ function AccountPageInner() {
         if (nextEmail) setDevEmail(nextEmail);
       }
     });
-    return () => subscription.unsubscribe();
+    const unsubBroadcast = subscribeAuthLogoutBroadcast(leaveAccountShell);
+    return () => {
+      subscription.unsubscribe();
+      unsubBroadcast();
+    };
   }, [supabase, router]);
 
   useEffect(() => {
@@ -642,12 +679,17 @@ function AccountPageInner() {
   }, []);
 
   async function handleLogout() {
-    try {
-      await signOutFully(supabase);
-    } finally {
-      clearAccountClientState();
-      router.replace('/');
+    if (logoutBusy) return;
+    setLogoutBusy(true);
+    setLogoutError(null);
+    const result = await signOutFully(supabase);
+    if (!result.ok) {
+      setLogoutError(t('common.logoutFailed'));
+      setLogoutBusy(false);
+      return;
     }
+    clearAccountClientState();
+    redirectAfterVerifiedLogout('/');
   }
 
   // ===================================================================
@@ -700,6 +742,7 @@ function AccountPageInner() {
         }
         const access = await resolveAccess(devEmail, supabase);
         setIsStaff(access.isStaff);
+        if (access.isStaff) setStaffWorkplaceHref(staffHomePath(access.staff?.role));
         if (!access.isOwner && !access.isGuest) {
           if (acceptance?.role === 'owner') {
             setAccessProfile({
@@ -823,6 +866,33 @@ function AccountPageInner() {
           setPollTallies([]);
         } else {
           setPollTallies((tallyRes.data as PollTallyAggregate[]) ?? []);
+        }
+
+        if (access.isOwner) {
+          const { data: ballotData, error: ballotErr } = await supabase.rpc(
+            'owner_poll_ballot_preview',
+          );
+          if (
+            ballotErr &&
+            !isMissingRelation(ballotErr, 'owner_poll_ballot_preview') &&
+            !/not found|schema cache|42501|permission/i.test(String(ballotErr.message ?? ''))
+          ) {
+            setPollBallotPreview([]);
+          } else {
+            setPollBallotPreview(
+              ((ballotData as Array<{
+                property_id: number;
+                vote_weight: number;
+                exclusion_reason: string | null;
+              }> | null) ?? []).map((row) => ({
+                property_id: Number(row.property_id),
+                vote_weight: Number(row.vote_weight ?? 0),
+                exclusion_reason: row.exclusion_reason ?? null,
+              })),
+            );
+          }
+        } else {
+          setPollBallotPreview([]);
         }
 
         // Guests must not hit owner-only Book transfer RLS (surfaces as common.errNoAccess).
@@ -1160,6 +1230,27 @@ function AccountPageInner() {
         const storedMeter = sessionStorage.getItem('amadeus-meter-tab');
         if (storedMeter === 'water' || storedMeter === 'electricity') {
           setMeterTab(storedMeter);
+        }
+      }
+      const pollFromUrl = parseOwnerPollId(url.searchParams.get('poll'));
+      if (pollFromUrl != null) {
+        setFocusPollId(pollFromUrl);
+        setManagementTab(OWNER_ATTENTION_TARGETS.poll_unvoted.mgmtTab!);
+        if (!nextMenu || nextMenu === 'опросы' || nextMenu === 'документы') {
+          nextMenu = OWNER_ATTENTION_TARGETS.poll_unvoted.menu;
+          setActiveMenu(OWNER_ATTENTION_TARGETS.poll_unvoted.menu);
+          appliedMenu = true;
+        }
+        appliedOther = true;
+      }
+      const docsTabRaw = String(url.searchParams.get('docsTab') ?? '').trim().toLowerCase();
+      if (docsTabRaw === 'meetings' || docsTabRaw === 'decisions') {
+        setDocsSubTab(docsTabRaw);
+        appliedOther = true;
+        if (!nextMenu || nextMenu === 'собрания' || nextMenu === 'решения') {
+          nextMenu = OWNER_ATTENTION_TARGETS.meeting.menu;
+          setActiveMenu(OWNER_ATTENTION_TARGETS.meeting.menu);
+          appliedMenu = true;
         }
       }
       // Only suppress the echo-write when URL section already matches the menu we applied.
@@ -1677,6 +1768,44 @@ function AccountPageInner() {
     };
   }, [property, loadChatMessages]);
 
+  const refreshOwnerRequests = useCallback(async () => {
+    if (properties.length === 0) return;
+    const ids = properties.map((p) => p.id);
+    try {
+      const { data, error } = await supabase
+        .from('requests')
+        .select('*')
+        .in('property_id', ids)
+        .order('created_at', { ascending: false });
+      if (error) return;
+      const next = data ?? [];
+      setRequests((prev) => {
+        if (
+          prev.length === next.length &&
+          prev.every(
+            (r, i) => r.id === next[i]?.id && r.status === next[i]?.status,
+          )
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    } catch {
+      /* ignore poll errors */
+    }
+  }, [properties, supabase]);
+
+  useEffect(() => {
+    if (properties.length === 0) return;
+    void refreshOwnerRequests();
+    requestsPollRef.current = setInterval(() => {
+      void refreshOwnerRequests();
+    }, 8000);
+    return () => {
+      if (requestsPollRef.current) clearInterval(requestsPollRef.current);
+    };
+  }, [properties, refreshOwnerRequests]);
+
   useEffect(() => {
     if (!inMgmtChat || !property) return;
     void markOwnerMessagesRead(property.id);
@@ -2027,6 +2156,14 @@ function AccountPageInner() {
     const fn = payload.first_name.trim();
     const ln = payload.last_name.trim();
     if (!fn || !ln) throw new Error(t('err.addGuest'));
+    if (
+      !payload.is_permanent &&
+      payload.check_in &&
+      payload.check_out &&
+      payload.check_out < payload.check_in
+    ) {
+      throw new Error(t('account.guestCheckoutBeforeCheckin'));
+    }
     setGuestAdding(true);
     try {
       const row = {
@@ -2349,7 +2486,7 @@ function AccountPageInner() {
     }
   }, [activeMenu, managementTab, facilityServiceTab, ukWorkTab, guestContext]);
 
-  function selectCommTab(tab: OwnerCommTab) {
+  function selectCommTab(tab: OwnerCommTab, opts?: { pollId?: number | null }) {
     const reqOk = guestContext ? requestsEnabled && guestCanRequests : requestsEnabled;
     const annOk = !guestContext && announcementsEnabled;
     const chatOk = guestContext ? chatEnabled && guestCanChat : chatEnabled;
@@ -2369,9 +2506,17 @@ function AccountPageInner() {
         ? (document.querySelector('[data-workplace-work-area="true"]') as HTMLElement | null)
         : null;
     const keepScroll = activeMenu === 'ук' ? main?.scrollTop ?? null : null;
+    const pollTarget = OWNER_ATTENTION_TARGETS.poll_unvoted;
     setManagementTab(next);
-    setActiveMenu('ук');
-    persistSearchParam('section', 'management');
+    setActiveMenu(pollTarget.menu);
+    if (opts && 'pollId' in opts) {
+      setFocusPollId(opts.pollId ?? null);
+      persistSearchParam('poll', opts.pollId != null ? String(opts.pollId) : null);
+    } else if (next !== 'опросы') {
+      setFocusPollId(null);
+      persistSearchParam('poll', null);
+    }
+    persistSearchParam('section', ownerSectionParam(pollTarget.menu));
     const defaultTab: OwnerCommTab = reqOk
       ? 'заявки'
       : annOk
@@ -2385,6 +2530,12 @@ function AccountPageInner() {
         main.scrollTop = keepScroll;
       });
     }
+  }
+
+  function openPollsAttention(pollId?: number) {
+    selectCommTab(OWNER_ATTENTION_TARGETS.poll_unvoted.mgmtTab!, {
+      pollId: pollId ?? null,
+    });
   }
 
   function selectFacilityServiceTab(tab: OwnerFacilityTab) {
@@ -2599,7 +2750,29 @@ function AccountPageInner() {
   // MEMO
   // ===================================================================
   const myPropertyIds = useMemo(() => properties.map((p) => p.id), [properties]);
-  const myVoteWeight = useMemo(() => accountVoteWeight(properties), [properties]);
+  /** Apartment area summary only — not poll weight. */
+  const myAreaSqm = useMemo(
+    () => properties.reduce((sum, p) => sum + (Number(p.area_sqm ?? 0) > 0 ? Number(p.area_sqm) : 0), 0),
+    [properties],
+  );
+  const myPollVoteWeight = useMemo(
+    () => accountPollVoteWeight(pollBallotPreview.map((row) => row.vote_weight)),
+    [pollBallotPreview],
+  );
+  const pollVoteExclusion = useMemo(() => {
+    if (pollBallotPreview.length === 0) return { excluded: false, reason: null as string | null };
+    const excludedRows = pollBallotPreview.filter(
+      (row) => row.exclusion_reason || !(Number(row.vote_weight) > 0),
+    );
+    if (excludedRows.length === 0) return { excluded: false, reason: null as string | null };
+    if (excludedRows.length < pollBallotPreview.length && myPollVoteWeight > 0) {
+      return { excluded: false, reason: null as string | null };
+    }
+    return {
+      excluded: true,
+      reason: excludedRows[0]?.exclusion_reason ?? 'missing_apartment_ideal_parts',
+    };
+  }, [pollBallotPreview, myPollVoteWeight]);
 
   const publishedUkExpenses = useMemo(
     () => ukExpenses.filter(isExpensePublished),
@@ -2772,7 +2945,7 @@ function AccountPageInner() {
             electricMeter={activeElMeter ?? null}
             onOpenFinance={openFinanceFromOverview}
             onOpenMeters={openMetersFromOverview}
-            onOpenPolls={() => selectCommTab('опросы')}
+            onOpenPolls={openPollsAttention}
             onOpenAnnouncements={() => selectCommTab('объявления')}
             onOpenRequests={() => selectCommTab('заявки')}
             onOpenChat={() => selectCommTab('чат')}
@@ -2966,7 +3139,7 @@ function AccountPageInner() {
             <div className="space-y-4">
             {properties.length > 1 ? (
               <p className="text-sm text-secondary">
-                {t('account.summaryApts', { count: properties.length, area: myVoteWeight.toFixed(1) })}
+                {t('account.summaryApts', { count: properties.length, area: myAreaSqm.toFixed(1) })}
               </p>
             ) : null}
 
@@ -3052,16 +3225,24 @@ function AccountPageInner() {
               }]
             : []),
           ...(pollsOk
-            ? [{ id: 'опросы' as const, label: t('account.docsTabPolls') }]
+            ? [{
+                id: 'опросы' as const,
+                label: t('account.docsTabPolls'),
+                count: unansweredPollsCount || undefined,
+              }]
             : []),
         ];
         const shownComm: OwnerCommTab =
           isOwnerCommTab(managementTab) && commTabs.some((tab) => tab.id === managementTab)
             ? managementTab
             : (commTabs[0]?.id ?? 'заявки');
+        // One shared shell for all four tabs: same top edge, width, padding, tab bar.
+        // Only the inner pane scrolls / swaps; chat keeps composer pinned.
+        const mgmtTab =
+          shownComm === 'опросы' ? lastNonPollCommTabRef.current : shownComm;
         return (
           <OwnerWorkPanel
-            fillHeight={shownComm === 'чат'}
+            fillHeight
             tabs={
               commTabs.length > 1 ? (
                 <PillTabs
@@ -3073,22 +3254,43 @@ function AccountPageInner() {
               ) : undefined
             }
           >
-            <div className={shownComm === 'чат' ? 'flex min-h-0 flex-1 flex-col' : 'space-y-4'}>
-              {shownComm === 'опросы' && pollsOk ? (
+            {pollsOk ? (
+              <div
+                className={
+                  shownComm === 'опросы'
+                    ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain'
+                    : 'hidden'
+                }
+                aria-hidden={shownComm !== 'опросы'}
+              >
                 <OwnerPolls
                   polls={polls}
                   pollOptions={pollOptions}
                   pollVotes={pollVotes}
                   pollTallies={pollTallies}
                   myPropertyIds={properties.map((p) => p.id)}
-                  myVoteWeight={myVoteWeight}
+                  myVoteWeight={myPollVoteWeight}
+                  voteExcluded={pollVoteExclusion.excluded}
+                  voteExclusionReason={pollVoteExclusion.reason}
                   votingPollId={votingPollId}
+                  focusPollId={focusPollId}
                   onVote={handleVote}
                 />
-              ) : null}
-              {shownComm !== 'опросы' ? (
+              </div>
+            ) : null}
+            {reqOk || annOk || chatOk ? (
+              <div
+                className={
+                  shownComm === 'опросы'
+                    ? 'hidden'
+                    : shownComm === 'чат'
+                      ? 'flex min-h-0 flex-1 flex-col'
+                      : 'min-h-0 flex-1 overflow-y-auto overscroll-contain'
+                }
+                aria-hidden={shownComm === 'опросы'}
+              >
                 <OwnerManagement
-                  tab={shownComm}
+                  tab={mgmtTab}
                   onTab={(id) => {
                     if (isOwnerCommTab(id)) selectCommTab(id);
                   }}
@@ -3198,8 +3400,8 @@ function AccountPageInner() {
                     ownerName: property?.owner_name,
                   }}
                 />
-              ) : null}
-            </div>
+              </div>
+            ) : null}
           </OwnerWorkPanel>
         );
       }
@@ -3577,6 +3779,13 @@ function AccountPageInner() {
   const bottomNavKeys: MenuSection[] = guestContext
     ? ['обзор', 'ук', 'услуги']
     : ['обзор', 'финансы', 'ук', 'документы'];
+  const menuBadgeCounts = {
+    // Guests have no polls workplace — never surface poll badges on Связь и новости.
+    unansweredPolls: guestContext || !pollsEnabled ? 0 : unansweredPollsCount,
+    unreadChat: (guestContext ? guestCanChat && chatEnabled : chatEnabled)
+      ? unreadChatCount
+      : 0,
+  };
   const bottomNavItems = bottomNavKeys
     .map((key) => MENU_ITEMS.find((item) => item.key === key))
     .filter((item): item is (typeof MENU_ITEMS)[number] => Boolean(item))
@@ -3584,12 +3793,7 @@ function AccountPageInner() {
       key: item.key,
       label: item.label,
       icon: item.icon,
-      badge:
-        item.key === 'ук' && chatEnabled
-          ? unreadChatCount || undefined
-          : item.key === 'документы'
-            ? unansweredPollsCount || undefined
-            : undefined,
+      badge: ownerMenuBadgeCount(item.key, menuBadgeCounts) || undefined,
     }));
   const bottomNavKeySet = new Set(bottomNavItems.map((item) => item.key));
 
@@ -3645,7 +3849,21 @@ function AccountPageInner() {
               key={item.key}
               type="button"
               onClick={() => {
-                setActiveMenu(item.key);
+                if (
+                  item.key === OWNER_ATTENTION_TARGETS.poll_unvoted.menu
+                  && unansweredPollsCount > 0
+                  && unreadChatCount === 0
+                ) {
+                  openPollsAttention();
+                } else if (
+                  item.key === OWNER_ATTENTION_TARGETS.chat_unread.menu
+                  && unreadChatCount > 0
+                  && unansweredPollsCount === 0
+                ) {
+                  selectCommTab(OWNER_ATTENTION_TARGETS.chat_unread.mgmtTab!);
+                } else {
+                  setActiveMenu(item.key);
+                }
                 if (window.matchMedia('(max-width: 767px)').matches) setSidebarOpen(false);
               }}
               className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
@@ -3662,41 +3880,49 @@ function AccountPageInner() {
                   <span className={`min-w-0 truncate ${activeMenu === item.key ? 'font-semibold text-accent' : ''}`}>
                     {item.label}
                   </span>
-                  {item.key === 'ук' && unreadChatCount > 0 && (
-                    <span className="ml-auto bg-danger text-white text-xs rounded-full px-1.5 py-0.5 min-w-[20px] text-center">
-                      {unreadChatCount}
-                    </span>
-                  )}
-                  {item.key === 'документы' && unansweredPollsCount > 0 && (
-                    <span className="ml-auto bg-warning text-gray-900 text-xs rounded-full px-1.5 py-0.5 min-w-[20px] text-center">
-                      {unansweredPollsCount}
-                    </span>
-                  )}
+                  {(() => {
+                    const n = ownerMenuBadgeCount(item.key, menuBadgeCounts);
+                    const tone = ownerMenuBadgeTone(item.key, menuBadgeCounts);
+                    if (n <= 0 || !tone) return null;
+                    return (
+                      <span
+                        className={`ml-auto text-xs rounded-full px-1.5 py-0.5 min-w-[20px] text-center ${
+                          tone === 'danger'
+                            ? 'bg-danger text-white'
+                            : 'bg-warning text-gray-900'
+                        }`}
+                      >
+                        {n}
+                      </span>
+                    );
+                  })()}
                 </span>
               )}
             </button>
           ))}
         </nav>
 
-        <div className="space-y-2 border-t border-border p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="shrink-0 space-y-2 border-t border-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-[640px]:space-y-1.5 max-[640px]:p-2">
           {sidebarOpen ? (
-            <div className="space-y-2">
+            <div className="space-y-2 max-[640px]:space-y-1.5">
               <LanguageSwitcher compact />
-              <div className="text-xs text-muted truncate">{devEmail}</div>
+              <div className="truncate text-xs text-muted">{devEmail}</div>
               <div className="flex gap-2">
                 {isStaff && (
                   <Link
-                    href="/admin"
+                    href={staffWorkplaceHref}
                     className="flex-1 text-center text-xs rounded-lg border border-accent/25 bg-accent-bg px-2 py-1.5 text-accent"
                   >
-                    {t('common.uk')}
+                    {t('admin.navStaffWorkplace')}
                   </Link>
                 )}
                 <button
-                  onClick={handleLogout}
-                  className="min-h-11 flex-1 rounded-xl border border-border bg-hover px-2 text-sm hover:bg-hover"
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  disabled={logoutBusy}
+                  className="min-h-11 flex-1 rounded-xl border border-border bg-hover px-2 text-sm hover:bg-hover disabled:opacity-60 max-[640px]:min-h-10"
                 >
-                  {t('common.logout')}
+                  {logoutBusy ? t('common.loggingOut') : t('common.logout')}
                 </button>
               </div>
             </div>
@@ -3705,16 +3931,18 @@ function AccountPageInner() {
               <LanguageSwitcher compact />
               {isStaff && (
                 <Link
-                  href="/admin"
+                  href={staffWorkplaceHref}
                   className="rounded-lg bg-accent-bg p-1.5 text-accent"
-                  title={t('account.ukManage')}
+                  title={t('admin.navStaffWorkplace')}
                 >
                   {navSectionIcon('настройки')}
                 </Link>
               )}
               <button
-                onClick={handleLogout}
-                className="rounded-lg bg-hover p-1.5 text-secondary hover:text-foreground"
+                type="button"
+                onClick={() => void handleLogout()}
+                disabled={logoutBusy}
+                className="rounded-lg bg-hover p-1.5 text-secondary hover:text-foreground disabled:opacity-60"
                 title={t('common.logout')}
               >
                 {navLogoutIcon()}
@@ -3728,13 +3956,14 @@ function AccountPageInner() {
       <main
         data-workplace-work-area="true"
         className={`min-h-0 min-w-0 flex-1 ${
-        /* «Связь и новости»: one shell for all tabs — never swap padding/overflow on chat. */
+        /* «Связь и новости»: one locked outer shell for all tabs — scroll only inside the pane.
+           Elsewhere: page-level scroll. */
         inCommSection
-          ? 'flex h-full flex-col overflow-hidden pb-[calc(4.25rem+env(safe-area-inset-bottom))] md:pb-0'
-          : 'overflow-y-auto pb-[calc(4.25rem+env(safe-area-inset-bottom))] md:pb-0'
+          ? 'flex h-full flex-col overflow-hidden pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0'
+          : 'overflow-y-auto pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0'
       }`}>
         <div className="sticky top-0 z-10 shrink-0 border-b border-border bg-surface">
-          <div className="flex items-center justify-between gap-3 px-3 py-2.5 md:px-6 md:py-3">
+          <div className="flex items-center justify-between gap-3 px-3 py-2 md:px-6 md:py-3 max-[640px]:py-1.5">
             <div className="min-w-0">
               <p className="truncate text-xs font-bold tracking-[0.02em] text-foreground">{t('brand.name')}</p>
               <h1 className="truncate text-base font-semibold md:text-lg">
@@ -3751,10 +3980,11 @@ function AccountPageInner() {
             <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
-                onClick={handleLogout}
-                className="min-h-10 rounded-lg border border-border px-3 text-sm text-secondary md:hidden"
+                onClick={() => void handleLogout()}
+                disabled={logoutBusy}
+                className="min-h-10 rounded-lg border border-border px-3 text-sm text-secondary disabled:opacity-60 md:hidden"
               >
-                {t('common.logout')}
+                {logoutBusy ? t('common.loggingOut') : t('common.logout')}
               </button>
               <div className="hidden shrink-0 items-center gap-3 md:flex">
                 <LanguageSwitcher compact />
@@ -3764,6 +3994,19 @@ function AccountPageInner() {
               </div>
             </div>
           </div>
+          {logoutError ? (
+            <div className="flex flex-wrap items-center gap-2 border-t border-danger/25 bg-danger-bg px-3 py-2 text-sm text-danger md:px-6">
+              <p className="min-w-0 flex-1">{logoutError}</p>
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                disabled={logoutBusy}
+                className="shrink-0 rounded-lg border border-danger/30 bg-surface px-3 py-1.5 text-sm font-medium text-danger disabled:opacity-60"
+              >
+                {t('common.logoutRetry')}
+              </button>
+            </div>
+          ) : null}
           {properties.length > 1 ? (
             <div className="border-t border-border px-3 py-2 md:px-6">
               <ApartmentPicker
@@ -3775,12 +4018,12 @@ function AccountPageInner() {
           ) : null}
         </div>
 
-        {/* Identical inset + scroll container for every comm tab (incl. chat). */}
+        {/* Comm section: fixed chrome + fill height. Inner panes own scrolling. */}
         <div
           data-comm-scroll={inCommSection ? 'true' : undefined}
           className={
             inCommSection
-              ? 'mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col overflow-y-auto p-3 md:px-6 md:py-5'
+              ? 'mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col overflow-hidden p-2 sm:p-3 md:px-6 md:py-5 max-[640px]:p-2'
               : 'mx-auto w-full max-w-6xl p-3 md:px-6 md:py-5'
           }
         >
@@ -3791,7 +4034,7 @@ function AccountPageInner() {
           )}
 
           {error && (
-            <div className={`rounded-xl border border-danger/25 bg-danger-bg p-4 text-danger ${inMgmtChat ? 'mb-3 shrink-0' : 'mb-4'}`}>
+            <div className={`rounded-xl border border-danger/25 bg-danger-bg p-4 text-danger ${inCommSection ? 'mb-3 shrink-0' : 'mb-4'}`}>
               {error}
               <button
                 onClick={() => setError(null)}
@@ -3805,7 +4048,7 @@ function AccountPageInner() {
           {!loading && property && serviceLocked ? (
             <div
               className={`rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground ${
-                inMgmtChat ? 'mb-3 shrink-0' : 'mb-4'
+                inCommSection ? 'mb-3 shrink-0' : 'mb-4'
               }`}
               role="status"
             >
@@ -3814,7 +4057,7 @@ function AccountPageInner() {
           ) : null}
 
           {!loading && (property || activeMenu === 'потвърждения') && (
-            inMgmtChat
+            inCommSection
               ? <div className="flex min-h-0 flex-1 flex-col">{renderContent()}</div>
               : activeMenu === 'обзор' ? (
                   <OwnerWorkPanel>{renderContent()}</OwnerWorkPanel>

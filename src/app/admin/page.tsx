@@ -40,6 +40,7 @@ import {
   Receipt,
   Search,
   Trash2,
+  Archive,
 } from 'lucide-react';
 import { BrandMark } from '@/components/BrandMark';
 import { AppFilePicker, formatAcceptHint } from '@/components/ui/AppFilePicker';
@@ -47,7 +48,7 @@ import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 import { WorkplaceCardShell } from '@/components/ui/WorkplaceCardShell';
 import { resolveAccess } from '@/lib/access';
-import { normalizeEmail } from '@/lib/email';
+import { escapeIlike, normalizeEmail } from '@/lib/email';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
@@ -115,6 +116,7 @@ import {
   apartmentBookOwnerShareLabel,
   apartmentBookOwnersAreOfficial,
   apartmentBookOwnersSearchBlob,
+  formatApartmentOwnersForRegistryExport,
   formatApartmentOwnersInline,
   formatApartmentOwnersMultiline,
   groupApartmentBookOwnersByProperty,
@@ -187,7 +189,7 @@ import {
   operationalExpenseRequiresSupportingFile,
   validateOperationalExpenseSupportingFiles,
 } from '@/lib/expenses';
-import { findOperationalExpenseDuplicate } from '@/lib/budget';
+import { findOperationalExpenseDuplicate, isComplexBudgetUkExpense } from '@/lib/budget';
 import { ExpensePhotoStrip } from '@/components/ExpensePhotoStrip';
 import { AdminReports } from '@/components/AdminReports';
 import { ChatMedia } from '@/components/ChatMedia';
@@ -353,12 +355,14 @@ import {
 } from '@/lib/electricity';
 import { chatPreviewText, MAX_CHAT_FILE_BYTES } from '@/lib/chatMedia';
 import {
-  buildRegistryPdfHtml,
+  activeRegistryExportProperties,
+  buildRegistryPdfHtmlChunks,
   dogChips,
   downloadCsv,
   householdNames,
   householdPeople,
   normalizeOccupantKind,
+  sortRegistryExportProperties,
   type ApartmentPet,
 } from '@/lib/registry';
 import { downloadHtmlAsPdf } from '@/lib/pdfDownload';
@@ -1109,7 +1113,11 @@ function AdminPortal() {
     new Date().getFullYear()
   );
   const [expenseStatusFilter, setExpenseStatusFilter] = useState<'all' | 'pending' | 'published'>('all');
-  const [expenseOriginFilter, setExpenseOriginFilter] = useState<'all' | 'opening' | 'operational'>('all');
+  const [expenseOriginFilter, setExpenseOriginFilter] = useState<
+    'all' | 'opening' | 'operational' | 'client' | 'complex'
+  >('all');
+  const [staffSubmitting, setStaffSubmitting] = useState(false);
+  const [staffListTab, setStaffListTab] = useState<'active' | 'archive'>('active');
   const [expenseCategoryFilter, setExpenseCategoryFilter] = useState<string>('all');
   const [expenseDetailId, setExpenseDetailId] = useState<number | null>(null);
   const [expenseForm, setExpenseForm] = useState({
@@ -2420,8 +2428,18 @@ function AdminPortal() {
     () => staff.filter((s) => s.active).reduce((sum, s) => sum + Number(s.salary_eur ?? 0), 0),
     [staff]
   );
+  const staffForList = useMemo(() => {
+    const isPending = (id: number) => staffActivationById[id]?.status === 'pending_activation';
+    return staff.filter((s) => {
+      const archived = !s.active && !isPending(s.id);
+      return staffListTab === 'archive' ? archived : !archived;
+    });
+  }, [staff, staffActivationById, staffListTab]);
   const totalUkExpenses = useMemo(
-    () => ukExpenses.filter(isExpensePublished).reduce((sum, e) => sum + Number(e.amount ?? 0), 0),
+    () =>
+      ukExpenses
+        .filter((e) => isExpensePublished(e) && isComplexBudgetUkExpense(e))
+        .reduce((sum, e) => sum + Number(e.amount ?? 0), 0),
     [ukExpenses]
   );
   const pendingUkExpenses = useMemo(
@@ -2446,8 +2464,9 @@ function AdminPortal() {
       const cur = map.get(y) ?? { items: [], total: 0, pendingTotal: 0 };
       cur.items.push(e);
       const amount = Number(e.amount ?? 0);
-      if (isExpensePublished(e)) cur.total += amount;
-      else cur.pendingTotal += amount;
+      const inComplexBudget = isComplexBudgetUkExpense(e);
+      if (isExpensePublished(e) && inComplexBudget) cur.total += amount;
+      else if (!isExpensePublished(e) && inComplexBudget) cur.pendingTotal += amount;
       map.set(y, cur);
     }
     for (const cur of map.values()) {
@@ -2681,10 +2700,10 @@ function AdminPortal() {
   }
 
   async function exportRegistry(format: 'csv' | 'pdf') {
-    const rows = [...properties].sort((a, b) =>
-      String(a.apartment_number).localeCompare(String(b.apartment_number), undefined, { numeric: true }),
-    );
+    const rows = sortRegistryExportProperties(activeRegistryExportProperties(properties));
     const headers = [
+      t('admin.bookSection'),
+      t('admin.bookBlock'),
       t('form.colApt'),
       t('form.colFloor'),
       t('form.colArea'),
@@ -2701,14 +2720,20 @@ function AdminPortal() {
       const pets = petsForProperty(p.id);
       const kind = normalizeOccupantKind(p.occupant_kind);
       const ownersLabel =
+        formatApartmentOwnersForRegistryExport(bookOwnersByProperty.get(p.id), unnamed, locale) ||
+        p.owner_name ||
+        '';
+      const occupantInline =
         formatApartmentOwnersInline(bookOwnersByProperty.get(p.id), unnamed) ||
         p.owner_name ||
         '';
       const occupant =
         kind === 'owner'
-          ? ownersLabel
-          : (p.occupant_name || ownersLabel || '');
+          ? occupantInline
+          : (p.occupant_name || occupantInline || '');
       return [
+        String(p.section_code ?? ''),
+        String(p.block_code ?? ''),
         String(p.apartment_number ?? ''),
         String(p.floor ?? ''),
         p.area_sqm != null ? String(p.area_sqm) : '',
@@ -2725,16 +2750,16 @@ function AdminPortal() {
       downloadCsv(`kniga-zues-${stamp}.csv`, [headers, ...data]);
       return;
     }
-    await downloadHtmlAsPdf(
-      `kniga-zues-${stamp}.pdf`,
-      buildRegistryPdfHtml({
-        title: t('registry.book'),
-        generated: `${t('admin.pdfGenerated')}: ${formatOwnerDateTime(new Date().toISOString(), locale)}`,
-        hint: t('registry.exportHint'),
-        headers,
-        rows: data,
-      }),
-    );
+    const pdfMeta = {
+      title: t('registry.book'),
+      generated: `${t('admin.pdfGenerated')}: ${formatOwnerDateTime(new Date().toISOString(), locale)}`,
+      hint: t('registry.exportHint'),
+      headers,
+      rows: data,
+      rowCountNote: `${rows.length}`,
+    };
+    const htmlChunks = buildRegistryPdfHtmlChunks(pdfMeta);
+    await downloadHtmlAsPdf(`kniga-zues-${stamp}.pdf`, htmlChunks[0] ?? '', { htmlChunks });
   }
 
   // ---------- ФИЛЬТРАЦИЯ КВАРТИР ----------
@@ -2773,11 +2798,30 @@ function AdminPortal() {
 
     // Поиск — exact apartment number before partial; section/block/any Book owner supported
     if (aptSearch.trim()) {
+      const guestPetByProp = new Map<number, string>();
+      if (!isEngineerRole) {
+        for (const g of allGuests) {
+          const name = [g.first_name, g.last_name].filter(Boolean).join(' ').trim();
+          if (!name) continue;
+          guestPetByProp.set(g.property_id, `${guestPetByProp.get(g.property_id) ?? ''} ${name}`);
+        }
+        for (const pet of allPets) {
+          const blob = [pet.name, pet.species, pet.chip_no].filter(Boolean).join(' ').trim();
+          if (!blob) continue;
+          guestPetByProp.set(pet.property_id, `${guestPetByProp.get(pet.property_id) ?? ''} ${blob}`);
+        }
+      }
       const searchable = result.map((p) => ({
         ...p,
         book_owners_search: isEngineerRole
           ? ''
-          : apartmentBookOwnersSearchBlob(bookOwnersByProperty.get(p.id)),
+          : [
+              apartmentBookOwnersSearchBlob(bookOwnersByProperty.get(p.id)),
+              guestPetByProp.get(p.id) ?? '',
+              p.pet_info ?? '',
+            ]
+              .filter(Boolean)
+              .join(' '),
         ...(isEngineerRole
           ? { owner_name: null, owner_email: null, owner_phone: null }
           : {}),
@@ -3929,7 +3973,8 @@ function AdminPortal() {
     const json = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
       delivery?: string;
-      localPath?: string;
+      error?: string | null;
+      worker_sent?: number;
     };
     return json;
   }
@@ -3949,17 +3994,23 @@ function AdminPortal() {
     });
     setStaffInviteLink(created.invite_link);
     setError(null);
-    const note =
-      delivery.delivery === 'local_sink' || delivery.delivery === 'email_queued'
-        ? t('admin.staffInviteDeliveryLocal')
-        : t('admin.staffInviteSent');
-    setStaffInviteNotice(`${note} ${created.invite_link}`);
+    let note = t('admin.staffInviteSent');
+    if (delivery.delivery === 'failed') {
+      note = t('admin.staffInviteDeliveryFail');
+    } else if (delivery.delivery === 'local_sink') {
+      note = t('admin.staffInviteDeliveryLocal');
+    } else if (delivery.delivery === 'email_queued') {
+      note = t('admin.staffInviteDeliveryQueued');
+    } else if (delivery.delivery === 'copy_link') {
+      note = t('admin.staffInviteSent');
+    }
+    setStaffInviteNotice(note);
     return created;
   }
 
   async function handleSaveStaff(e: React.FormEvent) {
     e.preventDefault();
-    if (!canEditStaff) return;
+    if (!canEditStaff || staffSubmitting) return;
     setError(null);
     const role = staffForm.role.trim();
     if (!STAFF_ROLE_OPTIONS.some((r) => r.value === role)) {
@@ -3969,9 +4020,27 @@ function AdminPortal() {
     const emailNorm = staffForm.email.trim() ? normalizeEmail(staffForm.email) : null;
     const isNew = !editingStaff?.id;
     const sendInvite = Boolean(emailNorm) && (isNew ? staffFormSendInvite : false);
+    setStaffSubmitting(true);
     try {
+      let upsertId: number | null = editingStaff?.id ?? null;
+      if (isNew && emailNorm) {
+        const localHit = staff.find(
+          (s) => s.email != null && normalizeEmail(s.email) === emailNorm,
+        );
+        if (localHit) upsertId = localHit.id;
+        if (upsertId == null) {
+          const { data: existingRows, error: lookupErr } = await supabase
+            .from('staff')
+            .select('id')
+            .ilike('email', escapeIlike(emailNorm))
+            .limit(1);
+          if (lookupErr && !isMissingRelation(lookupErr, 'staff')) throw lookupErr;
+          const hit = (existingRows as Array<{ id: number }> | null)?.[0];
+          if (hit?.id) upsertId = hit.id;
+        }
+      }
       const { data: upsertedId, error: upsertErr } = await supabase.rpc('admin_upsert_staff', {
-        p_id: editingStaff?.id ?? null,
+        p_id: upsertId,
         p_name: staffForm.name.trim(),
         p_role: role,
         p_email: emailNorm,
@@ -4018,22 +4087,22 @@ function AdminPortal() {
       await loadAll();
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
+    } finally {
+      setStaffSubmitting(false);
     }
   }
 
-  async function handleDeleteStaff(id: number) {
+  async function handleArchiveStaff(id: number) {
     if (!canEditStaff) return;
     const ok = await confirm({
-      title: t('confirm.deleteStaff'),
-      confirmLabel: t('common.delete'),
+      title: t('admin.staffArchiveConfirm'),
+      confirmLabel: t('admin.staffArchive'),
       cancelLabel: t('common.cancel'),
       tone: 'danger',
     });
     if (!ok) return;
     try {
-      await supabase.rpc('admin_revoke_staff_invites', { p_staff_id: id });
-      await supabase.rpc('admin_deactivate_staff', { p_staff_id: id });
-      const { error } = await supabase.from('staff').delete().eq('id', id);
+      const { error } = await supabase.rpc('admin_deactivate_staff', { p_staff_id: id });
       if (error) throw error;
       await loadAll();
     } catch (e: unknown) {
@@ -4334,7 +4403,12 @@ function AdminPortal() {
             title: `${t('admin.transfers')} · ${pendingTransfersCount}`,
             tone: 'warning',
             icon: 'transfer',
-            onOpen: () => navigateAdminSection('смены'),
+            onOpen: () => {
+              const params = new URLSearchParams(searchParams.toString());
+              params.set('section', 'смены');
+              params.set('filter', 'pending');
+              router.push(`${pathname}?${params.toString()}`, { scroll: false });
+            },
           });
         }
         if (canQuickExpense && pendingUkExpenses.length > 0) {
@@ -5339,6 +5413,9 @@ function AdminPortal() {
             sessionEmail={sessionEmail}
             onChanged={loadAll}
             onError={setError}
+            initialStatusFilter={
+              searchParams.get('filter') === 'pending' ? 'pending' : 'all'
+            }
           />
         );
 
@@ -5763,6 +5840,13 @@ function AdminPortal() {
             sessionEmail={sessionEmail}
             initialWorkOrderId={searchParams.get('wo')}
             openFormOnMount={searchParams.get('form') === '1' || Boolean(searchParams.get('wo'))}
+            onReturnToTask={(workOrderId) => {
+              const params = new URLSearchParams(searchParams.toString());
+              params.set('section', 'мои_задачи');
+              params.set('wo', workOrderId);
+              params.delete('form');
+              router.push(`${pathname}?${params.toString()}`, { scroll: false });
+            }}
           />
         );
 
@@ -7043,6 +7127,13 @@ function AdminPortal() {
           items.filter((exp) => {
             if (expenseOriginFilter === 'opening' && !isOpeningExpense(exp)) return false;
             if (expenseOriginFilter === 'operational' && isOpeningExpense(exp)) return false;
+            if (expenseOriginFilter === 'client' && exp.property_id == null) return false;
+            if (
+              expenseOriginFilter === 'complex' &&
+              (!isComplexBudgetUkExpense(exp) || isOpeningExpense(exp))
+            ) {
+              return false;
+            }
             if (showBudget && expenseCategoryFilter !== 'all') {
               if (expenseCategoryFilter === 'none') {
                 if (exp.budget_category_id) return false;
@@ -7139,12 +7230,16 @@ function AdminPortal() {
                     className={`${adminFieldClass} mt-1`}
                     value={expenseOriginFilter}
                     onChange={(e) =>
-                      setExpenseOriginFilter(e.target.value as 'all' | 'opening' | 'operational')
+                      setExpenseOriginFilter(
+                        e.target.value as 'all' | 'opening' | 'operational' | 'client' | 'complex',
+                      )
                     }
                   >
                     <option value="all">{t('admin.expOriginAll')}</option>
                     <option value="opening">{t('admin.expOriginOpening')}</option>
                     <option value="operational">{t('admin.expOriginOperational')}</option>
+                    <option value="complex">{t('admin.expOriginComplex')}</option>
+                    <option value="client">{t('admin.expOriginClient')}</option>
                   </select>
                 </label>
                 {showBudget ? (
@@ -7628,7 +7723,44 @@ function AdminPortal() {
           <div className="min-w-0 space-y-4">
             <p className="text-sm text-secondary">{t('admin.staffLead')}</p>
             <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
-              {canEditStaff ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  className="inline-flex rounded-lg border border-border bg-surface p-0.5"
+                  role="tablist"
+                  aria-label={t('admin.staffLead')}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={staffListTab === 'active'}
+                    className={`rounded-md px-3 py-1.5 text-sm ${
+                      staffListTab === 'active'
+                        ? 'bg-accent text-white'
+                        : 'text-secondary hover:bg-hover'
+                    }`}
+                    onClick={() => setStaffListTab('active')}
+                  >
+                    {t('admin.staffTabActive')}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={staffListTab === 'archive'}
+                    className={`rounded-md px-3 py-1.5 text-sm ${
+                      staffListTab === 'archive'
+                        ? 'bg-accent text-white'
+                        : 'text-secondary hover:bg-hover'
+                    }`}
+                    onClick={() => setStaffListTab('archive')}
+                  >
+                    {t('admin.staffTabArchive')}
+                  </button>
+                </div>
+                {staffListTab === 'archive' ? (
+                  <p className="text-xs text-muted">{t('admin.staffArchiveHint')}</p>
+                ) : null}
+              </div>
+              {canEditStaff && staffListTab === 'active' ? (
                 <div className="flex justify-end">
                   <AdminPrimaryButton type="button" onClick={startNewStaff}>
                     {t('admin.staffAdd')}
@@ -7862,19 +7994,31 @@ function AdminPortal() {
                     </div>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
-                    <AdminPrimaryButton type="submit">{t('common.save')}</AdminPrimaryButton>
-                    <AdminSecondaryButton type="button" onClick={() => setShowStaffForm(false)}>
+                    <AdminPrimaryButton type="submit" disabled={staffSubmitting}>
+                      {staffSubmitting ? t('admin.staffSaving') : t('common.save')}
+                    </AdminPrimaryButton>
+                    <AdminSecondaryButton
+                      type="button"
+                      disabled={staffSubmitting}
+                      onClick={() => setShowStaffForm(false)}
+                    >
                       {t('common.cancel')}
                     </AdminSecondaryButton>
                   </div>
                 </form>
               ) : null}
-              {staff.length === 0 ? (
-                showStaffForm ? null : <AdminEmptyState title={t('admin.staffEmpty')} />
+              {staffForList.length === 0 ? (
+                showStaffForm ? null : (
+                  <AdminEmptyState
+                    title={
+                      staffListTab === 'archive' ? t('admin.staffTabArchive') : t('admin.staffEmpty')
+                    }
+                  />
+                )
               ) : (
                 <>
                   <div className="space-y-2 md:hidden">
-                    {staff.map((s) => (
+                    {staffForList.map((s) => (
                       <div key={s.id} className="rounded-[12px] border border-border bg-surface p-3">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
@@ -7936,15 +8080,17 @@ function AdminPortal() {
                             >
                               <Pencil className="h-4 w-4" strokeWidth={1.75} aria-hidden />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteStaff(s.id)}
-                              title={t('common.delete')}
-                              aria-label={t('common.delete')}
-                              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border bg-surface text-danger hover:bg-hover"
-                            >
-                              <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden />
-                            </button>
+                            {staffListTab === 'active' ? (
+                              <button
+                                type="button"
+                                onClick={() => void handleArchiveStaff(s.id)}
+                                title={t('admin.staffArchive')}
+                                aria-label={t('admin.staffArchive')}
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border bg-surface text-danger hover:bg-hover"
+                              >
+                                <Archive className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+                              </button>
+                            ) : null}
                           </div>
                         ) : null}
                       </div>
@@ -7968,7 +8114,7 @@ function AdminPortal() {
                         </tr>
                       </thead>
                       <tbody>
-                        {staff.map((s) => (
+                        {staffForList.map((s) => (
                           <tr key={s.id} className={adminTableRowClass}>
                             <td className={`${adminTableCellClass} max-w-[12rem] font-medium text-foreground`}>
                               <span className="block truncate" title={s.name}>
@@ -8034,15 +8180,17 @@ function AdminPortal() {
                                   >
                                     <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleDeleteStaff(s.id)}
-                                    title={t('common.delete')}
-                                    aria-label={t('common.delete')}
-                                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-surface text-danger hover:bg-hover"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
-                                  </button>
+                                  {staffListTab === 'active' ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleArchiveStaff(s.id)}
+                                      title={t('admin.staffArchive')}
+                                      aria-label={t('admin.staffArchive')}
+                                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-surface text-danger hover:bg-hover"
+                                    >
+                                      <Archive className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                                    </button>
+                                  ) : null}
                                 </div>
                               </td>
                             ) : null}
@@ -8942,7 +9090,7 @@ function AdminPortal() {
               {hasCabinet && (
                 <Link href="/account"
                   className="block text-center text-xs rounded-lg border border-accent/25 bg-accent-bg px-2 py-1.5 text-accent">
-                  {t('account.myApts')}
+                  {t('admin.navOwnerCabinet')}
                 </Link>
               )}
               <button
@@ -8963,7 +9111,7 @@ function AdminPortal() {
           ) : (
             <div className="flex flex-col items-center gap-2">
               {hasCabinet && (
-                <Link href="/account" className="p-1.5 rounded-lg bg-accent-bg text-xs" title={t('account.myApts')}>🏠</Link>
+                <Link href="/account" className="p-1.5 rounded-lg bg-accent-bg text-xs" title={t('admin.navOwnerCabinet')}>🏠</Link>
               )}
               <button
                 type="button"

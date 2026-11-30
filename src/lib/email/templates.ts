@@ -34,6 +34,55 @@ export type RenderTransactionalResult = {
   missingRequired: string[];
 };
 
+type L = EmailTemplateLocale;
+
+const REMINDER_TYPE_LABELS: Record<string, Record<L, string>> = {
+  activation_nudge: {
+    bg: 'активиране на кабинета',
+    ru: 'активация кабинета',
+    en: 'cabinet activation',
+  },
+  nudge: {
+    bg: 'напомняне',
+    ru: 'напоминание',
+    en: 'reminder',
+  },
+};
+
+const EVENT_KIND_LABELS: Record<string, Record<L, string>> = {
+  submitted: { bg: 'подадена заявка', ru: 'заявка подана', en: 'submitted' },
+  approved: { bg: 'одобрена', ru: 'одобрено', en: 'approved' },
+  access_revoked: { bg: 'отнет достъп', ru: 'доступ отозван', en: 'access revoked' },
+  invite_available: {
+    bg: 'налична покана',
+    ru: 'доступно приглашение',
+    en: 'invitation available',
+  },
+  cancelled: { bg: 'отменена', ru: 'отменено', en: 'cancelled' },
+  admin_pending: { bg: 'чака одобрение', ru: 'ожидает одобрения', en: 'pending approval' },
+  decided: { bg: 'обновен статус', ru: 'статус обновлён', en: 'status updated' },
+  new_message: { bg: 'ново съобщение', ru: 'новое сообщение', en: 'new message' },
+  staff_invite: { bg: 'покана за служител', ru: 'приглашение сотрудника', en: 'staff invitation' },
+};
+
+function humanizeTemplateToken(
+  kind: 'event_kind' | 'reminder_type',
+  raw: string,
+  locale: L,
+): string {
+  const key = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (!key) return '';
+  const maps = kind === 'event_kind' ? EVENT_KIND_LABELS : REMINDER_TYPE_LABELS;
+  const pack = maps[key];
+  if (pack) return pack[locale] ?? pack.bg;
+  if (/^[a-f0-9-]{32,}$/.test(key)) return '';
+  return key
+    .split('_')
+    .filter(Boolean)
+    .map((part) => (part.length <= 3 ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1)))
+    .join(' ');
+}
+
 function normalizeLocale(locale: Locale): EmailTemplateLocale {
   // Outbound mail is Bulgarian-only; unknown / empty → bg (never invent a RU/EN fallback).
   const raw = String(locale ?? '')
@@ -77,6 +126,7 @@ export function buildTemplateVarValues(opts: {
   templateKey: string;
   payload?: Record<string, unknown> | null;
   complexName?: string | null;
+  locale?: Locale;
 }): Record<string, string> {
   const payload = opts.payload ?? {};
   const complex = (opts.complexName ?? '').trim() || '—';
@@ -90,10 +140,22 @@ export function buildTemplateVarValues(opts: {
   const inviteLink = str(payload.invite_link ?? payload.inviteLink);
   const link = str(payload.link ?? payload.cabinet_link ?? payload.cabinetLink) || inviteLink;
 
+  const rawEventKind = str(payload.event_kind ?? payload.eventKind);
+  const rawReminderType = str(payload.reminderType ?? payload.reminder_type);
+  const templateLocale = normalizeLocale(
+    opts.locale ??
+      (str(payload.template_locale) || str(payload.locale) || 'bg'),
+  );
+
   const values: Record<string, string> = {
     complex,
     recipient_name: str(
-      payload.recipient_name ?? payload.recipientName ?? payload.owner_name ?? payload.ownerName
+      payload.recipient_name ??
+        payload.recipientName ??
+        payload.staff_name ??
+        payload.staffName ??
+        payload.owner_name ??
+        payload.ownerName,
     ),
     apartment: apartment || '—',
     section: str(payload.section ?? payload.section_code ?? payload.sectionCode),
@@ -101,8 +163,10 @@ export function buildTemplateVarValues(opts: {
     period: str(payload.period ?? payload.billing_period ?? payload.billingPeriod),
     invite_link: inviteLink,
     link,
-    event_kind: str(payload.event_kind ?? payload.eventKind),
-    reminder_type: str(payload.reminderType ?? payload.reminder_type),
+    event_kind: humanizeTemplateToken('event_kind', rawEventKind, templateLocale) || rawEventKind,
+    reminder_type:
+      humanizeTemplateToken('reminder_type', rawReminderType, templateLocale) || rawReminderType,
+    role_label: str(payload.role_label ?? payload.roleLabel),
     preferred_date: preferredDate,
     time_slot: timeSlot,
     schedule_hint: scheduleHint || '—',
@@ -134,6 +198,7 @@ export function renderTransactionalEmail(opts: {
     templateKey: opts.templateKey,
     payload: opts.payload,
     complexName: (opts.complexName ?? '').trim() || defaultComplexLabel(locale),
+    locale,
   });
   if (opts.demo) {
     Object.assign(values, demoPayloadForTemplate(opts.templateKey), {
@@ -191,13 +256,14 @@ export function renderTransactionalEmail(opts: {
   const inviteLink = values.invite_link || values.link || '';
   const isPb1Invite =
     opts.templateKey === 'pb1_property_invite' || opts.templateKey.startsWith('pb1_');
+  const isStaffInvite = opts.templateKey === 'staff_invite';
   const usesLink =
     used.includes('invite_link') ||
     used.includes('link') ||
-    Boolean(inviteLink && (isPb1Invite || opts.templateKey.startsWith('ua_')));
+    Boolean(inviteLink && (isPb1Invite || isStaffInvite || opts.templateKey.startsWith('ua_')));
 
   // PB1 invites always require a real accept URL — treat missing link as render failure.
-  if (isPb1Invite && !String(inviteLink).trim()) {
+  if ((isPb1Invite || isStaffInvite) && !String(inviteLink).trim()) {
     missingRequired.push('invite_link');
   }
 
@@ -318,9 +384,9 @@ function resolveBuiltinParts(
       }),
       greeting: greeting(locale),
       body: t(locale, {
-        bg: 'Напомняне ({{reminder_type}}) от {{complex}}. Влезте в кабинета или завършете поканата, за да ползвате услугите.',
-        ru: 'Напоминание ({{reminder_type}}) от {{complex}}. Войдите в кабинет или завершите приглашение, чтобы пользоваться сервисом.',
-        en: 'Reminder ({{reminder_type}}) from {{complex}}. Sign in or finish your invitation to use the cabinet.',
+        bg: 'Напомняне за {{reminder_type}} в {{complex}}. Влезте в кабинета или завършете поканата, за да ползвате услугите.',
+        ru: 'Напоминание: {{reminder_type}} в {{complex}}. Войдите в кабинет или завершите приглашение, чтобы пользоваться сервисом.',
+        en: 'Reminder: {{reminder_type}} at {{complex}}. Sign in or finish your invitation to use the cabinet.',
       }),
       cta: t(locale, { bg: 'Към кабинета', ru: 'В кабинет', en: 'Open cabinet' }),
       footer: footer(locale),
@@ -336,9 +402,9 @@ function resolveBuiltinParts(
       }),
       greeting: greeting(locale),
       body: t(locale, {
-        bg: 'Известие за промяна на собственост ({{event_kind}}) в {{complex}}. Проверете детайлите в кабинета.',
-        ru: 'Уведомление о смене собственности ({{event_kind}}) в {{complex}}. Подробности — в кабинете.',
-        en: 'Ownership change notice ({{event_kind}}) at {{complex}}. See details in your cabinet.',
+        bg: 'Известие за промяна на собственост — {{event_kind}} в {{complex}}. Проверете детайлите в кабинета.',
+        ru: 'Уведомление о смене собственности: {{event_kind}} в {{complex}}. Подробности — в кабинете.',
+        en: 'Ownership change: {{event_kind}} at {{complex}}. See details in your cabinet.',
       }),
       cta: t(locale, { bg: 'Отвори кабинета', ru: 'Открыть кабинет', en: 'Open cabinet' }),
       footer: footer(locale),
@@ -397,9 +463,9 @@ function resolveBuiltinParts(
       }),
       greeting: greeting(locale),
       body: t(locale, {
-        bg: 'Статусът на вашата заявка е обновен ({{event_kind}}). Подробности в кабинета.',
-        ru: 'Статус вашей заявки обновлён ({{event_kind}}). Подробности в кабинете.',
-        en: 'Your ticket status was updated ({{event_kind}}). See details in your cabinet.',
+        bg: 'Статусът на вашата заявка е обновен: {{event_kind}}. Подробности в кабинета.',
+        ru: 'Статус вашей заявки обновлён: {{event_kind}}. Подробности в кабинете.',
+        en: 'Your ticket status was updated: {{event_kind}}. See details in your cabinet.',
       }),
       cta: t(locale, { bg: 'Към кабинета', ru: 'В кабинет', en: 'Open cabinet' }),
       footer: footer(locale),
@@ -479,6 +545,32 @@ function resolveBuiltinParts(
         en: 'Informational meeting notice for {{complex}}. This does not replace legally required procedures. Details are in your cabinet.',
       }),
       cta: t(locale, { bg: 'Към кабинета', ru: 'В кабинет', en: 'Open cabinet' }),
+      footer: footer(locale),
+    };
+  }
+
+  if (key === 'staff_invite' || key.startsWith('staff_invite')) {
+    return {
+      subject: t(locale, {
+        bg: '{{complex}}: покана за служител',
+        ru: '{{complex}}: приглашение сотрудника',
+        en: '{{complex}}: staff invitation',
+      }),
+      greeting: t(locale, {
+        bg: 'Здравейте, {{recipient_name}},',
+        ru: 'Здравствуйте, {{recipient_name}},',
+        en: 'Hello, {{recipient_name}},',
+      }),
+      body: t(locale, {
+        bg: 'Поканени сте да работите в {{complex}} като {{role_label}}. Натиснете бутона по-долу, задайте парола и отворете работния кабинет.',
+        ru: 'Вас пригласили работать в {{complex}} на должности «{{role_label}}». Нажмите кнопку ниже, задайте пароль и откройте рабочий кабинет.',
+        en: 'You are invited to work at {{complex}} as {{role_label}}. Press the button below, set your password, and open your workplace.',
+      }),
+      cta: t(locale, {
+        bg: 'Приеми поканата',
+        ru: 'Принять приглашение',
+        en: 'Accept invitation',
+      }),
       footer: footer(locale),
     };
   }

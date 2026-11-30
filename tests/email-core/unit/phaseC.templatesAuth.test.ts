@@ -73,7 +73,7 @@ describe('Email Core Phase C · templates BG/RU/EN', () => {
       complexName: 'Amadeus 11',
     });
     expect(xfer.subject).toMatch(/собствен/i);
-    expect(xfer.html).toContain('approved');
+    expect(xfer.html).toMatch(/одобрено/i);
   });
 });
 

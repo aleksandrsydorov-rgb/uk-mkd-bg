@@ -117,7 +117,7 @@ export function SectionPanelTabs({
         const labelText =
           typeof item.label === 'string' ? item.label : item.badgeLabel || item.id;
         const commonClass = [
-          'inline-flex h-12 shrink-0 items-center gap-2 rounded-[10px] px-3.5 text-sm whitespace-nowrap',
+          'inline-flex h-11 max-[640px]:h-10 shrink-0 items-center gap-2 rounded-[10px] px-3 text-sm whitespace-nowrap sm:px-3.5',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1',
           'transition-colors disabled:cursor-not-allowed disabled:opacity-45',
           selected

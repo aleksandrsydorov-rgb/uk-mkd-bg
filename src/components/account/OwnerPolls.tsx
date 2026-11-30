@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '@/i18n/I18nProvider';
 import { labelPollCategory, labelPollDecision } from '@/i18n/labels';
 import { PollOptionBars } from '@/components/PollPanel';
@@ -38,7 +38,10 @@ export function OwnerPolls({
   pollTallies,
   myPropertyIds,
   myVoteWeight,
+  voteExcluded = false,
+  voteExclusionReason = null,
   votingPollId,
+  focusPollId = null,
   onVote,
 }: {
   polls: Poll[];
@@ -46,13 +49,33 @@ export function OwnerPolls({
   pollVotes: PollVote[];
   pollTallies: PollTallyAggregate[];
   myPropertyIds: number[];
+  /** Countable ideal-parts weight (% of complex). */
   myVoteWeight: number;
+  /** True when the owner's ballot would not count (missing ideal parts / share). */
+  voteExcluded?: boolean;
+  voteExclusionReason?: string | null;
   votingPollId: number | null;
+  /** Deep-link / attention: expand this poll card when present. */
+  focusPollId?: number | null;
   onVote: (poll: Poll, optionId: number) => void;
 }) {
   const { t, dateLocale } = useI18n();
   const [filter, setFilter] = useState<'active' | 'done' | 'all'>('active');
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(focusPollId);
+
+  useEffect(() => {
+    if (focusPollId == null) return;
+    setOpenId(focusPollId);
+    const target = polls.find((p) => p.id === focusPollId);
+    if (target && !isPollAcceptingVotes(target)) setFilter('all');
+    else setFilter('active');
+    const id = window.setTimeout(() => {
+      document
+        .querySelector(`[data-poll-card="${focusPollId}"]`)
+        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, 50);
+    return () => window.clearTimeout(id);
+  }, [focusPollId, polls]);
 
   const active = polls.filter((p) => isPollAcceptingVotes(p));
   const done = polls.filter((p) => !isPollAcceptingVotes(p));
@@ -64,7 +87,7 @@ export function OwnerPolls({
   );
 
   return (
-    <div className="space-y-3">
+    <div className="min-w-0 space-y-3 pb-[max(2.5rem,calc(1rem+env(safe-area-inset-bottom)))]">
       <SectionHeader title={t('account.polls')} secondary={t('account.pollsLead')} />
       <p className="text-xs text-muted">{t('account.pollsNotMeeting')}</p>
       {polls.length > 0 ? (
@@ -97,7 +120,11 @@ export function OwnerPolls({
           const myOption = options.find((o) => o.id === myVote?.option_id);
           const attachments = pollAttachmentList(poll);
           return (
-            <CompactCard key={poll.id}>
+            <CompactCard
+              key={poll.id}
+              className={expanded ? 'scroll-mt-20' : undefined}
+              data-poll-card={poll.id}
+            >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-medium text-foreground">{poll.title}</p>
@@ -128,8 +155,19 @@ export function OwnerPolls({
                   {open && end ? (
                     <p className="text-xs text-muted">{t('account.pollUntil', { d: end })}</p>
                   ) : null}
-                  {open && myVoteWeight > 0 ? (
-                    <p className="text-xs text-secondary">{t('account.yourWeight', { n: myVoteWeight.toFixed(1) })}</p>
+                  {open && voteExcluded ? (
+                    <p className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-xs text-warning">
+                      {voteExclusionReason === 'missing_ownership_share'
+                        ? t('account.voteNotCountedShare')
+                        : voteExclusionReason === 'missing_apartment_ideal_parts'
+                          ? t('account.voteNotCountedIdeal')
+                          : t('account.voteNotCounted')}
+                    </p>
+                  ) : null}
+                  {open && !voteExcluded && myVoteWeight > 0 ? (
+                    <p className="text-xs text-secondary">
+                      {t('account.yourWeight', { n: myVoteWeight.toFixed(2) })}
+                    </p>
                   ) : null}
                   {myVote ? (
                     <p className="text-sm text-accent">

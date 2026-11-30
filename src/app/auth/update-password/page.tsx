@@ -58,8 +58,16 @@ export default function UpdatePasswordPage() {
         <h1 className="text-xl font-semibold">{t('authUpdatePassword.title')}</h1>
         <p className="text-sm text-secondary">{t('authUpdatePassword.lead')}</p>
         {error ? (
-          <div className="rounded-xl border border-danger/25 bg-danger-bg px-4 py-3 text-sm text-danger">
-            {error}
+          <div className="space-y-3">
+            <div className="rounded-xl border border-danger/25 bg-danger-bg px-4 py-3 text-sm text-danger">
+              {error}
+            </div>
+            <a
+              href="/#resident-login"
+              className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border bg-surface px-4 text-sm font-medium text-foreground"
+            >
+              {t('authCallback.requestAgain')}
+            </a>
           </div>
         ) : null}
         <form onSubmit={(e) => void onSubmit(e)} className="space-y-3">

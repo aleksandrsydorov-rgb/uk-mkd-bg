@@ -930,7 +930,7 @@ export function AdminDocumentsDecisions({
     // Prefer ideal parts as weight when available (same idea as owner voting).
     const weightProps = properties.map((p) => ({
       id: p.id,
-      area_sqm: Number(p.ideal_parts_percent ?? 0) > 0 ? Number(p.ideal_parts_percent) : null,
+      ideal_parts_percent: Number(p.ideal_parts_percent ?? 0) > 0 ? Number(p.ideal_parts_percent) : null,
     }));
     const tally = tallyPoll(options, votes, weightProps);
     const draft = buildPollRatificationAgenda({ poll, tally });
@@ -1456,7 +1456,9 @@ export function AdminDocumentsDecisions({
       {meetingsWorkplaceList ? (
         <p className="text-sm text-secondary">{t('admin.meetingsLead')}</p>
       ) : documentsWorkplace ? (
-        <p className="text-sm text-secondary">{t('admin.documentsLead')}</p>
+        <p className="text-sm text-secondary">
+          {t(staffRole === 'инженер' ? 'admin.engineerDocumentsLead' : 'admin.documentsLead')}
+        </p>
       ) : (
         <AdminPageHeader
           title={pageTitle}
@@ -1476,7 +1478,9 @@ export function AdminDocumentsDecisions({
           ) : undefined}
         />
       )}
-      {!canWrite ? <AdminInlineAlert tone="warning">{t('docs.noWrite')}</AdminInlineAlert> : null}
+      {!canWrite && staffRole !== 'инженер' ? (
+        <AdminInlineAlert tone="warning">{t('docs.noWrite')}</AdminInlineAlert>
+      ) : null}
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
       {confirmDialog}
 

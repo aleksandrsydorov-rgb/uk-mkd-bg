@@ -4,8 +4,10 @@ import {
   pollAdminLifecycleLabelKey,
   pollCardSummary,
   pollDecisionTone,
+  pollFinalResult,
   validatePollCreateInput,
 } from '@/lib/pollsUi';
+import { pollDecisionLabel } from '@/lib/polls';
 import type { Poll } from '@/lib/polls';
 
 describe('Task 17 · polls UI helpers', () => {
@@ -30,6 +32,19 @@ describe('Task 17 · polls UI helpers', () => {
     expect(pollDecisionTone('идёт')).toBe('warning');
   });
 
+  it('does not show final reject while poll is still open', () => {
+    expect(pollFinalResult(base, false)).toBeNull();
+    expect(pollFinalResult({ ...base, status: 'закрыт', result: 'не принято' }, false)).toBe(
+      'не принято',
+    );
+    expect(pollFinalResult(base, true)).toBe('принято');
+    expect(pollDecisionLabel(base, false)).toBe('идёт');
+    expect(pollDecisionLabel({ ...base, voting_starts: '2099-01-01' }, false)).toBe('идёт');
+    expect(
+      pollDecisionLabel({ ...base, status: 'закрыт', result: 'не принято' }, false),
+    ).toBe('не принято');
+  });
+
   it('summarizes cards and validates create input', () => {
     const summary = pollCardSummary(
       base,
@@ -37,12 +52,33 @@ describe('Task 17 · polls UI helpers', () => {
         { id: 10, poll_id: 1, label: 'За', sort_order: 0 },
         { id: 11, poll_id: 1, label: 'Против', sort_order: 1 },
       ],
-      [{ id: 1, created_at: '2026-01-02', poll_id: 1, option_id: 10, property_id: 5, weight: 40 }],
-      [{ id: 5, area_sqm: 40 }],
+      [{ id: 1, created_at: '2026-01-02', poll_id: 1, option_id: 10, property_id: 5, weight: 55 }],
+      [{ id: 5, ideal_parts_percent: 55 }],
     );
     expect(summary.voteCount).toBe(1);
     expect(summary.leadingLabel).toBe('За');
     expect(summary.decision).toBe('принято');
+    expect(summary.finalResult).toBe('принято');
+
+    const under = pollCardSummary(
+      base,
+      [
+        { id: 10, poll_id: 1, label: 'За', sort_order: 0 },
+        { id: 11, poll_id: 1, label: 'Против', sort_order: 1 },
+      ],
+      [{ id: 1, created_at: '2026-01-02', poll_id: 1, option_id: 10, property_id: 5, weight: 40 }],
+      [{ id: 5, ideal_parts_percent: 40 }],
+    );
+    expect(under.decision).toBe('идёт');
+    expect(under.finalResult).toBeNull();
+    expect(under.leadingPct).toBeCloseTo(40, 5);
+
+    const empty = pollCardSummary(base, [
+      { id: 10, poll_id: 1, label: 'За', sort_order: 0 },
+      { id: 11, poll_id: 1, label: 'Против', sort_order: 1 },
+    ], [], [{ id: 5, ideal_parts_percent: 40 }]);
+    expect(empty.leadingLabel).toBeNull();
+    expect(empty.finalResult).toBeNull();
 
     expect(validatePollCreateInput({ title: '', options: ['A', 'B'] })).toEqual({
       ok: false,

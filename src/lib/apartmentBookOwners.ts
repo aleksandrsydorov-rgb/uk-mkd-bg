@@ -136,6 +136,24 @@ export function formatApartmentOwnersInline(
   return owners.map((o) => apartmentBookOwnerDisplayName(o, unnamedFallback)).join(' · ');
 }
 
+/** Registry PDF/CSV: each owner on its own line with share % when present. */
+export function formatApartmentOwnersForRegistryExport(
+  owners: ApartmentBookOwnerRow[] | undefined,
+  unnamedFallback: string,
+  locale: string,
+): string {
+  if (!owners?.length) return '';
+  return owners
+    .map((o) => {
+      const name = apartmentBookOwnerDisplayName(o, unnamedFallback);
+      const share = apartmentBookOwnerShareLabel(o, locale);
+      const sharePart = share ? ` · ${share}%` : '';
+      const email = trim(o.email);
+      return email ? `${name}${sharePart}\n${email}` : `${name}${sharePart}`;
+    })
+    .join('\n');
+}
+
 export function parseApartmentBookOwnerRows(data: unknown): ApartmentBookOwnerRow[] {
   if (!Array.isArray(data)) return [];
   const out: ApartmentBookOwnerRow[] = [];

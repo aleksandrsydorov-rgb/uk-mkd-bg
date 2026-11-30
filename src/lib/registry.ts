@@ -1,3 +1,8 @@
+import {
+  comparePropertyIdentityOrder,
+  type PropertyIdentityFields,
+} from '@/lib/propertyIdentity';
+
 export type OccupantKind = 'owner' | 'tenant' | 'user';
 export type PetSpecies = 'dog' | 'cat' | 'other';
 
@@ -73,13 +78,33 @@ function escapeHtml(value: string | number | null | undefined) {
     .replace(/"/g, '&quot;');
 }
 
+/** Active Book rows only — export must not honor UI filters or include archived units. */
+export function activeRegistryExportProperties<T extends { archived_at?: string | null }>(
+  properties: T[],
+): T[] {
+  return properties.filter((p) => !p.archived_at);
+}
+
+/** Section A→Б→В, block, then natural apartment number. */
+export function sortRegistryExportProperties<T extends PropertyIdentityFields>(
+  properties: T[],
+): T[] {
+  return [...properties].sort(comparePropertyIdentityOrder);
+}
+
+export const REGISTRY_PDF_ROWS_PER_CHUNK = 28;
+
 export function buildRegistryPdfHtml(opts: {
   title: string;
   generated: string;
   hint: string;
   headers: string[];
   rows: string[][];
+  /** When false, omit title block (continuation pages). */
+  includeTitle?: boolean;
+  rowCountNote?: string;
 }) {
+  const includeTitle = opts.includeTitle !== false;
   const head = opts.headers
     .map(
       (h) =>
@@ -92,19 +117,54 @@ export function buildRegistryPdfHtml(opts: {
         `<tr>${row
           .map(
             (cell) =>
-              `<td style="padding:6px 7px;border-bottom:1px solid #eee;font-size:10px;vertical-align:top;">${escapeHtml(cell)}</td>`,
+              `<td style="padding:6px 7px;border-bottom:1px solid #eee;font-size:10px;vertical-align:top;white-space:pre-wrap;">${escapeHtml(cell)}</td>`,
           )
           .join('')}</tr>`,
     )
     .join('');
-  return `<div style="font-family:'Segoe UI',Arial,sans-serif;padding:24px 28px 36px;color:#111;font-size:12px;line-height:1.4;background:#fff;">
-    <div style="font-size:11px;letter-spacing:.12em;color:#667;">AMADEUS 11</div>
+  const titleBlock = includeTitle
+    ? `<div style="font-size:11px;letter-spacing:.12em;color:#667;">AMADEUS 11</div>
     <h1 style="margin:6px 0 4px;font-size:20px;font-weight:700;">${escapeHtml(opts.title)}</h1>
     <div style="margin-bottom:8px;color:#666;font-size:11px;">${escapeHtml(opts.generated)}</div>
-    <p style="margin:0 0 16px;color:#555;font-size:11px;">${escapeHtml(opts.hint)}</p>
+    ${opts.rowCountNote ? `<div style="margin-bottom:6px;color:#555;font-size:11px;">${escapeHtml(opts.rowCountNote)}</div>` : ''}
+    <p style="margin:0 0 16px;color:#555;font-size:11px;">${escapeHtml(opts.hint)}</p>`
+    : `<div style="margin-bottom:12px;color:#666;font-size:11px;">${escapeHtml(opts.title)}</div>`;
+  return `<div style="font-family:'Segoe UI',Arial,sans-serif;padding:24px 28px 36px;color:#111;font-size:12px;line-height:1.4;background:#fff;">
+    ${titleBlock}
     <table style="width:100%;border-collapse:collapse;">
       <thead><tr>${head}</tr></thead>
       <tbody>${body || `<tr><td colspan="${opts.headers.length}" style="padding:12px;color:#888;">—</td></tr>`}</tbody>
     </table>
   </div>`;
+}
+
+/** Split tall registry tables so html2canvas stays under browser canvas limits. */
+export function buildRegistryPdfHtmlChunks(
+  opts: {
+    title: string;
+    generated: string;
+    hint: string;
+    headers: string[];
+    rows: string[][];
+    rowCountNote?: string;
+  },
+  rowsPerChunk = REGISTRY_PDF_ROWS_PER_CHUNK,
+): string[] {
+  if (!opts.rows.length) {
+    return [buildRegistryPdfHtml({ ...opts, rows: [] })];
+  }
+  const chunks: string[][][] = [];
+  for (let i = 0; i < opts.rows.length; i += rowsPerChunk) {
+    chunks.push(opts.rows.slice(i, i + rowsPerChunk));
+  }
+  return chunks.map((rows, idx) =>
+    buildRegistryPdfHtml({
+      ...opts,
+      rows,
+      includeTitle: idx === 0,
+      title: idx === 0 ? opts.title : `${opts.title} (${idx + 1}/${chunks.length})`,
+      hint: idx === 0 ? opts.hint : '',
+      rowCountNote: idx === 0 ? opts.rowCountNote : undefined,
+    }),
+  );
 }

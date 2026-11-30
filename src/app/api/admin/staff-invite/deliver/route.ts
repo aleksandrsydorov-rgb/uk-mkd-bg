@@ -57,5 +57,12 @@ export async function POST(request: Request) {
     expiresAt: body.expiresAt ?? null,
   });
 
-  return NextResponse.json({ ok: true, ...result });
+  // Never return invite tokens, filesystem paths, or provider secrets to the browser.
+  return NextResponse.json({
+    ok: result.delivery !== 'failed',
+    delivery: result.delivery,
+    error: result.error ?? null,
+    outbox_id: result.outbox_id ?? null,
+    worker_sent: result.worker_sent ?? 0,
+  });
 }

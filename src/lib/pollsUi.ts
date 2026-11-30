@@ -47,6 +47,20 @@ export function pollDecisionTone(
   return 'warning';
 }
 
+/**
+ * Final result badge for the admin list.
+ * While the poll is still open, never show «Не принято» just because 51% is not reached yet.
+ */
+export function pollFinalResult(
+  poll: Poll,
+  accepted: boolean,
+): 'принято' | 'не принято' | null {
+  if (accepted || poll.result === 'принято') return 'принято';
+  if (poll.status === 'открыт') return null;
+  if (poll.result === 'не принято' || poll.status === 'закрыт') return 'не принято';
+  return null;
+}
+
 export function pollCardSummary(
   poll: Poll,
   options: PollOption[],
@@ -55,6 +69,9 @@ export function pollCardSummary(
 ): {
   lifecycle: PollAdminLifecycle;
   decision: PollResult;
+  /** Null while open and threshold not met — do not show reject as final. */
+  finalResult: 'принято' | 'не принято' | null;
+  statusOpen: boolean;
   voteCount: number;
   leadingLabel: string | null;
   leadingPct: number | null;
@@ -63,12 +80,16 @@ export function pollCardSummary(
   const relatedOptions = options.filter((o) => o.poll_id === poll.id);
   const tally = tallyPoll(relatedOptions, relatedVotes, properties);
   const decision = pollDecisionLabel(poll, tally.accepted);
+  const voteCount = relatedVotes.length;
+  const hasLeader = voteCount > 0 && tally.winner != null && tally.winner.weight > 0;
   return {
     lifecycle: pollAdminLifecycle(poll),
     decision,
-    voteCount: relatedVotes.length,
-    leadingLabel: tally.winner?.option.label ?? null,
-    leadingPct: tally.winner ? tally.winner.pctOfTotal : null,
+    finalResult: pollFinalResult(poll, tally.accepted),
+    statusOpen: poll.status === 'открыт',
+    voteCount,
+    leadingLabel: hasLeader ? tally.winner!.option.label : null,
+    leadingPct: hasLeader ? tally.winner!.pctOfTotal : null,
   };
 }
 

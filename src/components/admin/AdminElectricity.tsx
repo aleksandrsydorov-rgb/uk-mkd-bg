@@ -60,6 +60,7 @@ export function AdminElectricity({
   meterPanel,
   readingsPanel,
   historyPanel,
+  fieldOnly = false,
 }: {
   supabase: SupabaseClient<Database>;
   properties: PropertyOption[];
@@ -74,6 +75,8 @@ export function AdminElectricity({
   meterPanel?: ReactNode;
   readingsPanel?: ReactNode;
   historyPanel?: ReactNode;
+  /** Engineer field workplace: meters + readings only. */
+  fieldOnly?: boolean;
 }) {
   const { t, locale } = useI18n();
   const pathname = usePathname() || '/admin';
@@ -92,6 +95,12 @@ export function AdminElectricity({
   );
 
   const elTabs = useMemo(() => {
+    if (fieldOnly) {
+      return [
+        { id: 'readings' as AdminUtilityTab, label: t('admin.waterTabReadings') },
+        { id: 'meter' as AdminUtilityTab, label: t('admin.waterTabMeters') },
+      ];
+    }
     const items: { id: AdminUtilityTab; label: string }[] = [
       { id: 'overview', label: t('admin.utilTabOverview') },
       { id: 'meter', label: t('admin.waterTabMeters') },
@@ -101,7 +110,7 @@ export function AdminElectricity({
     ];
     if (canFinance) items.push({ id: 'finance', label: t('admin.utilTabFinance') });
     return items;
-  }, [t, canFinance]);
+  }, [t, canFinance, fieldOnly]);
 
   const allowedTabs = useMemo(() => elTabs.map((item) => item.id), [elTabs]);
   const PANEL_TAB_IDS: readonly AdminUtilityTab[] = ['overview', 'meter', 'readings', 'payments', 'history'];

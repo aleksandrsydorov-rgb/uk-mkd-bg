@@ -50,6 +50,33 @@ type AccessChange = {
   access_switched_at: string | null;
 };
 
+/** Book ownership change requests (owner_transfers) — same «Смены» workplace as access email. */
+type OwnershipChange = {
+  id: number;
+  property_id: number;
+  status: string;
+  from_owner_name: string | null;
+  from_owner_email: string | null;
+  to_owner_name: string;
+  to_owner_email: string;
+  submitted_by_email: string | null;
+  note: string | null;
+  created_at: string;
+  reject_reason: string | null;
+};
+
+type QueueRow =
+  | { kind: 'access'; row: AccessChange }
+  | { kind: 'ownership'; row: OwnershipChange };
+
+function ownershipFilterBucket(status: string): 'pending' | 'confirmed' | 'cancelled' | 'expired' | 'other' {
+  if (status === 'ожидает' || status === 'pending') return 'pending';
+  if (status === 'утверждена' || status === 'confirmed') return 'confirmed';
+  if (status === 'отклонена' || status === 'отменена' || status === 'cancelled') return 'cancelled';
+  if (status === 'expired') return 'expired';
+  return 'other';
+}
+
 type OwnerRow = {
   id: number;
   property_id: number;
@@ -80,6 +107,8 @@ type Props = {
   sessionEmail: string | null;
   onChanged: () => Promise<void>;
   onError: (message: string) => void;
+  /** When opening from attention badge, start on «Ожидает». */
+  initialStatusFilter?: 'all' | 'pending' | 'confirmed' | 'cancelled' | 'expired';
 };
 
 function ownerDisplayName(o: OwnerRow, fallbackEmail: string | null): string {
@@ -107,11 +136,13 @@ export function AdminOwnershipTransfers({
   sessionEmail,
   onChanged,
   onError,
+  initialStatusFilter = 'all',
 }: Props) {
   const { t, locale } = useI18n();
   const { confirm: ask, dialog } = useAppConfirm(t('common.close'));
   const [panelTab, setPanelTab] = useState<PanelTab>('requests');
   const [changes, setChanges] = useState<AccessChange[]>([]);
+  const [ownershipChanges, setOwnershipChanges] = useState<OwnershipChange[]>([]);
   const [owners, setOwners] = useState<OwnerRow[]>([]);
   const [invites, setInvites] = useState<InviteRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -121,10 +152,12 @@ export function AdminOwnershipTransfers({
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'confirmed' | 'cancelled' | 'expired'>(
-    'all',
+    initialStatusFilter,
   );
   const [detailId, setDetailId] = useState<number | null>(null);
+  const [detailKind, setDetailKind] = useState<'access' | 'ownership'>('access');
   const [attestNote, setAttestNote] = useState('');
+  const [rejectReason, setRejectReason] = useState('');
 
   const [createPropertyId, setCreatePropertyId] = useState<number | ''>('');
   const [createNewEmail, setCreateNewEmail] = useState('');
@@ -142,7 +175,7 @@ export function AdminOwnershipTransfers({
     setLoading(true);
     setError(null);
     try {
-      const [chRes, ownRes, invRes] = await Promise.all([
+      const [chRes, ownRes, invRes, trRes] = await Promise.all([
         supabase
           .from('property_owner_access_email_changes')
           .select(
@@ -161,10 +194,33 @@ export function AdminOwnershipTransfers({
           .select('id, property_id, email, status, registry_people_id, delivery_status, created_at')
           .order('created_at', { ascending: false })
           .limit(500),
+        supabase
+          .from('owner_transfers')
+          .select(
+            'id, property_id, status, from_owner_name, from_owner_email, to_owner_name, to_owner_email, submitted_by_email, note, created_at, reject_reason',
+          )
+          .order('created_at', { ascending: false })
+          .limit(500),
       ]);
       if (chRes.error) throw chRes.error;
       if (ownRes.error) throw ownRes.error;
       if (invRes.error) throw invRes.error;
+      if (trRes.error) throw trRes.error;
+      setOwnershipChanges(
+        (trRes.data ?? []).map((r) => ({
+          id: Number(r.id),
+          property_id: Number(r.property_id),
+          status: String(r.status),
+          from_owner_name: r.from_owner_name != null ? String(r.from_owner_name) : null,
+          from_owner_email: r.from_owner_email != null ? String(r.from_owner_email) : null,
+          to_owner_name: String(r.to_owner_name ?? ''),
+          to_owner_email: String(r.to_owner_email ?? ''),
+          submitted_by_email: r.submitted_by_email != null ? String(r.submitted_by_email) : null,
+          note: r.note != null ? String(r.note) : null,
+          created_at: String(r.created_at),
+          reject_reason: r.reject_reason != null ? String(r.reject_reason) : null,
+        })),
+      );
       setChanges(
         (chRes.data ?? []).map((r) => ({
           id: Number(r.id),
@@ -221,32 +277,65 @@ export function AdminOwnershipTransfers({
     return m;
   }, [owners]);
 
+  const queueRows = useMemo<QueueRow[]>(() => {
+    const access: QueueRow[] = changes.map((row) => ({ kind: 'access', row }));
+    const ownership: QueueRow[] = ownershipChanges.map((row) => ({ kind: 'ownership', row }));
+    return [...access, ...ownership].sort(
+      (a, b) => String(b.row.created_at).localeCompare(String(a.row.created_at)),
+    );
+  }, [changes, ownershipChanges]);
+
   const totals = useMemo(() => {
-    const total = changes.length;
-    const pending = changes.filter((c) => c.status === 'pending').length;
-    const confirmed = changes.filter((c) => c.status === 'confirmed').length;
+    const total = queueRows.length;
+    const pending = queueRows.filter((r) => {
+      if (r.kind === 'access') return r.row.status === 'pending';
+      return ownershipFilterBucket(r.row.status) === 'pending';
+    }).length;
+    const confirmed = queueRows.filter((r) => {
+      if (r.kind === 'access') return r.row.status === 'confirmed';
+      return ownershipFilterBucket(r.row.status) === 'confirmed';
+    }).length;
     return { total, pending, confirmed };
-  }, [changes]);
+  }, [queueRows]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return changes.filter((c) => {
-      if (statusFilter !== 'all' && c.status !== statusFilter) return false;
+    return queueRows.filter((item) => {
+      if (item.kind === 'access') {
+        const c = item.row;
+        if (statusFilter !== 'all' && c.status !== statusFilter) return false;
+        if (!q) return true;
+        const prop = properties.find((p) => p.id === c.property_id);
+        const label = prop
+          ? formatPropertyIdentity(prop, t).toLowerCase()
+          : propertyLabel(c.property_id).toLowerCase();
+        const owner = ownerById.get(c.registry_people_id);
+        const name = owner ? ownerDisplayName(owner, c.new_email).toLowerCase() : '';
+        return (
+          label.includes(q) ||
+          name.includes(q) ||
+          (c.old_email || '').toLowerCase().includes(q) ||
+          c.new_email.toLowerCase().includes(q) ||
+          c.initiated_by_email.toLowerCase().includes(q)
+        );
+      }
+      const c = item.row;
+      if (statusFilter !== 'all' && ownershipFilterBucket(c.status) !== statusFilter) return false;
       if (!q) return true;
       const prop = properties.find((p) => p.id === c.property_id);
       const label = prop
         ? formatPropertyIdentity(prop, t).toLowerCase()
         : propertyLabel(c.property_id).toLowerCase();
-      const owner = ownerById.get(c.registry_people_id);
-      const name = owner ? ownerDisplayName(owner, c.new_email).toLowerCase() : '';
       return (
         label.includes(q) ||
-        name.includes(q) ||
-        (c.old_email || '').toLowerCase().includes(q) ||
-        c.new_email.toLowerCase().includes(q)
+        (c.from_owner_name || '').toLowerCase().includes(q) ||
+        (c.from_owner_email || '').toLowerCase().includes(q) ||
+        c.to_owner_name.toLowerCase().includes(q) ||
+        c.to_owner_email.toLowerCase().includes(q) ||
+        (c.submitted_by_email || '').toLowerCase().includes(q)
       );
     });
-  }, [changes, statusFilter, search, properties, propertyLabel, ownerById, t]);
+  }, [queueRows, statusFilter, search, properties, propertyLabel, ownerById, t]);
 
   function resolveCurrentAccess(propertyId: number) {
     const rows = owners.filter((o) => o.property_id === propertyId);
@@ -284,9 +373,11 @@ export function AdminOwnershipTransfers({
   }, [createPropertyId, owners]);
 
   function statusLabel(status: string) {
-    if (status === 'pending') return t('xfer.statusPending');
-    if (status === 'confirmed') return t('xfer.statusConfirmed');
-    if (status === 'cancelled') return t('xfer.statusCancelled');
+    if (status === 'pending' || status === 'ожидает') return t('xfer.statusPending');
+    if (status === 'confirmed' || status === 'утверждена') return t('xfer.statusConfirmed');
+    if (status === 'cancelled' || status === 'отменена' || status === 'отклонена') {
+      return t('xfer.statusCancelled');
+    }
     if (status === 'expired') return t('xfer.statusExpired');
     return status;
   }
@@ -533,7 +624,63 @@ export function AdminOwnershipTransfers({
     }
   }
 
-  const detail = detailId == null ? null : changes.find((c) => c.id === detailId) ?? null;
+  async function handleApproveOwnership(tr: OwnershipChange) {
+    if (!canManage || ownershipFilterBucket(tr.status) !== 'pending') return;
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const { error: rpcErr } = await supabase.rpc('admin_approve_owner_transfer', {
+        p_transfer_id: tr.id,
+      });
+      if (rpcErr) throw rpcErr;
+      setSuccess(t('xfer.confirmOk'));
+      setDetailId(null);
+      await load();
+      await onChanged();
+    } catch (err: unknown) {
+      setError(toUserFacingMessage(err, t, { fallback: t('xfer.errApprove') }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRejectOwnership(tr: OwnershipChange) {
+    if (!canManage || ownershipFilterBucket(tr.status) !== 'pending') return;
+    const reason = rejectReason.trim();
+    if (!reason) {
+      setError(t('xfer.errRejectReason'));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const { error: rpcErr } = await supabase.rpc('admin_reject_owner_transfer', {
+        p_transfer_id: tr.id,
+        p_reason: reason,
+      });
+      if (rpcErr) throw rpcErr;
+      setSuccess(t('xfer.cancelOk'));
+      setRejectReason('');
+      setDetailId(null);
+      await load();
+      await onChanged();
+    } catch (err: unknown) {
+      setError(toUserFacingMessage(err, t, { fallback: t('xfer.errReject') }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const detailAccess =
+    detailId == null || detailKind !== 'access'
+      ? null
+      : changes.find((c) => c.id === detailId) ?? null;
+  const detailOwnership =
+    detailId == null || detailKind !== 'ownership'
+      ? null
+      : ownershipChanges.find((c) => c.id === detailId) ?? null;
 
   const panelItems = [
     { id: 'requests', label: t('xfer.tabRequests') },
@@ -612,7 +759,59 @@ export function AdminOwnershipTransfers({
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.map((ch) => {
+                    {filtered.map((item) => {
+                      if (item.kind === 'ownership') {
+                        const ch = item.row;
+                        const prop = properties.find((p) => p.id === ch.property_id);
+                        const aptLabel = prop
+                          ? formatPropertyIdentity(prop, t)
+                          : propertyLabel(ch.property_id);
+                        const fromName = ch.from_owner_name || ch.from_owner_email || '—';
+                        const toName = ch.to_owner_name || ch.to_owner_email || '—';
+                        const applicant = ch.submitted_by_email || ch.from_owner_email || '—';
+                        return (
+                          <tr
+                            key={`own-${ch.id}`}
+                            className={`${adminTableRowClass} cursor-pointer`}
+                            tabIndex={0}
+                            onClick={() => {
+                              setDetailKind('ownership');
+                              setDetailId(ch.id);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setDetailKind('ownership');
+                                setDetailId(ch.id);
+                              }
+                            }}
+                          >
+                            <td className={`${adminTableCellClass} font-medium text-foreground`}>
+                              <div>{aptLabel}</div>
+                              <div className="text-xs text-muted">{applicant}</div>
+                            </td>
+                            <td className={adminTableCellClass}>
+                              <span className="text-secondary">{fromName}</span>
+                              <span className="mx-1 text-muted">→</span>
+                              <span className="text-foreground">{toName}</span>
+                              <div className="text-xs text-muted">{ch.to_owner_email}</div>
+                            </td>
+                            <td className={`${adminTableCellClass} tabular-nums text-secondary`}>
+                              {formatOwnerDateTime(ch.created_at, locale)}
+                            </td>
+                            <td className={adminTableCellClass}>
+                              <StatusBadge
+                                tone={statusTone(ch.status)}
+                                label={statusLabel(ch.status)}
+                              />
+                            </td>
+                            <td className={adminTableCellClass}>
+                              <span className="text-muted">—</span>
+                            </td>
+                          </tr>
+                        );
+                      }
+                      const ch = item.row;
                       const prop = properties.find((p) => p.id === ch.property_id);
                       const aptLabel = prop
                         ? formatPropertyIdentity(prop, t)
@@ -625,13 +824,17 @@ export function AdminOwnershipTransfers({
                       const access = accessColumnState(ch);
                       return (
                         <tr
-                          key={ch.id}
+                          key={`acc-${ch.id}`}
                           className={`${adminTableRowClass} cursor-pointer`}
                           tabIndex={0}
-                          onClick={() => setDetailId(ch.id)}
+                          onClick={() => {
+                            setDetailKind('access');
+                            setDetailId(ch.id);
+                          }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter' || e.key === ' ') {
                               e.preventDefault();
+                              setDetailKind('access');
                               setDetailId(ch.id);
                             }
                           }}
@@ -741,34 +944,60 @@ export function AdminOwnershipTransfers({
       </div>
 
       <WorkplaceCardShell
-        open={detail != null}
+        open={detailAccess != null || detailOwnership != null}
         title={t('xfer.requestDetail')}
         onClose={() => {
           setDetailId(null);
           setAttestNote('');
+          setRejectReason('');
         }}
         footer={
-          detail && canManage && detail.status === 'pending' ? (
+          detailOwnership && canManage && ownershipFilterBucket(detailOwnership.status) === 'pending' ? (
             <div className="flex flex-wrap gap-2">
-              <AdminSecondaryButton type="button" disabled={busy} onClick={() => void handleCancel(detail)}>
+              <AdminSecondaryButton
+                type="button"
+                disabled={busy}
+                onClick={() => void handleRejectOwnership(detailOwnership)}
+              >
                 {t('xfer.cancelRequest')}
               </AdminSecondaryButton>
-              <AdminPrimaryButton type="button" disabled={busy} onClick={() => void handleConfirm(detail)}>
+              <AdminPrimaryButton
+                type="button"
+                disabled={busy}
+                onClick={() => void handleApproveOwnership(detailOwnership)}
+              >
                 {busy ? t('common.saving') : t('xfer.confirmAccess')}
               </AdminPrimaryButton>
             </div>
-          ) : detail && canManage && detail.status === 'confirmed' ? (
+          ) : detailAccess && canManage && detailAccess.status === 'pending' ? (
             <div className="flex flex-wrap gap-2">
-              {accessColumnState(detail).kind === 'invite' ? (
+              <AdminSecondaryButton
+                type="button"
+                disabled={busy}
+                onClick={() => void handleCancel(detailAccess)}
+              >
+                {t('xfer.cancelRequest')}
+              </AdminSecondaryButton>
+              <AdminPrimaryButton
+                type="button"
+                disabled={busy}
+                onClick={() => void handleConfirm(detailAccess)}
+              >
+                {busy ? t('common.saving') : t('xfer.confirmAccess')}
+              </AdminPrimaryButton>
+            </div>
+          ) : detailAccess && canManage && detailAccess.status === 'confirmed' ? (
+            <div className="flex flex-wrap gap-2">
+              {accessColumnState(detailAccess).kind === 'invite' ? (
                 <AdminPrimaryButton
                   type="button"
                   disabled={inviteBusyId != null}
-                  onClick={() => void handleInvite(detail)}
+                  onClick={() => void handleInvite(detailAccess)}
                 >
-                  {inviteBusyId === detail.id ? t('common.saving') : t('xfer.inviteSend')}
+                  {inviteBusyId === detailAccess.id ? t('common.saving') : t('xfer.inviteSend')}
                 </AdminPrimaryButton>
               ) : (
-                <span className="text-sm text-secondary">{accessColumnState(detail).label}</span>
+                <span className="text-sm text-secondary">{accessColumnState(detailAccess).label}</span>
               )}
               <AdminSecondaryButton type="button" onClick={() => setDetailId(null)}>
                 {t('common.close')}
@@ -781,30 +1010,76 @@ export function AdminOwnershipTransfers({
           )
         }
       >
-        {detail ? (
+        {detailOwnership ? (
           <div className="space-y-3 text-sm">
             <p>
               <span className="text-secondary">{t('admin.aptLabel')}: </span>
               {(() => {
-                const prop = properties.find((p) => p.id === detail.property_id);
+                const prop = properties.find((p) => p.id === detailOwnership.property_id);
                 return prop
                   ? formatPropertyIdentity(prop, t)
-                  : propertyLabel(detail.property_id);
+                  : propertyLabel(detailOwnership.property_id);
               })()}
             </p>
             <p>
               <span className="text-secondary">{t('xfer.colTransfer')}: </span>
-              {(detail.old_email || '—') + ' → ' + detail.new_email}
+              {(detailOwnership.from_owner_name || detailOwnership.from_owner_email || '—') +
+                ' → ' +
+                (detailOwnership.to_owner_name || detailOwnership.to_owner_email)}
             </p>
             <p>
               <span className="text-secondary">{t('admin.status')}: </span>
-              {statusLabel(detail.status)}
+              {statusLabel(detailOwnership.status)}
             </p>
             <p>
               <span className="text-secondary">{t('xfer.colDate')}: </span>
-              {formatOwnerDateTime(detail.confirmed_at || detail.created_at, locale)}
+              {formatOwnerDateTime(detailOwnership.created_at, locale)}
             </p>
-            {detail.status === 'pending' && canManage ? (
+            {detailOwnership.submitted_by_email ? (
+              <p>
+                <span className="text-secondary">{t('xfer.currentAccessEmail')}: </span>
+                {detailOwnership.submitted_by_email}
+              </p>
+            ) : null}
+            {detailOwnership.note ? (
+              <p className="text-secondary whitespace-pre-wrap">{detailOwnership.note}</p>
+            ) : null}
+            {ownershipFilterBucket(detailOwnership.status) === 'pending' && canManage ? (
+              <label className="grid gap-1 text-secondary">
+                {t('xfer.rejectReasonPrompt')}
+                <textarea
+                  className={adminFieldClass}
+                  rows={2}
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                />
+              </label>
+            ) : null}
+          </div>
+        ) : detailAccess ? (
+          <div className="space-y-3 text-sm">
+            <p>
+              <span className="text-secondary">{t('admin.aptLabel')}: </span>
+              {(() => {
+                const prop = properties.find((p) => p.id === detailAccess.property_id);
+                return prop
+                  ? formatPropertyIdentity(prop, t)
+                  : propertyLabel(detailAccess.property_id);
+              })()}
+            </p>
+            <p>
+              <span className="text-secondary">{t('xfer.colTransfer')}: </span>
+              {(detailAccess.old_email || '—') + ' → ' + detailAccess.new_email}
+            </p>
+            <p>
+              <span className="text-secondary">{t('admin.status')}: </span>
+              {statusLabel(detailAccess.status)}
+            </p>
+            <p>
+              <span className="text-secondary">{t('xfer.colDate')}: </span>
+              {formatOwnerDateTime(detailAccess.confirmed_at || detailAccess.created_at, locale)}
+            </p>
+            {detailAccess.status === 'pending' && canManage ? (
               <label className="grid gap-1 text-secondary">
                 {t('xfer.attestNote')}
                 <textarea

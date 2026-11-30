@@ -58,6 +58,7 @@ export function AdminElectricityReadingsRegister({
   onOpenSubmit,
   onSubmitReading,
   listScrollRef,
+  hideOwnerSearch = false,
 }: {
   supabase: SupabaseClient<Database>;
   properties: PropertyOption[];
@@ -69,6 +70,7 @@ export function AdminElectricityReadingsRegister({
   onOpenSubmit: () => void;
   onSubmitReading: (row: ElectricityReadingRegisterRow, rowEl: HTMLElement | null) => void;
   listScrollRef?: React.MutableRefObject<HTMLDivElement | null>;
+  hideOwnerSearch?: boolean;
 }) {
   const { t, locale } = useI18n();
   const [filters, setFilters] = useState<ElectricityReadingRegisterFilters>(() => {
@@ -167,7 +169,10 @@ export function AdminElectricityReadingsRegister({
     () => listBlocksFromProperties(properties, filters.section),
     [properties, filters.section],
   );
-  const visible = useMemo(() => filterElectricityReadingRegisterRows(rows, filters), [rows, filters]);
+  const visible = useMemo(
+    () => filterElectricityReadingRegisterRows(rows, filters, { hideOwnerSearch }),
+    [rows, filters, hideOwnerSearch],
+  );
   const stats = useMemo(() => countElectricityReadingRegisterStats(visible), [visible]);
   const filtersActive = electricityReadingFiltersActive(filters);
   const countLabel =
@@ -224,7 +229,9 @@ export function AdminElectricityReadingsRegister({
         search={{
           value: filters.query,
           onChange: (query) => patchFilters({ query }),
-          placeholder: t('admin.elReadingsSearchPh'),
+          placeholder: t(
+            hideOwnerSearch ? 'admin.engineerReadingsSearchPh' : 'admin.elReadingsSearchPh',
+          ),
         }}
         section={{
           value: filters.section,

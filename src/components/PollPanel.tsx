@@ -89,7 +89,10 @@ export function PollDetails({
       </div>
       {(decision !== 'идёт' || tally.accepted) && (
         <div className="text-xs text-muted">
-          {t('poll.stats', { voted: tally.votedWeight.toFixed(1), total: tally.total.toFixed(1) })}
+          {t('poll.stats', {
+            voted: tally.votedWeight.toFixed(1),
+            total: String(Math.round(tally.total)),
+          })}
         </div>
       )}
     </div>
@@ -134,7 +137,10 @@ export function PollOptionBars({
               <span>{row.option.label}</span>
               {showStats && (
                 <span className="text-xs text-muted">
-                  {row.weight.toFixed(1)} {t('common.sqm')} · {row.pctOfTotal.toFixed(1)}% · {row.apartments} {t('common.apt')}
+                  {row.pctOfTotal.toFixed(1)}%
+                  {row.apartments > 0
+                    ? ` · ${row.apartments} ${t('common.apt')}`
+                    : ''}
                 </span>
               )}
             </div>
@@ -168,7 +174,7 @@ export function PollOptionBars({
             type="button"
             disabled={disabled}
             onClick={() => onVote(row.option.id)}
-            className={`w-full text-left rounded-lg border px-3 py-2 transition-colors ${
+            className={`min-h-11 w-full scroll-mt-24 rounded-lg border px-3 py-2.5 text-left transition-colors ${
               selected
                 ? 'border-accent/30 bg-accent-bg text-accent'
                 : 'border-border bg-surface-secondary text-secondary hover:border-border-strong'

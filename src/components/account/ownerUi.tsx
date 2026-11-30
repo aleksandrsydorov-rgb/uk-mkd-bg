@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
@@ -65,9 +65,18 @@ export function EmptyState({
   );
 }
 
-export function CompactCard({ children, className = '' }: { children: ReactNode; className?: string }) {
+export function CompactCard({
+  children,
+  className = '',
+  ...rest
+}: {
+  children: ReactNode;
+  className?: string;
+} & HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={`rounded-xl border border-border bg-surface px-4 py-3 ${className}`}>{children}</div>
+    <div className={`rounded-xl border border-border bg-surface px-4 py-3 ${className}`} {...rest}>
+      {children}
+    </div>
   );
 }
 
@@ -88,18 +97,20 @@ export function OwnerWorkPanel({
 }) {
   return (
     <div
-      className={`overflow-hidden rounded-2xl border border-border bg-surface ${
-        fillHeight ? 'flex min-h-0 flex-1 flex-col' : ''
+      className={`rounded-2xl border border-border bg-surface ${
+        /* overflow-hidden only when filling viewport — otherwise it clips tall polls/forms
+           inside a short window (Windows 125–200% scale) before the outer scroller grows. */
+        fillHeight ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'min-w-0'
       } ${className}`}
     >
       {tabs ? (
-        <div className={`shrink-0 px-3 pt-3 sm:px-4 sm:pt-4`}>{tabs}</div>
+        <div className="shrink-0 px-3 pt-2 sm:px-4 sm:pt-3 max-[640px]:pt-2">{tabs}</div>
       ) : null}
       {/* Same horizontal inset for every tab; gap below tabs replaces the old border-b rule. */}
       <div
-        className={`px-3 sm:px-5 ${tabs ? 'pb-4 pt-3 sm:pb-5 sm:pt-4' : 'py-4 sm:py-5'} ${
-          fillHeight ? 'flex min-h-0 flex-1 flex-col' : ''
-        }`}
+        className={`min-w-0 px-3 sm:px-5 ${
+          tabs ? 'pb-3 pt-2 sm:pb-5 sm:pt-4 max-[640px]:pb-3' : 'py-3 sm:py-5 max-[640px]:py-3'
+        } ${fillHeight ? 'flex min-h-0 flex-1 flex-col' : ''}`}
       >
         {children}
       </div>

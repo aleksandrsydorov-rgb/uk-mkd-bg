@@ -61,6 +61,7 @@ export function AdminEngineerExpenses({
   sessionEmail,
   initialWorkOrderId = null,
   openFormOnMount = false,
+  onReturnToTask,
 }: {
   supabase: SupabaseClient<Database>;
   properties?: PropertyIdentityFields[];
@@ -68,6 +69,8 @@ export function AdminEngineerExpenses({
   sessionEmail: string;
   initialWorkOrderId?: string | null;
   openFormOnMount?: boolean;
+  /** After saving an expense linked to a work order, return to that task. */
+  onReturnToTask?: (workOrderId: string) => void;
 }) {
   const { t } = useI18n();
   const [rows, setRows] = useState<UkExpense[]>([]);
@@ -252,9 +255,14 @@ export function AdminEngineerExpenses({
         if (rpcErr) throw rpcErr;
         setOk(t('admin.engExpSubmitOk'));
       }
+      const linkedWo = String(workOrderId || initialWorkOrderId || '').trim();
       setShowForm(false);
       resetForm();
       await load();
+      if (linkedWo && onReturnToTask) {
+        onReturnToTask(linkedWo);
+        return;
+      }
     } catch (err: unknown) {
       if (uploaded.length > 0) {
         await supabase.storage.from(EXPENSE_RECEIPTS_BUCKET).remove(uploaded).catch(() => undefined);

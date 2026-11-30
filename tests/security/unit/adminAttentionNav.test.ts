@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ADMIN_ATTENTION_TARGETS,
+  adminNavBadgeCount,
+  adminNavGroupBadgeCount,
+  adminNavGroupBadgeIsChatTone,
+  assertPollBadgeNotOnMeetingsOrDocs,
+} from '@/lib/adminAttentionNav';
+
+describe('adminAttentionNav', () => {
+  it('routes open polls to опросы, never собрания/документы', () => {
+    expect(ADMIN_ATTENTION_TARGETS.open_poll.section).toBe('опросы');
+    expect(assertPollBadgeNotOnMeetingsOrDocs()).toBe(true);
+  });
+
+  it('computes leaf badges without leaking polls onto meetings', () => {
+    const counts = {
+      pendingTransfers: 2,
+      openPolls: 4,
+      unreadChats: 1,
+      newRequests: 3,
+      pendingExpenses: 5,
+    };
+    expect(adminNavBadgeCount('опросы', counts)).toBe(4);
+    expect(adminNavBadgeCount('собрания', counts)).toBe(0);
+    expect(adminNavBadgeCount('документы', counts)).toBe(0);
+    expect(adminNavBadgeCount('чат', counts)).toBe(1);
+    expect(adminNavBadgeCount('заявки', counts)).toBe(3);
+    expect(adminNavBadgeCount('смены', counts)).toBe(2);
+    expect(adminNavBadgeCount('расходы', counts)).toBe(5);
+  });
+
+  it('sums group badges from leaves (polls+chat → 2) and hides empty groups', () => {
+    const counts = {
+      pendingTransfers: 0,
+      openPolls: 1,
+      unreadChats: 1,
+      newRequests: 0,
+      pendingExpenses: 0,
+    };
+    const comms = ['объявления', 'опросы', 'чат'] as const;
+    expect(adminNavGroupBadgeCount(comms, counts)).toBe(2);
+    expect(adminNavGroupBadgeIsChatTone(comms, counts)).toBe(false);
+
+    expect(adminNavGroupBadgeCount(comms, { ...counts, openPolls: 0 })).toBe(1);
+    expect(adminNavGroupBadgeIsChatTone(comms, { ...counts, openPolls: 0 })).toBe(true);
+
+    expect(adminNavGroupBadgeCount(comms, { ...counts, openPolls: 0, unreadChats: 0 })).toBe(0);
+    expect(adminNavGroupBadgeCount(['объявления', 'собрания'], counts)).toBe(0);
+    // Same leaf twice in one group must not double-count.
+    expect(adminNavGroupBadgeCount(['чат', 'чат', 'опросы'], counts)).toBe(2);
+  });
+});

@@ -107,7 +107,8 @@ export function OwnerOverview({
   onOpenFinance: (tab: FinanceTab) => void;
   onOpenMeters: (tab: MeterTab) => void;
   onOpenApartment?: () => void;
-  onOpenPolls: () => void;
+  /** Opens Связь и новости → Опросы; optional poll id expands that card. */
+  onOpenPolls: (pollId?: number) => void;
   onOpenAnnouncements?: () => void;
   onOpenRequests: () => void;
   onOpenChat: () => void;
@@ -298,47 +299,8 @@ export function OwnerOverview({
       .slice(0, 3);
   }, [announcements]);
 
+  // Debt amounts live only in finance cards (once). Attention = actionable items.
   const attention: Array<{ key: string; title: string; detail: string; onClick: () => void }> = [];
-  if (showSupport && supportDebt > 0) {
-    attention.push({
-      key: 'support',
-      title: t('account.financeTabSupport'),
-      detail: t('account.overviewDebt', { n: supportDebt.toFixed(2) }),
-      onClick: () => onOpenFinance('support'),
-    });
-  }
-  if (showWater && waterDebt != null && waterDebt > 0) {
-    attention.push({
-      key: 'water',
-      title: t('account.financeTabWater'),
-      detail: t('account.overviewDebt', { n: waterDebt.toFixed(2) }),
-      onClick: () => onOpenFinance('water'),
-    });
-  }
-  if (showElectricity && electricityDebt != null && electricityDebt > 0) {
-    attention.push({
-      key: 'electricity',
-      title: t('account.financeTabElectricity'),
-      detail: t('account.overviewDebt', { n: electricityDebt.toFixed(2) }),
-      onClick: () => onOpenFinance('electricity'),
-    });
-  }
-  if (showCapital && capitalDebt != null && capitalDebt > 0) {
-    attention.push({
-      key: 'capital',
-      title: t('account.financeTabCapital'),
-      detail: t('account.overviewDebt', { n: capitalDebt.toFixed(2) }),
-      onClick: () => onOpenFinance('capital'),
-    });
-  }
-  if (showInternet && internetDebt != null && internetDebt > 0) {
-    attention.push({
-      key: 'internet',
-      title: t('account.financeTabInternet'),
-      detail: t('account.overviewDebt', { n: internetDebt.toFixed(2) }),
-      onClick: () => onOpenFinance('internet'),
-    });
-  }
   if (showWater && !extrasLoading && !waterMeter) {
     attention.push({
       key: 'no-water-meter',
@@ -361,7 +323,7 @@ export function OwnerOverview({
         key: `poll-${poll.id}`,
         title: poll.title?.trim() || t('account.polls'),
         detail: t('account.pollNotVoted'),
-        onClick: onOpenPolls,
+        onClick: () => onOpenPolls(poll.id),
       });
     }
   }
@@ -473,7 +435,14 @@ export function OwnerOverview({
               {financeCards.map((card) => {
                 const debtHighlight = card.amountClass === 'text-danger';
                 return (
-                  <button key={card.key} type="button" onClick={card.onClick} className={rowBtn}>
+                  <button
+                    key={card.key}
+                    type="button"
+                    onClick={card.onClick}
+                    className={`${rowBtn} ${
+                      debtHighlight ? 'bg-danger-bg/70 hover:bg-danger-bg' : ''
+                    }`}
+                  >
                     <span
                       className={`w-0.5 shrink-0 self-stretch rounded-full ${
                         debtHighlight ? 'bg-danger' : 'bg-border'
@@ -510,7 +479,12 @@ export function OwnerOverview({
           {attention.length > 0 ? (
             <div className="divide-y divide-border">
               {attention.map((item) => (
-                <button key={item.key} type="button" onClick={item.onClick} className={rowBtn}>
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={item.onClick}
+                  className={`${rowBtn} bg-warning-bg/50 hover:bg-warning-bg`}
+                >
                   <span className="w-0.5 shrink-0 self-stretch rounded-full bg-warning" aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium text-foreground">{item.title}</span>
@@ -533,7 +507,7 @@ export function OwnerOverview({
         {showPolls ? (
           <button
             type="button"
-            onClick={onOpenPolls}
+            onClick={() => onOpenPolls()}
             className="flex min-h-[7rem] flex-col rounded-xl border border-border bg-background px-3 py-3 text-left transition hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
           >
             <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted">

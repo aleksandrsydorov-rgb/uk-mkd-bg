@@ -39,7 +39,9 @@ export type EmailEventDefinition = {
     | 'pkg_xfer'
     | 'meeting'
     | 'email_test'
-    | 'system';
+    | 'system'
+    | 'staff_invite'
+    | 'auth';
   templateKey: string;
   importance: NotificationImportance;
   delivery: NotificationDeliveryHint;
@@ -404,6 +406,20 @@ export const EMAIL_EVENT_CATALOG: readonly EmailEventDefinition[] = [
     notes: 'Assigned staff only — not every stock movement.',
   },
 
+  {
+    eventKey: 'staff_invite',
+    moduleKey: 'staff_invite',
+    emailModuleKey: 'staff_invite',
+    templateKey: 'staff_invite',
+    importance: 'security_mandatory',
+    delivery: 'immediate',
+    recipientKind: 'staff_admins',
+    producerStatus: 'wired',
+    defaultEnabled: true,
+    access: 'book_admin',
+    notes: 'Staff workplace password invite — no app registration required.',
+  },
+
   // ——— Admin test ———
   {
     eventKey: 'email_test',
@@ -543,6 +559,9 @@ export function resolveEventKeyFromEnqueue(opts: {
   }
   if (opts.moduleKey === 'email_test' || template.startsWith('email_test')) {
     return 'email_test';
+  }
+  if (template === 'staff_invite' || opts.moduleKey === 'staff_invite') {
+    return 'staff_invite';
   }
   if (BY_KEY.has(template)) return template;
   return null;

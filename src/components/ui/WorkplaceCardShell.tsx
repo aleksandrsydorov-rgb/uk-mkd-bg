@@ -303,13 +303,13 @@ export function WorkplaceCardShell({
               bodyRefInner.current = node;
               if (bodyRefProp) bodyRefProp.current = node;
             }}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 md:px-5"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-pb-8 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-5 md:pb-4"
             data-workplace-body="true"
           >
             {children}
           </div>
           {footer ? (
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 md:px-5">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5 md:pb-3">
               {footer}
             </div>
           ) : null}

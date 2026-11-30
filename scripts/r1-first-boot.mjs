@@ -11,30 +11,25 @@
  * Invitation delivery uses Supabase Auth SMTP (inviteUserByEmail), NOT AMADEUS Email Core.
  * Invitation URLs / token_hash are never printed or written to disk.
  *
- * Usage:
- *   node scripts/r1-first-boot.mjs status
- *   node scripts/r1-first-boot.mjs smtp-preflight [--base-url <url>] [--confirm-project <id>]
- *   node scripts/r1-first-boot.mjs provision --email a@b.c --base-url http://127.0.0.1:3085 --confirm-project <id> [--display-name "Admin"]
- *   node scripts/r1-first-boot.mjs resend --base-url http://127.0.0.1:3085
+ * Usage (release package ships a self-contained bundle — no npm install on VPS):
+ *   node bin/r1-first-boot.mjs status
+ *   node bin/r1-first-boot.mjs smtp-preflight [--base-url <url>] [--confirm-project <id>]
+ *   node bin/r1-first-boot.mjs provision --email a@b.c --base-url https://check.amadeus11.online --confirm-project <id> [--display-name "Admin"]
+ *   node bin/r1-first-boot.mjs resend --base-url https://check.amadeus11.online
  */
 
 import { createClient } from '@supabase/supabase-js';
 import { randomBytes } from 'node:crypto';
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const inviteHelpers = await import(
-  pathToFileURL(resolve(__dirname, 'lib/firstBootInvite.mjs')).href
-);
+import { resolve } from 'node:path';
+import * as inviteHelpers from './lib/firstBootInvite.mjs';
 
 function usage(exitCode = 1) {
   console.error(`Usage:
-  node scripts/r1-first-boot.mjs status
-  node scripts/r1-first-boot.mjs smtp-preflight [--base-url <url>] [--confirm-project <id>]
-  node scripts/r1-first-boot.mjs provision --email <email> --base-url <url> --confirm-project <id> [--display-name <name>] [--token-file <path>]
-  node scripts/r1-first-boot.mjs resend --base-url <url> [--token-file <path>]
+  node bin/r1-first-boot.mjs status
+  node bin/r1-first-boot.mjs smtp-preflight [--base-url <url>] [--confirm-project <id>]
+  node bin/r1-first-boot.mjs provision --email <email> --base-url <url> --confirm-project <id> [--display-name <name>] [--token-file <path>]
+  node bin/r1-first-boot.mjs resend --base-url <url> [--token-file <path>]
 `);
   process.exit(exitCode);
 }
@@ -618,7 +613,7 @@ async function cmdResend(args) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const cmd = args._[0];
-  if (!cmd || cmd === 'help' || args.help) usage(cmd === 'help' ? 0 : 1);
+  if (!cmd || cmd === 'help' || args.help) usage(cmd === 'help' || args.help ? 0 : 1);
   try {
     if (cmd === 'status') await cmdStatus();
     else if (cmd === 'smtp-preflight') await cmdSmtpPreflight(args);

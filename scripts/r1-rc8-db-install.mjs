@@ -11,7 +11,7 @@
  * Usage:
  *   node r1-rc8-db-install.mjs --env-file /etc/amadeus11/rc8-db-install.env \
  *     --confirm-project <ref> [--bundle-root <dir>] [--require-path-psql]
- *   … --verify-only | --preflight-only
+ *   … --verify-only | --preflight-only | --dry-bind-check
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -20,7 +20,11 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = join(SCRIPT_DIR, '..');
-const FORBIDDEN_PROJECT_REFS = new Set(['klowacuvufknbrkayjhz']);
+const FORBIDDEN_PROJECT_REFS = new Set([
+  'klowacuvufknbrkayjhz',
+  // Existing TEST / prior complexes — never reuse for a fresh universal install.
+  'rkiahcmemyocoyznfohc',
+]);
 const EXPECTED_PRIVATE_BUCKETS = [
   'request-photos',
   'chat-files',
@@ -43,6 +47,7 @@ Options:
   --bundle-root <dir>
   --verify-only
   --preflight-only
+  --dry-bind-check   (validate CONFIRM_PROJECT + pooler/user/password source; no DB I/O)
   --require-path-psql   Refuse PSQL_DOCKER_CONTAINER; use host PATH psql only (VPS path)
   --help`);
 }
@@ -54,6 +59,7 @@ function parseArgs(argv) {
     bundleRoot: null,
     verifyOnly: false,
     preflightOnly: false,
+    dryBindCheck: false,
     requirePathPsql: false,
     help: false,
   };
@@ -62,6 +68,7 @@ function parseArgs(argv) {
     if (a === '--help' || a === '-h') out.help = true;
     else if (a === '--verify-only') out.verifyOnly = true;
     else if (a === '--preflight-only') out.preflightOnly = true;
+    else if (a === '--dry-bind-check') out.dryBindCheck = true;
     else if (a === '--require-path-psql') out.requirePathPsql = true;
     else if (a === '--env-file') out.envFile = argv[++i];
     else if (a === '--confirm-project') out.confirmProject = argv[++i];
@@ -599,7 +606,19 @@ function recordMigration(runner, conn, filePath, fileName) {
     fail(8, `Migration ${fileName} produced zero SQL statements for history`);
   }
 
-  // INSERT only — conflict means partial prior install; do not upsert blindly.
+  // Some legacy migration files used to self-insert their version. After SQL
+  // apply, skip a second INSERT when the row already exists (still fail if the
+  // apply itself failed — that path never reaches here).
+  const already = psqlScalar(
+    runner,
+    conn,
+    `select count(*)::text from supabase_migrations.schema_migrations where version='${version}'`,
+  );
+  if (already === '1') {
+    console.log(`  history already recorded for ${version} (skip installer INSERT)`);
+    return;
+  }
+
   const arraySql = statements.map((s, idx) => dollarQuote(`s${idx}`, s)).join(',\n  ');
   const insertSql = `-- record ${fileName} (Supabase CLI shape; no upsert)
 insert into supabase_migrations.schema_migrations (version, name, statements)
@@ -775,6 +794,20 @@ function main() {
   const envPath = isAbsolute(args.envFile) ? args.envFile : resolve(args.envFile);
   const env = loadEnvFile(envPath);
   const target = assertTargetProject(env, args.confirmProject || env.CONFIRM_PROJECT);
+
+  if (args.dryBindCheck) {
+    // No psql, no network. Confirms pooler/user/DATABASE_PASSWORD binding only.
+    if (String(env.DATABASE_PASSWORD || '').trim()) {
+      console.log('DRY_BIND_PASSWORD_SOURCE=DATABASE_PASSWORD');
+    } else {
+      console.log('DRY_BIND_PASSWORD_SOURCE=DATABASE_URL_USERINFO');
+    }
+    console.log(
+      `DRY_BIND_OK confirm=${target.confirm} db_host=${target.conn.host} db_port=${target.conn.port} db_user=${target.conn.user} (password not printed; no DB connection)`,
+    );
+    process.exit(0);
+  }
+
   const runner = resolvePsqlRunner(env, args.requirePathPsql);
   runPreflight(runner, target.conn);
 

@@ -45,8 +45,9 @@ export type OwnerFirstLoginLoad =
 async function userRpc(supabase: SupabaseClient, fn: string, args: Record<string, unknown>) {
   const { data: sessionData } = await supabase.auth.getSession();
   const token = sessionData.session?.access_token;
-  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').replace(/\/$/, '');
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
+  const { getSupabaseAnonKey, getSupabasePublicUrl } = await import('@/lib/supabase/env');
+  const url = getSupabasePublicUrl();
+  const key = getSupabaseAnonKey();
   if (!token || !url || !key) return { ok: false as const, data: null };
   const response = await fetch(`${url}/rest/v1/rpc/${fn}`, {
     method: 'POST',

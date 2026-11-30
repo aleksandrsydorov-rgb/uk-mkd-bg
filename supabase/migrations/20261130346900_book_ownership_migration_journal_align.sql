@@ -93,10 +93,7 @@ where not exists (
   where m.version = v.version
 );
 
-insert into supabase_migrations.schema_migrations (version, name, statements)
-select '20261130346900', 'book_ownership_migration_journal_align', array[]::text[]
-where not exists (
-  select 1 from supabase_migrations.schema_migrations where version = '20261130346900'
-);
+-- Do NOT self-insert 20261130346900: the empty-project installer records
+-- each file after apply. Self-insert caused duplicate-key on clean installs.
 
 commit;

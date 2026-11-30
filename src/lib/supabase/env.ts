@@ -1,52 +1,49 @@
 /**
- * Resolve Supabase URL/keys for server vs browser.
+ * Resolve Supabase URL/anon key for server vs browser.
  *
- * NEXT_PUBLIC_* must be referenced as literal `process.env.NEXT_PUBLIC_*`
- * property accesses so Next.js can inline them into the client bundle at
- * image build time. Dynamic `env[name]` / `env.NEXT_PUBLIC_*` via a passed
- * ProcessEnv object is NOT replaced and leaves the browser misconfigured.
- *
- * Server/runtime may override the URL with SUPABASE_URL so a container can
- * reach host-published local Supabase via host.docker.internal while the
- * browser still talks to 127.0.0.1.
+ * Universal images: public values come from AMADEUS_PUBLIC_* at container
+ * start (injected into the browser via window.__AMADEUS_PUBLIC__). Do not rely
+ * on build-time NEXT_PUBLIC_* for a specific complex.
  */
 
-function publicSupabaseUrl(): string {
-  return (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim().replace(/\/$/, '');
-}
-
-function publicAnonKey(): string {
-  return (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '').trim();
-}
-
-function serverSupabaseUrlOverride(): string {
-  return (process.env.SUPABASE_URL ?? '').trim().replace(/\/$/, '');
-}
+import {
+  assertServerPublicConfig,
+  readBrowserPublicConfig,
+  readServerPublicConfig,
+} from '@/lib/runtimePublicConfig';
 
 export function getSupabasePublicUrl(): string {
-  const serverUrl = serverSupabaseUrlOverride();
-  // Prefer server override only on the server (never expose SUPABASE_URL to client bundles).
-  if (typeof window === 'undefined' && serverUrl) return serverUrl;
-  return publicSupabaseUrl();
+  if (typeof window === 'undefined') {
+    const server = readServerPublicConfig();
+    // Prefer dedicated server override for container→host routing when set.
+    const override = (process.env.SUPABASE_URL ?? '').trim().replace(/\/$/, '');
+    if (override) return override;
+    return server.supabaseUrl;
+  }
+  return readBrowserPublicConfig().supabaseUrl;
 }
 
 export function getSupabaseAnonKey(): string {
-  return publicAnonKey();
+  if (typeof window === 'undefined') {
+    return readServerPublicConfig().anonKey;
+  }
+  return readBrowserPublicConfig().anonKey;
 }
 
 export function assertSupabasePublicEnv(): {
   url: string;
   anonKey: string;
 } {
-  const url = getSupabasePublicUrl();
-  const anonKey = getSupabaseAnonKey();
-  if (!url || !anonKey) {
+  if (typeof window === 'undefined') {
+    const cfg = assertServerPublicConfig();
+    const override = (process.env.SUPABASE_URL ?? '').trim().replace(/\/$/, '');
+    return { url: override || cfg.supabaseUrl, anonKey: cfg.anonKey };
+  }
+  const cfg = readBrowserPublicConfig();
+  if (!cfg.supabaseUrl || !cfg.anonKey) {
     throw new Error(
-      'Missing Supabase configuration: set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY' +
-        (typeof window === 'undefined'
-          ? ' (optional server override: SUPABASE_URL for container→host DB)'
-          : ''),
+      'Missing browser public Supabase config (window.__AMADEUS_PUBLIC__). Ensure the root layout injected AMADEUS_PUBLIC_* at runtime.',
     );
   }
-  return { url, anonKey };
+  return { url: cfg.supabaseUrl, anonKey: cfg.anonKey };
 }

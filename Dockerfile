@@ -1,6 +1,6 @@
-# AMADEUS 11 — Distribution Release 1.0 (local Docker RC)
-# Multi-stage production image. Supabase is external (not bundled).
-# NEXT_PUBLIC_* are build-args (per-installation browser config).
+# AMADEUS 11 — universal linux image (per-complex config at container start).
+# Public browser values: AMADEUS_PUBLIC_SUPABASE_URL / ANON_KEY / SITE_URL (runtime).
+# Do NOT bake a specific complex into NEXT_PUBLIC_* build-args.
 
 ARG NODE_VERSION=22
 
@@ -19,17 +19,13 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Public browser config baked into the client bundle for this installation image.
-ARG NEXT_PUBLIC_SUPABASE_URL
-ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
-ARG NEXT_PUBLIC_SITE_URL
-ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
-    NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY \
-    NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
+# Placeholders only so Next build can compile; runtime injection overrides via
+# window.__AMADEUS_PUBLIC__ + AMADEUS_PUBLIC_* env on the running container.
+ENV NEXT_PUBLIC_SUPABASE_URL=https://runtime-config.invalid \
+    NEXT_PUBLIC_SUPABASE_ANON_KEY=runtime-config-placeholder \
+    NEXT_PUBLIC_SITE_URL=https://runtime-config.invalid
 
-RUN test -n "$NEXT_PUBLIC_SUPABASE_URL" \
-  && test -n "$NEXT_PUBLIC_SUPABASE_ANON_KEY" \
-  && npm run build
+RUN npm run build
 
 # -----------------------------------------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim AS runner
@@ -54,5 +50,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD curl -fsS "http://127.0.0.1:${PORT}/api/health" || exit 1
 
-# PID 1 receives SIGTERM for graceful stop (Compose stop_grace_period).
 CMD ["node", "server.js"]

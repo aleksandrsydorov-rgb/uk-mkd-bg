@@ -1,18 +1,14 @@
 /**
  * Canonical public origin for this installation (one complex = one deploy).
  *
- * Configure per installation via NEXT_PUBLIC_SITE_URL (preferred) or
- * NEXT_PUBLIC_APP_URL. Example production: https://amadeus11.online
- *
- * IMPORTANT: Next.js only inlines *static* `process.env.NEXT_PUBLIC_*` access
- * into the client bundle. Never read these keys only via dynamic `env[name]`.
+ * Prefer AMADEUS_PUBLIC_SITE_URL at container runtime (universal image).
+ * NEXT_PUBLIC_SITE_URL / NEXT_PUBLIC_APP_URL remain local-dev fallbacks.
  */
+
+import { readBrowserPublicConfig, readServerPublicConfig } from '@/lib/runtimePublicConfig';
 
 type EnvProbe = Record<string, string | undefined>;
 
-/** Inlined by Next at build time for client + server. */
-const INLINE_SITE_URL = process.env.NEXT_PUBLIC_SITE_URL;
-const INLINE_APP_URL = process.env.NEXT_PUBLIC_APP_URL;
 const INLINE_VERCEL_ENV = process.env.NEXT_PUBLIC_VERCEL_ENV ?? process.env.VERCEL_ENV;
 const INLINE_VERCEL_URL = process.env.NEXT_PUBLIC_VERCEL_URL ?? process.env.VERCEL_URL;
 
@@ -47,10 +43,18 @@ function parseSiteUrl(raw: string | undefined | null): string | null {
   }
 }
 
+function runtimeSiteUrl(): string {
+  if (typeof window === 'undefined') {
+    return readServerPublicConfig().siteUrl;
+  }
+  return readBrowserPublicConfig().siteUrl;
+}
+
 function resolveEnv(override?: EnvProbe): EnvProbe {
+  const site = runtimeSiteUrl();
   return {
-    NEXT_PUBLIC_SITE_URL: INLINE_SITE_URL,
-    NEXT_PUBLIC_APP_URL: INLINE_APP_URL,
+    NEXT_PUBLIC_SITE_URL: site || undefined,
+    NEXT_PUBLIC_APP_URL: site || undefined,
     NEXT_PUBLIC_VERCEL_ENV: INLINE_VERCEL_ENV,
     VERCEL_ENV: INLINE_VERCEL_ENV,
     NEXT_PUBLIC_VERCEL_URL: INLINE_VERCEL_URL,
@@ -88,7 +92,7 @@ export function getPublicAppOrigin(
 
   if (isProductionDeploy(env)) {
     throw new Error(
-      'Missing NEXT_PUBLIC_SITE_URL for production invite/auth links'
+      'Missing AMADEUS_PUBLIC_SITE_URL (or NEXT_PUBLIC_SITE_URL) for production invite/auth links',
     );
   }
 

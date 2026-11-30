@@ -1,11 +1,12 @@
+import { getSupabaseAnonKey, getSupabasePublicUrl } from '@/lib/supabase/env';
 import { createClient } from '@/lib/supabase/server';
 
 export async function legalAdminServerCall(fn: string, args: Record<string, unknown>) {
   const supabase = await createClient();
   const { data: sessionData } = await supabase.auth.getSession();
   const token = sessionData.session?.access_token;
-  const url = (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').replace(/\/$/, '');
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
+  const url = getSupabasePublicUrl();
+  const key = getSupabaseAnonKey();
   if (!token || !url || !key) return { ok: false as const, status: 401 };
   const response = await fetch(`${url}/rest/v1/rpc/${fn}`, {
     method: 'POST',

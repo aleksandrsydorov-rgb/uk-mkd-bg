@@ -1,0 +1,33 @@
+import { NextResponse } from 'next/server';
+import { readServerPublicConfig } from '@/lib/runtimePublicConfig';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+/**
+ * Public-only complex config for operators / diagnostics.
+ * Never includes service_role, DB password, or mail secrets.
+ */
+export async function GET() {
+  const cfg = readServerPublicConfig();
+  if (!cfg.supabaseUrl || !cfg.anonKey) {
+    return NextResponse.json(
+      { ok: false, error: 'AMADEUS_PUBLIC_SUPABASE_URL / AMADEUS_PUBLIC_SUPABASE_ANON_KEY not set' },
+      { status: 503 },
+    );
+  }
+  let host: string | null = null;
+  try {
+    host = new URL(cfg.supabaseUrl).host;
+  } catch {
+    host = null;
+  }
+  return NextResponse.json({
+    ok: true,
+    supabase_url: cfg.supabaseUrl,
+    supabase_host: host,
+    // anon key is public by design (RLS); still only returned over the app origin.
+    anon_key: cfg.anonKey,
+    site_url: cfg.siteUrl || null,
+  });
+}

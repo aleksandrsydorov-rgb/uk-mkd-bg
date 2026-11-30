@@ -1,3 +1,5 @@
+import { getSupabaseAnonKey, getSupabasePublicUrl } from '@/lib/supabase/env';
+
 export type LegalSnapshot = {
   revision_id: string;
   text_id: string;
@@ -27,8 +29,8 @@ export type LegalArchiveItem = {
 };
 
 function supabaseRest(): { url: string; key: string } | null {
-  const url = (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').replace(/\/$/, '');
-  const key = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '').trim();
+  const url = getSupabasePublicUrl();
+  const key = getSupabaseAnonKey();
   if (!url || !key) return null;
   return { url, key };
 }

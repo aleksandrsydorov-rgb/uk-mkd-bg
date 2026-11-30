@@ -375,10 +375,6 @@ revoke all on function public.admin_save_property_book_card_owners(bigint, jsonb
 grant execute on function public.admin_save_property_book_card_owners(bigint, jsonb, integer) to authenticated;
 grant execute on function public.admin_save_property_book_card_owners(bigint, jsonb, integer) to service_role;
 
-insert into supabase_migrations.schema_migrations (version, name, statements)
-select '20261130347000', 'book_legacy_card_save_guards', array[]::text[]
-where not exists (
-  select 1 from supabase_migrations.schema_migrations where version = '20261130347000'
-);
+-- Journal row is written by the empty-project installer after this file applies.
 
 commit;

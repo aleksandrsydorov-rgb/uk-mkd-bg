@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { getSupabaseAnonKey, getSupabasePublicUrl } from '@/lib/supabase/env';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,8 +12,8 @@ export async function GET(_request: Request, context: { params: Promise<{ acknow
   const supabase = await createClient();
   const { data: sessionData } = await supabase.auth.getSession();
   const token = sessionData.session?.access_token;
-  const url = (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').replace(/\/$/, '');
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
+  const url = getSupabasePublicUrl();
+  const key = getSupabaseAnonKey();
   if (!token || !url || !key) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
 
   const response = await fetch(`${url}/rest/v1/rpc/portal_legal_my_snapshot`, {

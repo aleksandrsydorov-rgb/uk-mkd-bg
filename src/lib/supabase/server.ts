@@ -4,10 +4,11 @@ import type { Database } from '@/lib/database.types';
 import { assertSupabasePublicEnv } from '@/lib/supabase/env';
 
 export async function createClient() {
-  const { url, anonKey } = assertSupabasePublicEnv();
+  const { url, anonKey, cookieStorageKey } = assertSupabasePublicEnv();
   const cookieStore = await cookies();
 
   return createServerClient<Database>(url, anonKey, {
+    cookieOptions: { name: cookieStorageKey },
     cookies: {
       getAll() {
         return cookieStore.getAll();

@@ -28,11 +28,13 @@ export async function GET() {
     );
   }
 
+  // Browser-facing host (AMADEUS_PUBLIC_*) — must match what clients use.
+  // Server probe may use SUPABASE_URL (e.g. host.docker.internal) when that differs.
   const probeBase = (process.env.SUPABASE_URL ?? pub.supabaseUrl).replace(/\/$/, '');
   let supabaseReachable: boolean | null = null;
   let supabaseHost: string | null = null;
   try {
-    supabaseHost = new URL(probeBase).host;
+    supabaseHost = pub.supabaseUrl ? new URL(pub.supabaseUrl).host : new URL(probeBase).host;
   } catch {
     supabaseHost = null;
   }

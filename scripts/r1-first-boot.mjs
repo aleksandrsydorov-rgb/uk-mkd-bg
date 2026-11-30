@@ -147,10 +147,11 @@ async function assertBaseUrlMatchesAuthHost(baseUrl) {
     if (healthRes.ok) {
       const health = await healthRes.json();
       const reported = String(health.supabase_host || '').trim();
-      if (reported && reported !== expectedHost) {
-        fail(
-          9,
-          `base-url preflight FAIL: /api/health reports supabase_host=${reported} but installer SUPABASE_URL host is ${expectedHost}. Port ${origin} is likely serving a different installation (e.g. obsolete local Docker). Free the port or fix the SSH tunnel; do not open the invite yet.`,
+      // Universal images may probe via SUPABASE_URL (host.docker.internal) while
+      // browser AMADEUS_PUBLIC_* uses 127.0.0.1 — defer hard fail to public-config.
+      if (reported && reported.toLowerCase() !== expectedHost.toLowerCase()) {
+        console.log(
+          `BASE_URL_HEALTH warn: supabase_host=${reported} ≠ installer ${expectedHost} (will require /api/public-config match)`,
         );
       }
       if (health.email_sending_enabled === true) {
@@ -166,6 +167,42 @@ async function assertBaseUrlMatchesAuthHost(baseUrl) {
     console.log(`BASE_URL_HEALTH warn: ${err?.message || err}`);
   }
 
+  // Universal images inject Auth host via window.__AMADEUS_PUBLIC__ /api/public-config
+  // (not baked into JS chunks). Prefer those; fall back to chunk scan for legacy images.
+  let sawExpected = false;
+  const foreign = new Set();
+  let runtimeSource = null;
+
+  try {
+    const cfgRes = await fetch(`${origin}/api/public-config`, {
+      signal: AbortSignal.timeout(10000),
+    });
+    if (cfgRes.ok) {
+      const cfg = await cfgRes.json();
+      const cfgHost = String(cfg.supabase_host || '')
+        .trim()
+        .toLowerCase();
+      let fromUrl = '';
+      try {
+        fromUrl = cfg.supabase_url ? new URL(String(cfg.supabase_url)).host.toLowerCase() : '';
+      } catch {
+        fromUrl = '';
+      }
+      const host = cfgHost || fromUrl;
+      if (host === expectedHost.toLowerCase()) {
+        sawExpected = true;
+        runtimeSource = 'public-config';
+      } else if (host) {
+        fail(
+          9,
+          `base-url preflight FAIL: /api/public-config supabase_host=${host} but installer SUPABASE_URL host is ${expectedHost}. Port ${origin} is bound to a different Auth target.`,
+        );
+      }
+    }
+  } catch (err) {
+    console.log(`PUBLIC_CONFIG_PREFLIGHT warn: ${err?.message || err}`);
+  }
+
   let html;
   try {
     const res = await fetch(`${origin}/auth/callback`, {
@@ -179,33 +216,42 @@ async function assertBaseUrlMatchesAuthHost(baseUrl) {
   } catch (err) {
     fail(9, `base-url preflight: cannot reach ${origin} (${err?.message || err})`);
   }
+
+  if (html.includes('__AMADEUS_PUBLIC__') && html.includes(expectedHost)) {
+    sawExpected = true;
+    runtimeSource = runtimeSource || '__AMADEUS_PUBLIC__';
+  }
+
   const chunkPaths = [
     ...html.matchAll(/\/_next\/static(?:\/immutable)?\/chunks\/[^"'\s>]+\.js/g),
   ].map((m) => m[0]);
-  if (chunkPaths.length === 0) {
-    fail(9, 'base-url preflight: no /_next/static/chunks in callback HTML');
+  if (!sawExpected && chunkPaths.length === 0) {
+    fail(9, 'base-url preflight: no runtime public config and no /_next/static/chunks in callback HTML');
   }
-  let sawExpected = false;
-  const foreign = new Set();
-  for (const path of chunkPaths.slice(0, 12)) {
-    try {
-      const jsRes = await fetch(`${origin}${path}`, {
-        signal: AbortSignal.timeout(20000),
-      });
-      if (!jsRes.ok) continue;
-      const js = await jsRes.text();
-      if (js.includes(expectedHost)) sawExpected = true;
-      for (const m of js.matchAll(/https?:\/\/(?:127\.0\.0\.1|localhost):\d+/g)) {
-        foreign.add(m[0]);
+  if (!sawExpected) {
+    for (const path of chunkPaths.slice(0, 12)) {
+      try {
+        const jsRes = await fetch(`${origin}${path}`, {
+          signal: AbortSignal.timeout(20000),
+        });
+        if (!jsRes.ok) continue;
+        const js = await jsRes.text();
+        if (js.includes(expectedHost)) {
+          sawExpected = true;
+          runtimeSource = 'client-bundle';
+        }
+        for (const m of js.matchAll(/https?:\/\/(?:127\.0\.0\.1|localhost):\d+/g)) {
+          foreign.add(m[0]);
+        }
+      } catch {
+        /* try next chunk */
       }
-    } catch {
-      /* try next chunk */
     }
   }
   if (!sawExpected) {
     fail(
       9,
-      `base-url preflight FAIL: app at ${origin} client bundle does not reference Auth host ${expectedHost}. Another process may be bound to this port (e.g. local Docker RC). Fix the SSH tunnel / free the port before generating an invite.`,
+      `base-url preflight FAIL: app at ${origin} does not expose Auth host ${expectedHost} via public-config, __AMADEUS_PUBLIC__, or client bundle. Another process may be bound to this port.`,
     );
   }
   const badLocal = [...foreign].filter((h) => !h.includes(expectedHost));
@@ -214,7 +260,9 @@ async function assertBaseUrlMatchesAuthHost(baseUrl) {
       `BASE_URL_PREFLIGHT warn: bundle also mentions ${badLocal.join(', ')} (expected ${expectedHost})`,
     );
   }
-  console.log(`BASE_URL_PREFLIGHT ok=true origin=${origin} auth_host=${expectedHost}`);
+  console.log(
+    `BASE_URL_PREFLIGHT ok=true origin=${origin} auth_host=${expectedHost} source=${runtimeSource || 'unknown'}`,
+  );
 }
 
 /**

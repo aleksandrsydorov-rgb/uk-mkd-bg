@@ -165,7 +165,7 @@
     "supabase/migrations/20261130320800_r1_rc8_inventory_upsert_by_code.sql",
     "supabase/migrations/20261130320900_r1_rc8_poll_attachments_pdf.sql",
     "supabase/migrations/20261130321000_r1_rc8_payment_receipts.sql",
-    "supabase/migrations/20261130322000_r1_rc8_payment_receipt_void_all_modules.sql",
+    "supabase/migrations/20261130323000_r1_rc8_payment_receipt_void_all_modules.sql",
     "supabase/migrations/20261130323000_r1_rc8_payment_receipt_void_on_ledger_delete.sql",
     "supabase/migrations/20261130324000_r1_rc8_first_run_internet_before_tariffs_advance.sql",
     "supabase/migrations/20261130325000_r1_rc8_budget_plan_round_cents.sql",
@@ -320,7 +320,7 @@
   "excludeFromCompanion": [
     "00_preflight_refuse_populated.sql"
   ],
-  "expectedChronologicalMigrationCount": 322,
+  "expectedChronologicalMigrationCount": 323,
   "chronologicalMigrationTree": [
     "supabase/migrations/20260924160000_bulk_accrual_hotfix.sql",
     "supabase/migrations/20260924171500_general_meetings_rescheduled_from_meeting_id.sql",
@@ -643,13 +643,14 @@
     "supabase/migrations/20261130349700_fix_ideal_parts_milli_scale_section_v.sql",
     "supabase/migrations/20261130349710_uk_expense_client_budget_exclude.sql",
     "supabase/migrations/20261130349800_staff_invite_before_registration.sql",
-    "supabase/migrations/20261130349900_owner_budget_exclude_client_expenses.sql"
+    "supabase/migrations/20261130349900_owner_budget_exclude_client_expenses.sql",
+    "supabase/migrations/20261130350000_list_staff_with_activation_bigint_id.sql"
   ],
   "release": "1.0.0-rc8-cabinets-ux-d064383",
   "notes": [
     "Apply ALL supabase/migrations/*.sql in filename order after the package (or supabase migration up).",
     "Do NOT insert into schema_migrations unless the matching SQL file was actually applied successfully.",
-    "Post-apply verify: schema_migrations row count === expectedChronologicalMigrationCount (322 = full chronological tree through 20261130349900.",
+    "Post-apply verify: schema_migrations row count === expectedChronologicalMigrationCount (323 = full chronological tree through 20261130350000.",
     "UX additive after RC8: 109–115 are package stubs. Full SQL is chronological 20261129120000, 20261129130000, 20261129140000, 20261129150000, 20261129160000, 20261129170000, 20261129180000, in that order, after 20261125200000.",
     "chronologicalMigrationsPackaged lists release-critical files that must be present in the tree; chronologicalMigrationTree is the full ordered inventory.",
     "RC8 additive: 97_r1_rc8_restore_general_meeting.sql / 20261121120000 supersedes R1-MT-HIDE for general_meeting only; Rental stays excluded.",

@@ -13,11 +13,12 @@ import { isJwtSignatureUnverifiableError } from '@/lib/auth/jwtAuthErrors';
  * establish a fresh one. Never skips signature verification.
  */
 export async function updateSession(request: NextRequest) {
-  const { url, anonKey } = assertSupabasePublicEnv();
+  const { url, anonKey, cookieStorageKey } = assertSupabasePublicEnv();
 
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient<Database>(url, anonKey, {
+    cookieOptions: { name: cookieStorageKey },
     cookies: {
       getAll() {
         return request.cookies.getAll();

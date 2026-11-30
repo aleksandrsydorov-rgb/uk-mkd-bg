@@ -1,0 +1,66 @@
+# Universal AMADEUS 11 — per-complex runtime public config (no image rebuild).
+# App serves UI/API; amadeus11-email-worker drains email_outbox via POST /api/email/worker
+# (Lettermint send runs inside the app using the same host env).
+services:
+  amadeus11-app:
+    image: ${AMADEUS_APP_IMAGE:-amadeus11-app:1.0.0-rc8-universal}
+    ports:
+      - "127.0.0.1:${AMADEUS_HOST_PORT:-3081}:3000"
+    env_file:
+      - ${AMADEUS_ENV_FILE:-/etc/amadeus11/fresh-env}
+    environment:
+      AMADEUS_PUBLIC_SUPABASE_URL: ${AMADEUS_PUBLIC_SUPABASE_URL}
+      AMADEUS_PUBLIC_SUPABASE_ANON_KEY: ${AMADEUS_PUBLIC_SUPABASE_ANON_KEY}
+      AMADEUS_PUBLIC_SITE_URL: ${AMADEUS_PUBLIC_SITE_URL}
+      SUPABASE_URL: ${SUPABASE_URL}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      EMAIL_SENDING_ENABLED: ${EMAIL_SENDING_ENABLED:-false}
+      EMAIL_MAIL_PROVIDER: ${EMAIL_MAIL_PROVIDER:-lettermint}
+      EMAIL_WORKER_SECRET: ${EMAIL_WORKER_SECRET:-}
+      EMAIL_SETTINGS_ENCRYPTION_KEY: ${EMAIL_SETTINGS_ENCRYPTION_KEY:-}
+      LETTERMINT_PROJECT_TOKEN: ${LETTERMINT_PROJECT_TOKEN:-}
+      LETTERMINT_WEBHOOK_SECRET: ${LETTERMINT_WEBHOOK_SECRET:-}
+      EMAIL_ALLOW_LOCALHOST_INVITES: ${EMAIL_ALLOW_LOCALHOST_INVITES:-false}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+  # Outbox drain ~every minute. Does not hold Lettermint secrets itself —
+  # it authenticates to the app; the app claims email_outbox and calls Lettermint.
+  amadeus11-email-worker:
+    image: curlimages/curl:8.5.0
+    restart: unless-stopped
+    depends_on:
+      amadeus11-app:
+        condition: service_healthy
+    env_file:
+      - ${AMADEUS_ENV_FILE:-/etc/amadeus11/fresh-env}
+    environment:
+      EMAIL_WORKER_SECRET: ${EMAIL_WORKER_SECRET:-}
+      EMAIL_WORKER_URL: ${EMAIL_WORKER_URL:-http://amadeus11-app:3000/api/email/worker}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        echo "email-worker loop starting"
+        while true; do
+          if [ -n "$${EMAIL_WORKER_SECRET}" ]; then
+            curl -fsS --max-time 30 -w "\n" -X POST \
+              -H "Authorization: Bearer $${EMAIL_WORKER_SECRET}" \
+              -H "Content-Type: application/json" \
+              -d "{}" \
+              "$${EMAIL_WORKER_URL}" \
+              || echo "email-worker tick failed"
+          else
+            echo "EMAIL_WORKER_SECRET missing — skip"
+          fi
+          sleep 60
+        done
+    security_opt:
+      - no-new-privileges:true

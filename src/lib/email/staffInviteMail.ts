@@ -191,9 +191,9 @@ export async function deliverStaffInviteMail(
           ? 'email'
           : delivery === 'failed'
             ? 'failed'
-            : delivery === 'local_sink'
-              ? 'local_sink'
-              : 'copy_link',
+            : delivery === 'copy_link'
+              ? 'copy_link'
+              : 'local_sink',
       p_delivery_error: err ?? null,
     });
   } catch {

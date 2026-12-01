@@ -249,6 +249,7 @@ export type AdminRpcErrorKey =
   | 'admin.errNoTariff'
   | 'admin.errCapitalTariff'
   | 'admin.errInternetTariff'
+  | 'admin.errInternetOpening'
   | 'admin.errInternetBusy'
   | 'admin.errInternetNotActive'
   | 'admin.errInternetPeriod'

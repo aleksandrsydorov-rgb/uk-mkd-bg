@@ -297,7 +297,7 @@ import { getModuleAdapter } from '@/lib/moduleCore/registry';
 import { bootstrapModuleSetupAdapters } from '@/lib/moduleCore/bootstrap';
 import { canSeeInternetAdmin } from '@/lib/internet';
 import { canSeeServiceLockAdmin } from '@/lib/serviceLock';
-import { canSeeSecurityAdmin } from '@/lib/security';
+import { canSeeSecurityAdmin, isGuardRole } from '@/lib/security';
 import { canSeeCleaningAdmin } from '@/lib/cleaning';
 import {
   emptyInventoryStaffCapabilities,
@@ -1543,18 +1543,15 @@ function AdminPortal() {
 
         const access = await resolveAccess(email, supabase);
         if (cancelled) return;
-        if (!access.isStaff) {
+        if (!access.isStaff || access.staff?.active !== true) {
           router.replace(access.isOwner || access.isGuest ? '/account' : '/');
           return;
         }
-        if (!canAccessUkWorkplace(access)) {
-          router.replace(
-            canAccessGuardWorkplace(access)
-              ? '/guard'
-              : access.isOwner || access.isGuest
-                ? '/account'
-                : '/',
-          );
+        // Pure guard (primary охрана, no UK secondary) → /guard.
+        // Any other active staff (admin/engineer/…) enters /admin — same as pre-dual-role gate.
+        const ukWorkplace = canAccessUkWorkplace(access);
+        if (isGuardRole(access.staff?.role) && !ukWorkplace) {
+          router.replace('/guard');
           return;
         }
         setSessionEmail(email);

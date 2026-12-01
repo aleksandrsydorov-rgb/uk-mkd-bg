@@ -174,10 +174,12 @@ export async function resolveAccess(
     loadGuestProperties(supabase),
   ]);
 
+  // Base staff columns first — never block login if secondary_roles is missing
+  // (schema cache lag) or optional enrichment fails.
   let staff: StaffRecord | null = null;
   const staffRes = await supabase
     .from('staff')
-    .select('id, name, role, phone, active, email, secondary_roles')
+    .select('id, name, role, phone, active, email')
     .ilike('email', escapeIlike(email))
     .limit(5);
 
@@ -188,28 +190,32 @@ export async function resolveAccess(
       staffRes.error.code === '42P01' ||
       staffRes.error.code === 'PGRST205' ||
       staffMessage.includes('does not exist');
-    if (isMissingColumn(staffRes.error, 'secondary_roles')) {
-      const fallback = await supabase
-        .from('staff')
-        .select('id, name, role, phone, active, email')
-        .ilike('email', escapeIlike(email))
-        .limit(5);
-      if (fallback.error) {
-        if (!staffMissing) throw new Error(errorMessage(fallback.error));
-      } else {
-        const rows = (fallback.data as StaffRecord[]) ?? [];
-        staff = rows.find((s) => s.active === true) ?? null;
-        if (staff) staff = { ...staff, secondary_roles: [] };
-      }
-    } else if (!staffMissing) {
-      throw new Error(errorMessage(staffRes.error));
-    }
+    if (!staffMissing) throw new Error(errorMessage(staffRes.error));
   } else {
-    const rows = ((staffRes.data as StaffRecord[]) ?? []).map((row) => ({
-      ...row,
-      secondary_roles: parseSecondaryRoles(row.secondary_roles),
-    }));
+    const rows = (staffRes.data as StaffRecord[]) ?? [];
     staff = rows.find((s) => s.active === true) ?? null;
+    if (staff) staff = { ...staff, secondary_roles: [] };
+  }
+
+  if (staff?.id != null) {
+    try {
+      const secRes = await supabase
+        .from('staff')
+        .select('secondary_roles')
+        .eq('id', staff.id)
+        .limit(1)
+        .maybeSingle();
+      if (!secRes.error) {
+        staff = {
+          ...staff,
+          secondary_roles: parseSecondaryRoles(
+            (secRes.data as { secondary_roles?: unknown } | null)?.secondary_roles,
+          ),
+        };
+      }
+    } catch {
+      // optional column / cache lag — keep empty secondary_roles
+    }
   }
 
   return {

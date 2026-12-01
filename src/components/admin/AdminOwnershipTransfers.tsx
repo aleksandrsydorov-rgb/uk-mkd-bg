@@ -179,6 +179,8 @@ export function AdminOwnershipTransfers({
     setLoading(true);
     setError(null);
     try {
+      // Load ownership transfers independently so a Book/access failure cannot hide
+      // owner-submitted «смена собственника» rows (highest-priority queue).
       const [chRes, ownRes, invRes, trRes] = await Promise.all([
         supabase
           .from('property_owner_access_email_changes')
@@ -206,64 +208,80 @@ export function AdminOwnershipTransfers({
           .order('created_at', { ascending: false })
           .limit(500),
       ]);
-      if (chRes.error) throw chRes.error;
-      if (ownRes.error) throw ownRes.error;
-      if (invRes.error) throw invRes.error;
-      if (trRes.error) throw trRes.error;
-      setOwnershipChanges(
-        (trRes.data ?? []).map((r) => ({
-          id: Number(r.id),
-          property_id: Number(r.property_id),
-          status: String(r.status),
-          from_owner_name: r.from_owner_name != null ? String(r.from_owner_name) : null,
-          from_owner_email: r.from_owner_email != null ? String(r.from_owner_email) : null,
-          to_owner_name: String(r.to_owner_name ?? ''),
-          to_owner_email: String(r.to_owner_email ?? ''),
-          submitted_by_email: r.submitted_by_email != null ? String(r.submitted_by_email) : null,
-          note: r.note != null ? String(r.note) : null,
-          created_at: String(r.created_at),
-          reject_reason: r.reject_reason != null ? String(r.reject_reason) : null,
-        })),
-      );
-      setChanges(
-        (chRes.data ?? []).map((r) => ({
-          id: Number(r.id),
-          property_id: Number(r.property_id),
-          registry_people_id: Number(r.registry_people_id),
-          old_email: r.old_email != null ? String(r.old_email) : null,
-          new_email: String(r.new_email),
-          status: String(r.status),
-          initiated_by_email: String(r.initiated_by_email ?? ''),
-          note: r.note != null ? String(r.note) : null,
-          confirmed_at: r.confirmed_at != null ? String(r.confirmed_at) : null,
-          created_at: String(r.created_at),
-          access_switched_at: r.access_switched_at != null ? String(r.access_switched_at) : null,
-        })),
-      );
-      setOwners(
-        (ownRes.data ?? []).map((r) => ({
-          id: Number(r.id),
-          property_id: Number(r.property_id),
-          email: r.email != null ? String(r.email) : null,
-          first_name: r.first_name != null ? String(r.first_name) : null,
-          middle_name: r.middle_name != null ? String(r.middle_name) : null,
-          last_name: r.last_name != null ? String(r.last_name) : null,
-          entity_name: r.entity_name != null ? String(r.entity_name) : null,
-          entity_kind: r.entity_kind != null ? String(r.entity_kind) : null,
-          voting_eligible: r.voting_eligible == null ? null : Boolean(r.voting_eligible),
-        })),
-      );
-      setInvites(
-        ((invRes.data as unknown as Array<Record<string, unknown>> | null) ?? []).map((r) => ({
-          id: String(r.id),
-          property_id: Number(r.property_id),
-          email: String(r.email).toLowerCase(),
-          status: String(r.status),
-          registry_people_id: r.registry_people_id != null ? Number(r.registry_people_id) : null,
-          delivery_status: r.delivery_status != null ? String(r.delivery_status) : null,
-          created_at: String(r.created_at),
-        })),
-      );
+
+      if (trRes.error) {
+        setOwnershipChanges([]);
+        setError(toUserFacingMessage(trRes.error, t, { fallback: t('xfer.errLoadOwnership') }));
+      } else {
+        setOwnershipChanges(
+          (trRes.data ?? []).map((r) => ({
+            id: Number(r.id),
+            property_id: Number(r.property_id),
+            status: String(r.status),
+            from_owner_name: r.from_owner_name != null ? String(r.from_owner_name) : null,
+            from_owner_email: r.from_owner_email != null ? String(r.from_owner_email) : null,
+            to_owner_name: String(r.to_owner_name ?? ''),
+            to_owner_email: String(r.to_owner_email ?? ''),
+            submitted_by_email: r.submitted_by_email != null ? String(r.submitted_by_email) : null,
+            note: r.note != null ? String(r.note) : null,
+            created_at: String(r.created_at),
+            reject_reason: r.reject_reason != null ? String(r.reject_reason) : null,
+          })),
+        );
+      }
+
+      const softErrors: string[] = [];
+      if (chRes.error) softErrors.push(toUserFacingMessage(chRes.error, t, { fallback: t('admin.errGeneric') }));
+      else {
+        setChanges(
+          (chRes.data ?? []).map((r) => ({
+            id: Number(r.id),
+            property_id: Number(r.property_id),
+            registry_people_id: Number(r.registry_people_id),
+            old_email: r.old_email != null ? String(r.old_email) : null,
+            new_email: String(r.new_email),
+            status: String(r.status),
+            initiated_by_email: String(r.initiated_by_email ?? ''),
+            note: r.note != null ? String(r.note) : null,
+            confirmed_at: r.confirmed_at != null ? String(r.confirmed_at) : null,
+            created_at: String(r.created_at),
+            access_switched_at: r.access_switched_at != null ? String(r.access_switched_at) : null,
+          })),
+        );
+      }
+      if (ownRes.error) softErrors.push(toUserFacingMessage(ownRes.error, t, { fallback: t('admin.errGeneric') }));
+      else {
+        setOwners(
+          (ownRes.data ?? []).map((r) => ({
+            id: Number(r.id),
+            property_id: Number(r.property_id),
+            email: r.email != null ? String(r.email) : null,
+            first_name: r.first_name != null ? String(r.first_name) : null,
+            middle_name: r.middle_name != null ? String(r.middle_name) : null,
+            last_name: r.last_name != null ? String(r.last_name) : null,
+            entity_name: r.entity_name != null ? String(r.entity_name) : null,
+            entity_kind: r.entity_kind != null ? String(r.entity_kind) : null,
+            voting_eligible: r.voting_eligible == null ? null : Boolean(r.voting_eligible),
+          })),
+        );
+      }
+      if (invRes.error) softErrors.push(toUserFacingMessage(invRes.error, t, { fallback: t('admin.errGeneric') }));
+      else {
+        setInvites(
+          ((invRes.data as unknown as Array<Record<string, unknown>> | null) ?? []).map((r) => ({
+            id: String(r.id),
+            property_id: Number(r.property_id),
+            email: String(r.email).toLowerCase(),
+            status: String(r.status),
+            registry_people_id: r.registry_people_id != null ? Number(r.registry_people_id) : null,
+            delivery_status: r.delivery_status != null ? String(r.delivery_status) : null,
+            created_at: String(r.created_at),
+          })),
+        );
+      }
+      if (!trRes.error && softErrors.length > 0) {
+        setError(softErrors[0] ?? null);
+      }
     } catch (e: unknown) {
       setError(toUserFacingMessage(e, t, { fallback: t('admin.errGeneric') }));
     } finally {
@@ -273,6 +291,17 @@ export function AdminOwnershipTransfers({
 
   useEffect(() => {
     void load();
+    const id = window.setInterval(() => {
+      void load();
+    }, 12000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [load]);
 
   const ownerById = useMemo(() => {
@@ -700,7 +729,7 @@ export function AdminOwnershipTransfers({
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-xl font-semibold text-foreground">{t('xfer.ownerTitle')}</h1>
-            <p className="mt-1 text-sm text-secondary">{t('xfer.accessLead')}</p>
+            <p className="mt-1 text-sm text-secondary">{t('xfer.queueLead')}</p>
           </div>
         </div>
 
@@ -794,6 +823,9 @@ export function AdminOwnershipTransfers({
                               <div className="text-xs text-muted">{applicant}</div>
                             </td>
                             <td className={adminTableCellClass}>
+                              <div className="mb-1">
+                                <StatusBadge tone="info" label={t('xfer.kindOwnership')} />
+                              </div>
                               <span className="text-secondary">{fromName}</span>
                               <span className="mx-1 text-muted">→</span>
                               <span className="text-foreground">{toName}</span>
@@ -851,6 +883,9 @@ export function AdminOwnershipTransfers({
                             ) : null}
                           </td>
                           <td className={adminTableCellClass}>
+                            <div className="mb-1">
+                              <StatusBadge tone="neutral" label={t('xfer.kindAccessEmail')} />
+                            </div>
                             <span className="text-secondary">{fromName}</span>
                             <span className="mx-1 text-muted">→</span>
                             <span className="text-foreground">{ch.new_email}</span>

@@ -36,7 +36,7 @@ export function OwnerPolls({
   pollOptions,
   pollVotes,
   pollTallies,
-  myPropertyIds,
+  votingPropertyId,
   myVoteWeight,
   voteExcluded = false,
   voteExclusionReason = null,
@@ -48,10 +48,11 @@ export function OwnerPolls({
   pollOptions: PollOption[];
   pollVotes: PollVote[];
   pollTallies: PollTallyAggregate[];
-  myPropertyIds: number[];
-  /** Countable ideal-parts weight (% of complex). */
+  /** Active apartment in the owner cabinet — votes are per apartment. */
+  votingPropertyId: number | null;
+  /** Countable ideal-parts weight (% of complex) for this apartment. */
   myVoteWeight: number;
-  /** True when the owner's ballot would not count (missing ideal parts / share). */
+  /** True when this apartment's ballot would not count (missing ideal parts / share). */
   voteExcluded?: boolean;
   voteExclusionReason?: string | null;
   votingPollId: number | null;
@@ -90,6 +91,7 @@ export function OwnerPolls({
     <div className="min-w-0 space-y-3 pb-[max(2.5rem,calc(1rem+env(safe-area-inset-bottom)))]">
       <SectionHeader title={t('account.polls')} secondary={t('account.pollsLead')} />
       <p className="text-xs text-muted">{t('account.pollsNotMeeting')}</p>
+      <p className="text-xs text-muted">{t('account.pollsPerApartment')}</p>
       {polls.length > 0 ? (
         <PillTabs
           items={[
@@ -109,8 +111,12 @@ export function OwnerPolls({
       ) : (
         sorted.map((poll) => {
           const options = pollOptions.filter((o) => o.poll_id === poll.id).sort((a, b) => a.sort_order - b.sort_order);
-          const votesForPoll = pollVotes.filter((v) => v.poll_id === poll.id);
-          const myVote = votesForPoll.find((v) => myPropertyIds.includes(v.property_id));
+          const myVote =
+            votingPropertyId == null
+              ? undefined
+              : pollVotes.find(
+                  (v) => v.poll_id === poll.id && v.property_id === votingPropertyId,
+                );
           const open = isPollAcceptingVotes(poll);
           const tally = tallyFromAggregates(options, pollTallies);
           const decision = pollDecisionLabel(poll, tally.accepted);

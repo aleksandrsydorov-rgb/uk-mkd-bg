@@ -69,11 +69,13 @@ export function AdminEngineerInternet({
   supabase,
   locale,
   properties = [],
+  initialExpandedId = null,
   onAddExpense,
 }: {
   supabase: SupabaseClient<Database>;
   locale: string;
   properties?: PropertyIdentityFields[];
+  initialExpandedId?: string | null;
   onAddExpense?: (workOrderId: string) => void;
 }) {
   const { t } = useI18n();
@@ -81,7 +83,7 @@ export function AdminEngineerInternet({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(initialExpandedId);
   const [completeId, setCompleteId] = useState<string | null>(null);
   const [completionNote, setCompletionNote] = useState('');
   const [panel, setPanel] = useState<'queue' | 'mine'>('queue');
@@ -112,6 +114,13 @@ export function AdminEngineerInternet({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (initialExpandedId) {
+      setExpandedId(initialExpandedId);
+      setPanel('mine');
+    }
+  }, [initialExpandedId]);
 
   const queue = useMemo(
     () => rows.filter((r) => r.claimable || (r.assigned_to_me && r.wo_status !== 'completed')),

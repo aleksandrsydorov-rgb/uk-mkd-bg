@@ -21,6 +21,7 @@ import {
   budgetSubgroupLabel,
   categoryLabel,
   moneyEur,
+  complexBudgetCategories,
   type BudgetCategory,
   type BudgetLineRow,
   type BudgetYear,
@@ -409,9 +410,11 @@ export function AdminFirstRunBudget({
   const loadCategories = useCallback(async () => {
     const { data, error } = await supabase.rpc('admin_list_budget_categories');
     if (error) throw error;
-    const list = ((data as BudgetCategory[] | null) ?? [])
-      .map((c) => ({ ...c, id: String(c.id) }))
-      .filter((c) => c.active !== false);
+    const list = complexBudgetCategories(
+      ((data as BudgetCategory[] | null) ?? [])
+        .map((c) => ({ ...c, id: String(c.id) }))
+        .filter((c) => c.active !== false),
+    );
     setCategories(list);
     return list;
   }, [supabase]);

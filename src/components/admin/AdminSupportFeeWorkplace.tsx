@@ -134,9 +134,13 @@ import { SupportFeePaymentFields } from '@/components/admin/SupportFeePaymentFie
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { canPublishSupportTariff } from '@/lib/tariffs';
 import {
+  decodeSupportFeeAdminTerms,
+  encodeSupportFeeAdminTerms,
   supportFeeTermsUnlockedClient,
-  type SupportFeeIndividualDiscountPct,
+  type SupportFeeAdminAdjustment,
+  type SupportFeeAdminPercent,
   type SupportFeeSurchargeMode,
+  type SupportFeeTermsMode,
 } from '@/lib/supportFeeTerms';
 import {
   isSupportFeePayEffectiveDateAllowed,
@@ -411,8 +415,10 @@ export function AdminSupportFeeWorkplace({
   const [payWaiveAssessmentId, setPayWaiveAssessmentId] = useState<string>('');
   const [payWaiveReason, setPayWaiveReason] = useState('');
   const [termsAssessmentId, setTermsAssessmentId] = useState<string>('');
-  const [termsSurchargeMode, setTermsSurchargeMode] = useState<SupportFeeSurchargeMode>('policy');
-  const [termsDiscountPct, setTermsDiscountPct] = useState<SupportFeeIndividualDiscountPct>(0);
+  const [termsMode, setTermsMode] = useState<SupportFeeTermsMode>('policy');
+  const [termsAdminAdjustment, setTermsAdminAdjustment] =
+    useState<SupportFeeAdminAdjustment>('none');
+  const [termsAdminPercent, setTermsAdminPercent] = useState<SupportFeeAdminPercent | 0>(0);
   const [termsReason, setTermsReason] = useState('');
   const [termsBusy, setTermsBusy] = useState(false);
   const [payReceiptFields, setPayReceiptFields] = useState<PaymentReceiptPayFieldValues>(emptyReceiptPayFields);
@@ -1123,10 +1129,16 @@ export function AdminSupportFeeWorkplace({
     setError(null);
     setTermsAssessmentId(aid);
     try {
+      const encoded = encodeSupportFeeAdminTerms({
+        mode: termsMode,
+        adjustment: termsAdminAdjustment,
+        percent: termsAdminPercent,
+      });
       const { error: rpcErr } = await supabase.rpc('set_support_fee_assessment_terms', {
         p_assessment_id: aid,
-        p_surcharge_mode: termsSurchargeMode,
-        p_individual_discount_percent: termsDiscountPct,
+        p_surcharge_mode: encoded.surchargeMode,
+        p_individual_discount_percent: encoded.individualDiscountPercent,
+        p_individual_surcharge_percent: encoded.individualSurchargePercent,
         p_reason: termsReason.trim(),
         p_idempotency_key: crypto.randomUUID(),
       });
@@ -1179,22 +1191,33 @@ export function AdminSupportFeeWorkplace({
         ? Math.max(0, Number(focus.base_amount) - Number(focus.early_amount))
         : null;
     const indPct = Number(focus.individual_discount_percent) || 0;
+    const indSurPct = Number(focus.individual_surcharge_percent) || 0;
     const indAmt = indPct > 0 ? Math.round(Number(focus.base_amount) * indPct) / 100 : 0;
+    const indSurAmt =
+      indSurPct > 0 ? Math.round(Number(focus.base_amount) * indSurPct) / 100 : 0;
     const surchargeAmt =
-      focus.late_penalty_ledger_id != null && !focus.penalty_waived_at
-        ? Math.max(0, Number(focus.final_amount) - Number(focus.base_amount) + indAmt)
-        : null;
+      indSurAmt > 0
+        ? indSurAmt
+        : focus.late_penalty_ledger_id != null && !focus.penalty_waived_at
+          ? Math.max(0, Number(focus.final_amount) - Number(focus.base_amount) + indAmt)
+          : null;
     const paid = Math.max(0, Number(focus.applied_payment_amount) || 0);
+    const decoded = decodeSupportFeeAdminTerms({
+      surchargeMode: focus.surcharge_mode,
+      individualDiscountPercent: indPct,
+      individualSurchargePercent: indSurPct,
+    });
     const standardEarlyWindow =
-      !supportFeeTermsUnlockedClient(Number(focus.billing_year)) && indPct <= 0;
-    const editorSurcharge =
-      termsAssessmentId === focus.id
-        ? termsSurchargeMode
-        : ((focus.surcharge_mode === 'waive' ? 'waive' : 'policy') as SupportFeeSurchargeMode);
-    const editorDiscount =
-      termsAssessmentId === focus.id
-        ? termsDiscountPct
-        : ((indPct === 5 || indPct === 10 ? indPct : 0) as SupportFeeIndividualDiscountPct);
+      !supportFeeTermsUnlockedClient(Number(focus.billing_year)) &&
+      decoded.mode === 'policy' &&
+      indPct <= 0;
+    const editorMode = termsAssessmentId === focus.id ? termsMode : decoded.mode;
+    const editorAdj =
+      termsAssessmentId === focus.id ? termsAdminAdjustment : decoded.adjustment;
+    const editorPct = termsAssessmentId === focus.id ? termsAdminPercent : decoded.percent;
+    const focusMode = (focus.surcharge_mode === 'admin' || focus.surcharge_mode === 'waive'
+      ? focus.surcharge_mode
+      : 'policy') as SupportFeeSurchargeMode;
     return (
       <div className="space-y-3" data-testid="sf-pay-calc-terms">
         <p className="text-xs text-secondary">
@@ -1207,9 +1230,8 @@ export function AdminSupportFeeWorkplace({
           policyDiscountPercent={Number(focus.discount_percent) || 0}
           policyIncreasePercent={Number(focus.increase_percent) || 0}
           individualDiscountPercent={indPct}
-          surchargeMode={
-            (focus.surcharge_mode === 'waive' ? 'waive' : 'policy') as SupportFeeSurchargeMode
-          }
+          individualSurchargePercent={indSurPct}
+          surchargeMode={focusMode}
           surchargeAmountApplied={surchargeAmt}
           earlyDiscountApplied={earlyApplied}
           paidTowardAssessment={paid}
@@ -1223,17 +1245,33 @@ export function AdminSupportFeeWorkplace({
         <SupportFeeIndividualTermsEditor
           billingYear={Number(focus.billing_year)}
           canEdit={canEditTerms}
-          surchargeMode={editorSurcharge}
-          individualDiscountPercent={editorDiscount}
+          termsMode={editorMode}
+          adminAdjustment={editorAdj}
+          adminPercent={editorPct}
           reason={termsReason}
           busy={termsBusy}
-          onSurchargeMode={(m) => {
+          onTermsMode={(m) => {
             setTermsAssessmentId(focus.id);
-            setTermsSurchargeMode(m);
+            setTermsMode(m);
+            if (m === 'policy') {
+              setTermsAdminAdjustment('none');
+              setTermsAdminPercent(0);
+            } else if (termsAdminAdjustment === 'none') {
+              setTermsAdminAdjustment('discount');
+              setTermsAdminPercent(5);
+            }
           }}
-          onDiscountPercent={(p) => {
+          onAdminAdjustment={(a) => {
             setTermsAssessmentId(focus.id);
-            setTermsDiscountPct(p);
+            setTermsAdminAdjustment(a);
+            if (a === 'none') setTermsAdminPercent(0);
+            else if (!(termsAdminPercent === 5 || termsAdminPercent === 10)) {
+              setTermsAdminPercent(5);
+            }
+          }}
+          onAdminPercent={(p) => {
+            setTermsAssessmentId(focus.id);
+            setTermsAdminPercent(p);
           }}
           onReason={(r) => {
             setTermsAssessmentId(focus.id);

@@ -983,6 +983,7 @@ export interface Database {
           email: string | null;
           phone: string | null;
           role: string;
+          secondary_roles: string[];
           salary_eur: number | null;
           active: boolean | null;
         };
@@ -993,6 +994,7 @@ export interface Database {
           email?: string | null;
           phone?: string | null;
           role: string;
+          secondary_roles?: string[];
           salary_eur?: number | null;
           active?: boolean | null;
         };
@@ -1003,6 +1005,7 @@ export interface Database {
           email?: string | null;
           phone?: string | null;
           role?: string;
+          secondary_roles?: string[];
           salary_eur?: number | null;
           active?: boolean | null;
         };
@@ -1324,6 +1327,7 @@ export interface Database {
           sort_order: number;
           active: boolean;
           created_at: string;
+          counts_in_complex_budget: boolean;
           group_code: string | null;
           group_name_ru: string | null;
           group_name_en: string | null;
@@ -1342,6 +1346,7 @@ export interface Database {
           sort_order?: number;
           active?: boolean;
           created_at?: string;
+          counts_in_complex_budget?: boolean;
           group_code?: string | null;
           group_name_ru?: string | null;
           group_name_en?: string | null;
@@ -1360,6 +1365,7 @@ export interface Database {
           sort_order?: number;
           active?: boolean;
           created_at?: string;
+          counts_in_complex_budget?: boolean;
           group_code?: string | null;
           group_name_ru?: string | null;
           group_name_en?: string | null;
@@ -2148,6 +2154,8 @@ export interface Database {
           surcharge_mode?: string;
           individual_discount_percent?: number;
           individual_discount_ledger_id?: number | null;
+          individual_surcharge_percent?: number;
+          individual_surcharge_ledger_id?: number | null;
           surcharge_unpaid_principal_snapshot?: number | null;
           terms_updated_at?: string | null;
           terms_updated_by_email?: string | null;
@@ -4817,7 +4825,7 @@ export interface Database {
         Returns: Database['public']['Tables']['apartment_guests']['Row'];
       };
       cast_poll_vote: {
-        Args: { p_poll_id: number; p_option_id: number };
+        Args: { p_poll_id: number; p_option_id: number; p_property_id: number };
         Returns: {
           poll_id: number;
           status: string;
@@ -4991,6 +4999,7 @@ export interface Database {
           id: number;
           name: string;
           role: string;
+          secondary_roles: string[];
           email: string | null;
           phone: string | null;
           active: boolean | null;
@@ -5559,6 +5568,7 @@ export interface Database {
           p_individual_discount_percent: number;
           p_reason: string;
           p_idempotency_key?: string;
+          p_individual_surcharge_percent?: number;
         };
         Returns: Json;
       };
@@ -6372,6 +6382,13 @@ export interface Database {
         };
         Returns: number;
       };
+      admin_set_staff_secondary_roles: {
+        Args: {
+          p_staff_id: number;
+          p_roles: string[];
+        };
+        Returns: string[];
+      };
       owner_create_cleaning_order: {
         Args: {
           p_property_id: number;
@@ -6514,6 +6531,7 @@ export interface Database {
           name_ru: string;
           name_en: string;
           name_bg: string;
+          counts_in_complex_budget: boolean;
         }[];
       };
       admin_list_security_posts: {

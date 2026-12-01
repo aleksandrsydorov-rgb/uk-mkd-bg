@@ -16,6 +16,11 @@ export type PropertyIdentityFields = {
   company_name?: string | null;
   /** Optional Book roster search blob (all owners' names/emails). */
   book_owners_search?: string | null;
+  /**
+   * Residents (household surnames/names) + pet nicknames.
+   * Matched only when the query has at least 4 characters.
+   */
+  residents_pets_search?: string | null;
 };
 
 export type PropertyIdentityTranslator = (
@@ -94,8 +99,18 @@ export function formatPropertyIdentityCompact(
 export type PropertySearchHit = {
   property: PropertyIdentityFields;
   score: number;
-  matchKind: 'exact_number' | 'prefix_number' | 'partial_number' | 'section_block' | 'owner' | 'other';
+  matchKind:
+    | 'exact_number'
+    | 'prefix_number'
+    | 'partial_number'
+    | 'section_block'
+    | 'owner'
+    | 'resident_pet'
+    | 'other';
 };
+
+/** Min query length before matching household surnames / pet nicknames. */
+export const RESIDENTS_PETS_SEARCH_MIN_CHARS = 4;
 
 function normalizeQuery(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -144,6 +159,7 @@ export function rankPropertySearch(
     const phone = trimCode(property.owner_phone).toLowerCase();
     const company = trimCode(property.company_name).toLowerCase();
     const bookOwners = trimCode(property.book_owners_search).toLowerCase();
+    const residentsPets = trimCode(property.residents_pets_search).toLowerCase();
     const identityBlob = [num, section, block].filter(Boolean).join(' ');
 
     let score = -1;
@@ -176,6 +192,13 @@ export function rankPropertySearch(
     ) {
       score = 200;
       matchKind = 'owner';
+    } else if (
+      q.length >= RESIDENTS_PETS_SEARCH_MIN_CHARS &&
+      residentsPets &&
+      residentsPets.includes(q)
+    ) {
+      score = 180;
+      matchKind = 'resident_pet';
     }
 
     if (score >= 0) hits.push({ property, score, matchKind });

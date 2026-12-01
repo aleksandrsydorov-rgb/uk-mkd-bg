@@ -4,9 +4,12 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { formatEurAmount } from '@/lib/supportFeeAnnual';
 import {
   computeSupportFeeObligationBreakdown,
+  encodeSupportFeeAdminTerms,
   supportFeeTermsUnlockedClient,
-  type SupportFeeIndividualDiscountPct,
+  type SupportFeeAdminAdjustment,
+  type SupportFeeAdminPercent,
   type SupportFeeSurchargeMode,
+  type SupportFeeTermsMode,
 } from '@/lib/supportFeeTerms';
 import { AdminPrimaryButton, AdminSecondaryButton, adminFieldClass } from '@/components/admin/AdminUi';
 
@@ -32,6 +35,7 @@ export function SupportFeePayCalcBlock({
   policyDiscountPercent,
   policyIncreasePercent,
   individualDiscountPercent,
+  individualSurchargePercent = 0,
   surchargeMode,
   surchargeAmountApplied,
   earlyDiscountApplied,
@@ -47,6 +51,7 @@ export function SupportFeePayCalcBlock({
   policyDiscountPercent: number;
   policyIncreasePercent: number;
   individualDiscountPercent: number;
+  individualSurchargePercent?: number;
   surchargeMode: SupportFeeSurchargeMode;
   surchargeAmountApplied: number | null;
   earlyDiscountApplied: number | null;
@@ -66,6 +71,7 @@ export function SupportFeePayCalcBlock({
         policyDiscountPercent,
         policyIncreasePercent,
         individualDiscountPercent,
+        individualSurchargePercent,
         surchargeMode,
         surchargeAmountApplied,
         earlyDiscountApplied,
@@ -103,11 +109,13 @@ export function SupportFeePayCalcBlock({
   const surchargeLabel =
     view.surchargeBasis === 'waived'
       ? t('admin.sfCalcSurchargeWaived')
-      : view.surchargeAmount > 0 ||
-          view.surchargeBasis === 'applied' ||
-          view.surchargeBasis === 'policy_eligible'
-        ? t('admin.sfCalcSurchargeApplied', { pct: String(view.surchargePercent) })
-        : t('admin.sfCalcSurchargeNone');
+      : view.surchargeBasis === 'individual'
+        ? t('admin.sfCalcSurchargeIndividual', { pct: String(view.surchargePercent) })
+        : view.surchargeAmount > 0 ||
+            view.surchargeBasis === 'applied' ||
+            view.surchargeBasis === 'policy_eligible'
+          ? t('admin.sfCalcSurchargeApplied', { pct: String(view.surchargePercent) })
+          : t('admin.sfCalcSurchargeNone');
 
   const other = Number(view.otherYearsOutstanding ?? otherYearsOutstanding ?? 0);
 
@@ -168,12 +176,14 @@ export function SupportFeePayCalcBlock({
 export function SupportFeeIndividualTermsEditor({
   billingYear,
   canEdit,
-  surchargeMode,
-  individualDiscountPercent,
+  termsMode,
+  adminAdjustment,
+  adminPercent,
   reason,
   busy,
-  onSurchargeMode,
-  onDiscountPercent,
+  onTermsMode,
+  onAdminAdjustment,
+  onAdminPercent,
   onReason,
   onSave,
   onCancel,
@@ -182,12 +192,14 @@ export function SupportFeeIndividualTermsEditor({
 }: {
   billingYear: number;
   canEdit: boolean;
-  surchargeMode: SupportFeeSurchargeMode;
-  individualDiscountPercent: SupportFeeIndividualDiscountPct;
+  termsMode: SupportFeeTermsMode;
+  adminAdjustment: SupportFeeAdminAdjustment;
+  adminPercent: SupportFeeAdminPercent | 0;
   reason: string;
   busy?: boolean;
-  onSurchargeMode: (m: SupportFeeSurchargeMode) => void;
-  onDiscountPercent: (p: SupportFeeIndividualDiscountPct) => void;
+  onTermsMode: (m: SupportFeeTermsMode) => void;
+  onAdminAdjustment: (a: SupportFeeAdminAdjustment) => void;
+  onAdminPercent: (p: SupportFeeAdminPercent) => void;
   onReason: (r: string) => void;
   onSave: () => void;
   onCancel?: () => void;
@@ -196,49 +208,101 @@ export function SupportFeeIndividualTermsEditor({
   const { t } = useI18n();
   const unlocked = supportFeeTermsUnlockedClient(billingYear, previewNow ?? new Date());
   const disabled = !canEdit || !unlocked || busy;
+  const encoded = encodeSupportFeeAdminTerms({
+    mode: termsMode,
+    adjustment: adminAdjustment,
+    percent: adminPercent,
+  });
+  const adminNeedsPercent =
+    termsMode === 'admin' &&
+    (adminAdjustment === 'discount' || adminAdjustment === 'surcharge') &&
+    !(adminPercent === 5 || adminPercent === 10);
 
   return (
     <div
       className="space-y-2 rounded-lg border border-border px-3 py-2"
       data-testid="sf-individual-terms"
       data-terms-unlocked={unlocked ? '1' : '0'}
+      data-terms-mode={termsMode}
+      data-surcharge-mode={encoded.surchargeMode}
     >
       <p className="text-xs font-medium text-foreground">{t('admin.sfTermsTitle')}</p>
+      <p className="text-[11px] text-muted">{t('admin.sfTermsLead')}</p>
       {!unlocked ? (
         <p className="text-xs text-muted" data-testid="sf-terms-locked">
           {t('admin.sfTermsLockedUntil', { year: String(billingYear) })}
         </p>
       ) : null}
       {!canEdit ? <p className="text-xs text-muted">{t('admin.sfTermsAdminOnly')}</p> : null}
-      <label className="block text-xs text-secondary">
-        {t('admin.sfTermsSurcharge')}
-        <select
-          className={`mt-1 ${adminFieldClass}`}
-          value={surchargeMode}
+
+      <div className="grid grid-cols-2 gap-2" role="group" aria-label={t('admin.sfTermsMode')}>
+        <button
+          type="button"
           disabled={disabled}
-          data-testid="sf-terms-surcharge"
-          onChange={(e) => onSurchargeMode(e.target.value as SupportFeeSurchargeMode)}
+          data-testid="sf-terms-mode-policy"
+          className={`rounded-lg border px-2 py-2 text-xs font-medium ${
+            termsMode === 'policy'
+              ? 'border-accent bg-accent-bg text-foreground'
+              : 'border-border bg-surface text-secondary'
+          }`}
+          onClick={() => onTermsMode('policy')}
         >
-          <option value="policy">{t('admin.sfTermsSurchargePolicy')}</option>
-          <option value="waive">{t('admin.sfTermsSurchargeWaive')}</option>
-        </select>
-      </label>
-      <label className="block text-xs text-secondary">
-        {t('admin.sfTermsDiscount')}
-        <select
-          className={`mt-1 ${adminFieldClass}`}
-          value={String(individualDiscountPercent)}
+          {t('admin.sfTermsModePolicy')}
+        </button>
+        <button
+          type="button"
           disabled={disabled}
-          data-testid="sf-terms-discount"
-          onChange={(e) =>
-            onDiscountPercent(Number(e.target.value) as SupportFeeIndividualDiscountPct)
-          }
+          data-testid="sf-terms-mode-admin"
+          className={`rounded-lg border px-2 py-2 text-xs font-medium ${
+            termsMode === 'admin'
+              ? 'border-accent bg-accent-bg text-foreground'
+              : 'border-border bg-surface text-secondary'
+          }`}
+          onClick={() => onTermsMode('admin')}
         >
-          <option value="0">{t('admin.sfTermsDiscountNone')}</option>
-          <option value="5">5%</option>
-          <option value="10">10%</option>
-        </select>
-      </label>
+          {t('admin.sfTermsModeAdmin')}
+        </button>
+      </div>
+
+      {termsMode === 'admin' ? (
+        <>
+          <label className="block text-xs text-secondary">
+            {t('admin.sfTermsAdminAdjustment')}
+            <select
+              className={`mt-1 ${adminFieldClass}`}
+              value={adminAdjustment}
+              disabled={disabled}
+              data-testid="sf-terms-admin-adjustment"
+              onChange={(e) => onAdminAdjustment(e.target.value as SupportFeeAdminAdjustment)}
+            >
+              <option value="none">{t('admin.sfTermsAdminNone')}</option>
+              <option value="discount">{t('admin.sfTermsDiscount')}</option>
+              <option value="surcharge">{t('admin.sfTermsSurcharge')}</option>
+            </select>
+          </label>
+          {adminAdjustment === 'discount' || adminAdjustment === 'surcharge' ? (
+            <label className="block text-xs text-secondary">
+              {t('admin.sfTermsAdminPercent')}
+              <select
+                className={`mt-1 ${adminFieldClass}`}
+                value={adminPercent === 5 || adminPercent === 10 ? String(adminPercent) : ''}
+                disabled={disabled}
+                data-testid="sf-terms-admin-percent"
+                onChange={(e) => onAdminPercent(Number(e.target.value) as SupportFeeAdminPercent)}
+              >
+                <option value="">{t('admin.sfTermsAdminPercentPick')}</option>
+                <option value="5">5%</option>
+                <option value="10">10%</option>
+              </select>
+            </label>
+          ) : (
+            <p className="text-[11px] text-muted">{t('admin.sfTermsAdminNoneHint')}</p>
+          )}
+        </>
+      ) : (
+        <p className="text-[11px] text-muted">{t('admin.sfTermsModePolicyHint')}</p>
+      )}
+
       <label className="block text-xs text-secondary">
         {t('admin.sfTermsReason')}
         <input
@@ -249,7 +313,11 @@ export function SupportFeeIndividualTermsEditor({
         />
       </label>
       <div className="flex flex-wrap gap-2">
-        <AdminPrimaryButton type="button" disabled={disabled || !reason.trim()} onClick={onSave}>
+        <AdminPrimaryButton
+          type="button"
+          disabled={disabled || !reason.trim() || adminNeedsPercent}
+          onClick={onSave}
+        >
           {t('admin.sfTermsSave')}
         </AdminPrimaryButton>
         {onCancel ? (

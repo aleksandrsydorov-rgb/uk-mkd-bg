@@ -79,6 +79,32 @@ describe('rankPropertySearch', () => {
     const hitsCyr = rankPropertySearch(mixed, 'а');
     expect(hitsCyr.map((h) => h.property.id)).toEqual([11]);
   });
+
+  it('matches resident surname and pet nickname only from 4 characters', () => {
+    const withPeople = [
+      {
+        id: 20,
+        apartment_number: '9',
+        section_code: 'A',
+        block_code: null,
+        residents_pets_search: 'Петров Иван Барсик',
+      },
+      {
+        id: 21,
+        apartment_number: '10',
+        section_code: 'A',
+        block_code: null,
+        owner_name: 'Other',
+      },
+    ];
+    expect(rankPropertySearch(withPeople, 'Пет').map((h) => h.property.id)).toEqual([]);
+    const bySurname = rankPropertySearch(withPeople, 'Петр');
+    expect(bySurname.map((h) => h.property.id)).toEqual([20]);
+    expect(bySurname[0]?.matchKind).toBe('resident_pet');
+    const byPet = rankPropertySearch(withPeople, 'Барс');
+    expect(byPet.map((h) => h.property.id)).toEqual([20]);
+    expect(byPet[0]?.matchKind).toBe('resident_pet');
+  });
 });
 
 describe('formatPropertyIdentityFromList', () => {

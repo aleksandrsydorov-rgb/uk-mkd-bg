@@ -65,9 +65,11 @@ export interface SupportFeeAssessment {
   penalty_waive_ledger_id?: number | null;
   early_discount_ledger_id?: number | null;
   late_penalty_ledger_id?: number | null;
-  surcharge_mode?: 'policy' | 'waive' | string | null;
+  surcharge_mode?: 'policy' | 'waive' | 'admin' | string | null;
   individual_discount_percent?: number | null;
   individual_discount_ledger_id?: number | null;
+  individual_surcharge_percent?: number | null;
+  individual_surcharge_ledger_id?: number | null;
   surcharge_unpaid_principal_snapshot?: number | null;
   terms_updated_at?: string | null;
   terms_updated_by_email?: string | null;

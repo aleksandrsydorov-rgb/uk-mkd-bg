@@ -1,11 +1,9 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { FilterX } from 'lucide-react';
 import { useI18n } from '@/i18n/I18nProvider';
-import {
-  AdminSecondaryButton,
-  adminFieldClass,
-} from '@/components/admin/AdminUi';
+import { adminFieldClass } from '@/components/admin/AdminUi';
 
 /**
  * Shared register filters shell for utility workplaces (Water tabs and siblings).
@@ -13,10 +11,12 @@ import {
  */
 
 export const utilityRegisterFilterLabelClass = 'block text-xs font-medium text-secondary';
-export const utilityRegisterFilterSearchClass = `mt-1 block w-56 max-w-full ${adminFieldClass}`;
-export const utilityRegisterFilterSelectClass = `mt-1 block w-36 max-w-full ${adminFieldClass}`;
-export const utilityRegisterFilterDateClass = `mt-1 block w-40 max-w-full ${adminFieldClass}`;
-export const utilityRegisterFilterSelectWideClass = `mt-1 block w-44 max-w-full ${adminFieldClass}`;
+export const utilityRegisterFilterSearchClass = `mt-1 block w-44 max-w-full ${adminFieldClass}`;
+export const utilityRegisterFilterSelectClass = `mt-1 block w-28 max-w-full ${adminFieldClass}`;
+export const utilityRegisterFilterDateClass = `mt-1 block w-36 max-w-full ${adminFieldClass}`;
+export const utilityRegisterFilterSelectWideClass = `mt-1 block w-36 max-w-full ${adminFieldClass}`;
+export const utilityRegisterFilterIconBtnClass =
+  'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-secondary hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40';
 
 type SelectOption = { value: string; label: string };
 
@@ -104,8 +104,8 @@ export function AdminUtilityRegisterFiltersBar({
         </div>
       ) : null}
 
-      <div className={`flex items-end gap-x-3 gap-y-2 ${trailingActions ? 'flex-wrap sm:flex-nowrap' : 'flex-wrap'}`}>
-        <div className="flex min-w-0 flex-1 flex-wrap items-end gap-x-3 gap-y-2">
+      <div className="flex flex-wrap items-end gap-x-2 gap-y-2 xl:flex-nowrap">
+        <div className="flex min-w-0 flex-1 flex-wrap items-end gap-x-2 gap-y-2 xl:flex-nowrap">
           {search ? (
             <label className={utilityRegisterFilterLabelClass}>
               {search.label ?? t('admin.utilRegFilterSearch')}
@@ -181,18 +181,25 @@ export function AdminUtilityRegisterFiltersBar({
           ) : null}
 
           {extras}
-
-          {reset ? (
-            <AdminSecondaryButton type="button" disabled={reset.disabled} onClick={reset.onClick}>
-              {t('admin.sfFilterReset')}
-            </AdminSecondaryButton>
-          ) : null}
-
           {afterReset}
         </div>
 
-        {trailingActions ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-2 self-end">{trailingActions}</div>
+        {reset || trailingActions ? (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 self-end">
+            {reset ? (
+              <button
+                type="button"
+                disabled={reset.disabled}
+                onClick={reset.onClick}
+                title={t('admin.sfFilterReset')}
+                aria-label={t('admin.sfFilterReset')}
+                className={utilityRegisterFilterIconBtnClass}
+              >
+                <FilterX className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+              </button>
+            ) : null}
+            {trailingActions}
+          </div>
         ) : null}
       </div>
 

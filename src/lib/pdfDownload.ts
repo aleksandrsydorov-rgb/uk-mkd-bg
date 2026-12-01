@@ -1,6 +1,10 @@
-async function measureHtmlHeightPx(html: string): Promise<number> {
-  const html2canvasMod = await import('html2canvas');
-  const html2canvas = html2canvasMod.default;
+import { REGISTRY_PDF_ROWS_PER_CHUNK } from '@/lib/registry';
+
+/**
+ * Fast layout height for page fitting — DOM scrollHeight, not html2canvas.
+ * Keeps a small safety margin vs final canvas render.
+ */
+function measureHtmlHeightPx(html: string): number {
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
   host.style.cssText =
@@ -8,15 +12,8 @@ async function measureHtmlHeightPx(html: string): Promise<number> {
   host.innerHTML = html;
   document.body.appendChild(host);
   try {
-    const canvas = await html2canvas(host, {
-      scale: 1,
-      backgroundColor: '#ffffff',
-      useCORS: true,
-      windowWidth: 794,
-      height: Math.min(host.scrollHeight + 8, 20000),
-      windowHeight: Math.min(host.scrollHeight + 8, 20000),
-    });
-    return canvas.height;
+    // Force layout; scrollHeight matches the CSS box we will rasterize.
+    return Math.ceil(host.scrollHeight);
   } finally {
     host.remove();
   }
@@ -29,9 +26,18 @@ async function measureHtmlHeightPx(html: string): Promise<number> {
 async function renderSinglePageHtmlToPdf(
   html: string,
   pdf: import('jspdf').jsPDF | null,
+  libs?: {
+    jsPDF: typeof import('jspdf').jsPDF;
+    html2canvas: typeof import('html2canvas').default;
+  },
 ): Promise<import('jspdf').jsPDF> {
-  const [{ jsPDF }, html2canvasMod] = await Promise.all([import('jspdf'), import('html2canvas')]);
-  const html2canvas = html2canvasMod.default;
+  const resolved =
+    libs ??
+    (await Promise.all([import('jspdf'), import('html2canvas')]).then(([jspdfMod, html2canvasMod]) => ({
+      jsPDF: jspdfMod.jsPDF,
+      html2canvas: html2canvasMod.default,
+    })));
+  const { jsPDF, html2canvas } = resolved;
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
   host.style.cssText =
@@ -66,7 +72,7 @@ async function renderSinglePageHtmlToPdf(
   }
 }
 
-/** Max canvas px that still fits one A4 page at scale=2 (794css → page width). */
+/** Max CSS px that still fits one A4 page at content width 794px. */
 export function a4PageMaxContentHeightPx(): number {
   // A4 height 297mm; content width 794px ≈ 210mm → px-per-mm = 794/210
   return Math.floor((297 * 794) / 210) - 8;
@@ -74,7 +80,8 @@ export function a4PageMaxContentHeightPx(): number {
 
 /**
  * Pack rows into page-sized HTML chunks. Each chunk includes the table header.
- * Shrinks the row window until the measured render fits one A4 page.
+ * Grows toward a high cap, then binary-searches down so pages stay dense
+ * without cutting mid-row. Cap is reset every page (no permanent ratchet-down).
  */
 export async function buildFittedRegistryPdfHtmlPages(args: {
   buildPageHtml: (rows: string[][], pageIndex: number, pageCountHint: number) => string;
@@ -82,41 +89,59 @@ export async function buildFittedRegistryPdfHtmlPages(args: {
   initialRowsPerPage?: number;
   minRowsPerPage?: number;
 }): Promise<string[]> {
-  const initial = Math.max(1, args.initialRowsPerPage ?? 12);
+  const highCap = Math.max(1, args.initialRowsPerPage ?? REGISTRY_PDF_ROWS_PER_CHUNK);
   const minRows = Math.max(1, args.minRowsPerPage ?? 1);
-  const maxPx = a4PageMaxContentHeightPx();
-  const pages: string[] = [];
-  let offset = 0;
-  let rowsPerPage = initial;
+  // scrollHeight is slightly optimistic vs final html2canvas → small headroom
+  const maxPx = Math.floor(a4PageMaxContentHeightPx() * 0.98);
 
-  while (offset < args.rows.length) {
-    let take = Math.min(rowsPerPage, args.rows.length - offset);
-    let html = '';
-    // Shrink until this slice fits one page (never cut mid-row).
-    for (;;) {
-      const slice = args.rows.slice(offset, offset + take);
-      // pageCountHint is approximate; final titles can say "continued"
-      html = args.buildPageHtml(slice, pages.length, Math.ceil(args.rows.length / take));
-      const h = await measureHtmlHeightPx(html);
-      if (h <= maxPx || take <= minRows) {
-        if (h > maxPx && take <= minRows) {
-          // Single oversized row/card: still emit whole unit on its own page
-          // (better than slicing through the middle of a cell).
-          break;
-        }
-        rowsPerPage = take;
-        break;
-      }
-      take = Math.max(minRows, take - 1);
+  const fits = (slice: string[][], pageIndex: number, pageCountHint: number): boolean => {
+    const html = args.buildPageHtml(slice, pageIndex, pageCountHint);
+    return measureHtmlHeightPx(html) <= maxPx;
+  };
+
+  /** Largest take in [minRows, hi] that fits; always returns at least minRows. */
+  const packPage = (offset: number, pageIndex: number): number => {
+    const remaining = args.rows.length - offset;
+    if (remaining <= 0) return 0;
+    const hi = Math.min(highCap, remaining);
+    const pageCountHint = Math.max(1, Math.ceil(args.rows.length / hi));
+
+    if (hi <= minRows) return hi;
+    if (fits(args.rows.slice(offset, offset + hi), pageIndex, pageCountHint)) {
+      return hi;
     }
-    pages.push(html);
+
+    let best = minRows;
+    let left = minRows;
+    let right = hi - 1;
+    while (left <= right) {
+      const mid = Math.floor((left + right) / 2);
+      const take = Math.max(minRows, mid);
+      if (fits(args.rows.slice(offset, offset + take), pageIndex, pageCountHint)) {
+        best = take;
+        left = mid + 1;
+      } else {
+        right = mid - 1;
+      }
+    }
+    return best;
+  };
+
+  const slices: string[][][] = [];
+  let offset = 0;
+  while (offset < args.rows.length) {
+    const take = packPage(offset, slices.length);
+    if (take <= 0) break;
+    slices.push(args.rows.slice(offset, offset + take));
     offset += take;
   }
 
-  if (pages.length === 0) {
-    pages.push(args.buildPageHtml([], 0, 1));
+  if (slices.length === 0) {
+    return [args.buildPageHtml([], 0, 1)];
   }
-  return pages;
+
+  const pageCount = slices.length;
+  return slices.map((slice, pageIndex) => args.buildPageHtml(slice, pageIndex, pageCount));
 }
 
 export async function downloadHtmlAsPdf(
@@ -125,9 +150,11 @@ export async function downloadHtmlAsPdf(
   opts?: { htmlChunks?: string[] },
 ) {
   const chunks = opts?.htmlChunks?.filter(Boolean).length ? opts!.htmlChunks! : [html];
+  const [jspdfMod, html2canvasMod] = await Promise.all([import('jspdf'), import('html2canvas')]);
+  const libs = { jsPDF: jspdfMod.jsPDF, html2canvas: html2canvasMod.default };
   let pdf: import('jspdf').jsPDF | null = null;
   for (let i = 0; i < chunks.length; i++) {
-    pdf = await renderSinglePageHtmlToPdf(chunks[i]!, pdf);
+    pdf = await renderSinglePageHtmlToPdf(chunks[i]!, pdf, libs);
   }
   if (!pdf) {
     throw new Error('PDF render produced no pages');
@@ -138,9 +165,11 @@ export async function downloadHtmlAsPdf(
 /** Build a real PDF Blob from frozen HTML (browser). */
 export async function htmlToPdfBlob(html: string, opts?: { htmlChunks?: string[] }): Promise<Blob> {
   const chunks = opts?.htmlChunks?.filter(Boolean).length ? opts!.htmlChunks! : [html];
+  const [jspdfMod, html2canvasMod] = await Promise.all([import('jspdf'), import('html2canvas')]);
+  const libs = { jsPDF: jspdfMod.jsPDF, html2canvas: html2canvasMod.default };
   let pdf: import('jspdf').jsPDF | null = null;
   for (let i = 0; i < chunks.length; i++) {
-    pdf = await renderSinglePageHtmlToPdf(chunks[i]!, pdf);
+    pdf = await renderSinglePageHtmlToPdf(chunks[i]!, pdf, libs);
   }
   if (!pdf) {
     throw new Error('PDF render produced no pages');

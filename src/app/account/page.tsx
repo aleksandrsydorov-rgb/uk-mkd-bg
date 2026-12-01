@@ -36,8 +36,10 @@ import { OwnerOwnershipPanel } from '@/components/account/OwnerOwnershipPanel';
 import {
   mergeAccountProperties,
   isGuestOnlyProperty,
+  canAccessGuardWorkplace,
+  canAccessUkWorkplace,
   resolveAccess,
-  staffHomePath,
+  resolveStaffHome,
   type AccessProfile,
 } from '@/lib/access';
 import {
@@ -256,6 +258,8 @@ function AccountPageInner() {
   const [authReady, setAuthReady] = useState(false);
   const [isStaff, setIsStaff] = useState(false);
   const [staffWorkplaceHref, setStaffWorkplaceHref] = useState<'/admin' | '/guard'>('/admin');
+  const [hasUkWorkplace, setHasUkWorkplace] = useState(false);
+  const [hasGuardWorkplace, setHasGuardWorkplace] = useState(false);
 
   // ---------- ОСНОВНЫЕ ДАННЫЕ ----------
   const [loading, setLoading] = useState(false);
@@ -747,7 +751,14 @@ function AccountPageInner() {
         }
         const access = await resolveAccess(devEmail, supabase);
         setIsStaff(access.isStaff);
-        if (access.isStaff) setStaffWorkplaceHref(staffHomePath(access.staff?.role));
+        const ukWp = canAccessUkWorkplace(access);
+        const guardWp = canAccessGuardWorkplace(access);
+        setHasUkWorkplace(ukWp);
+        setHasGuardWorkplace(guardWp);
+        if (access.isStaff) {
+          const home = resolveStaffHome(access);
+          setStaffWorkplaceHref(home === '/guard' ? '/guard' : '/admin');
+        }
         if (!access.isOwner && !access.isGuest) {
           if (acceptance?.role === 'owner') {
             setAccessProfile({
@@ -767,7 +778,7 @@ function AccountPageInner() {
           setSelectedPropertyId(null);
           setAccessProfile(null);
           if (access.isStaff) {
-            router.replace(staffHomePath(access.staff?.role));
+            router.replace(resolveStaffHome(access));
             return;
           }
           setError(t('account.noAccess'));
@@ -1155,13 +1166,10 @@ function AccountPageInner() {
           ? fromFinance
           : null;
 
-      // Inconsistent deep-link recovery: financeTab without section=finance used to
-      // land on Home because section stayed "overview" after a skipped persist.
-      if (
-        financeTabFromUrl
-        && (!nextMenu || nextMenu === 'обзор')
-        && (url.searchParams.get('section') === 'overview' || !url.searchParams.get('section'))
-      ) {
+      // Deep-link recovery: financeTab alone (no section) opens Finance.
+      // Do NOT override an explicit section=overview — leftover financeTab after
+      // leaving Finance used to yank the user back when searchParams re-synced.
+      if (financeTabFromUrl && !nextMenu && !url.searchParams.get('section')) {
         nextMenu = 'финансы';
       }
 
@@ -1198,13 +1206,9 @@ function AccountPageInner() {
       if (ukWorkFromUrl) {
         setUkWorkTab(ukWorkFromUrl);
         appliedOther = true;
-        // Documents left «Документы и информация»; legacy section=documents&tab=documents
-        // must open Работа УК / Документы (not Собрания).
-        if (
-          !nextMenu ||
-          nextMenu === 'бюджет' ||
-          ukWorkFromUrl === 'documents'
-        ) {
+        // Only remaps when section is missing or legacy «бюджет» leaf — never override
+        // an explicit other section just because ukWorkTab=documents is still in the URL.
+        if (!nextMenu || nextMenu === 'бюджет') {
           nextMenu = 'работа_ук';
           setActiveMenu('работа_ук');
           appliedMenu = true;
@@ -1507,7 +1511,7 @@ function AccountPageInner() {
     let cancelled = false;
     async function loadServiceLock() {
       if (!property?.id || !serviceLockEnabled) {
-        setServiceLockScopes([]);
+        if (!cancelled) setServiceLockScopes([]);
         return;
       }
       try {
@@ -1526,8 +1530,20 @@ function AccountPageInner() {
       }
     }
     void loadServiceLock();
+    // Admin may lock/unlock while the owner keeps the tab open — poll + refresh on focus.
+    const intervalId = window.setInterval(() => {
+      void loadServiceLock();
+    }, 5000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void loadServiceLock();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
     return () => {
       cancelled = true;
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
     };
   }, [property?.id, serviceLockEnabled, supabase]);
 
@@ -2219,7 +2235,8 @@ function AccountPageInner() {
 
   async function handleUpdateListing(next: 'в собственности' | 'на продаже') {
     if (!property) return;
-    if (scopeLocked('occupancy')) {
+    // Listing status is not occupancy data — block only when the whole cabinet is locked.
+    if (serviceLockScopes.includes('all')) {
       setListingError(t('account.serviceLockBanner'));
       return;
     }
@@ -2570,6 +2587,10 @@ function AccountPageInner() {
           } else {
             persistSearchParam('ukWorkTab', null);
           }
+          if (activeMenu !== 'финансы') persistSearchParam('financeTab', null);
+          if (activeMenu !== 'счётчики') persistSearchParam('meterTab', null);
+          if (activeMenu !== 'ук') persistSearchParam('poll', null);
+          if (activeMenu !== 'документы') persistSearchParam('docsTab', null);
           return;
         }
       } catch {
@@ -2592,6 +2613,12 @@ function AccountPageInner() {
     } else {
       persistSearchParam('ukWorkTab', null);
     }
+    // Drop section-scoped params when leaving — prevents URL sync from yanking
+    // the user back to Finance / UK work / polls after they opened another menu.
+    if (activeMenu !== 'финансы') persistSearchParam('financeTab', null);
+    if (activeMenu !== 'счётчики') persistSearchParam('meterTab', null);
+    if (activeMenu !== 'ук') persistSearchParam('poll', null);
+    if (activeMenu !== 'документы') persistSearchParam('docsTab', null);
   }, [activeMenu, managementTab, facilityServiceTab, ukWorkTab, guestContext]);
 
   function selectCommTab(tab: OwnerCommTab, opts?: { pollId?: number | null }) {
@@ -2614,9 +2641,8 @@ function AccountPageInner() {
         ? (document.querySelector('[data-workplace-work-area="true"]') as HTMLElement | null)
         : null;
     const keepScroll = activeMenu === 'ук' ? main?.scrollTop ?? null : null;
-    const pollTarget = OWNER_ATTENTION_TARGETS.poll_unvoted;
     setManagementTab(next);
-    setActiveMenu(pollTarget.menu);
+    setActiveMenu('ук');
     if (opts && 'pollId' in opts) {
       setFocusPollId(opts.pollId ?? null);
       persistSearchParam('poll', opts.pollId != null ? String(opts.pollId) : null);
@@ -2624,7 +2650,7 @@ function AccountPageInner() {
       setFocusPollId(null);
       persistSearchParam('poll', null);
     }
-    persistSearchParam('section', ownerSectionParam(pollTarget.menu));
+    persistSearchParam('section', ownerSectionParam('ук'));
     const defaultTab: OwnerCommTab = reqOk
       ? 'заявки'
       : annOk
@@ -2795,42 +2821,39 @@ function AccountPageInner() {
   }
 
   async function handleVote(poll: Poll, optionId: number) {
-    if (properties.length === 0) return;
+    if (!property?.id) return;
     if (scopeLocked('polls')) {
       setError(t('account.serviceLockBanner'));
       return;
     }
     if (!isPollAcceptingVotes(poll)) return;
-    const ownedIds = new Set(properties.map((p) => p.id));
-    if (pollVotes.some((v) => v.poll_id === poll.id && ownedIds.has(v.property_id))) return;
+    // One apartment = one ballot. Other owned apartments vote separately.
+    if (pollVotes.some((v) => v.poll_id === poll.id && v.property_id === property.id)) return;
     setVotingPollId(poll.id);
     setError(null);
     try {
       const { error } = await supabase.rpc('cast_poll_vote', {
         p_poll_id: poll.id,
         p_option_id: optionId,
+        p_property_id: property.id,
       });
       if (error) throw error;
       // Refresh votes so overview attention / unanswered counts drop immediately.
       // Owner SELECT on poll_votes is required; also merge locally if the round-trip lags.
       await refreshPolls();
       setPollVotes((prev) => {
-        const ownedIds = properties.map((p) => p.id);
-        const missing = ownedIds.filter(
-          (pid) => !prev.some((v) => v.poll_id === poll.id && v.property_id === pid),
-        );
-        if (missing.length === 0) return prev;
+        if (prev.some((v) => v.poll_id === poll.id && v.property_id === property.id)) return prev;
         const now = new Date().toISOString();
         return [
           ...prev,
-          ...missing.map((property_id, i) => ({
-            id: -1 * (poll.id * 1000 + property_id + i),
+          {
+            id: -1 * (poll.id * 1000 + property.id),
             created_at: now,
             poll_id: poll.id,
             option_id: optionId,
-            property_id,
+            property_id: property.id,
             weight: null,
-          })),
+          },
         ];
       });
     } catch (e: unknown) {
@@ -2842,7 +2865,8 @@ function AccountPageInner() {
       if (
         parts.includes('already voted') ||
         parts.includes('duplicate key') ||
-        parts.includes('poll_votes_poll_id_property_id')
+        parts.includes('poll_votes_poll_id_property_id') ||
+        parts.includes('poll_votes_poll_party')
       ) {
         setError(t('err.voteAlready'));
         await refreshPolls();
@@ -2857,30 +2881,29 @@ function AccountPageInner() {
   // ===================================================================
   // MEMO
   // ===================================================================
-  const myPropertyIds = useMemo(() => properties.map((p) => p.id), [properties]);
   /** Apartment area summary only — not poll weight. */
   const myAreaSqm = useMemo(
     () => properties.reduce((sum, p) => sum + (Number(p.area_sqm ?? 0) > 0 ? Number(p.area_sqm) : 0), 0),
     [properties],
   );
+  const selectedPollBallot = useMemo(() => {
+    if (!property?.id) return null;
+    return pollBallotPreview.find((row) => row.property_id === property.id) ?? null;
+  }, [pollBallotPreview, property?.id]);
   const myPollVoteWeight = useMemo(
-    () => accountPollVoteWeight(pollBallotPreview.map((row) => row.vote_weight)),
-    [pollBallotPreview],
+    () => accountPollVoteWeight(selectedPollBallot ? [selectedPollBallot.vote_weight] : []),
+    [selectedPollBallot],
   );
   const pollVoteExclusion = useMemo(() => {
-    if (pollBallotPreview.length === 0) return { excluded: false, reason: null as string | null };
-    const excludedRows = pollBallotPreview.filter(
-      (row) => row.exclusion_reason || !(Number(row.vote_weight) > 0),
-    );
-    if (excludedRows.length === 0) return { excluded: false, reason: null as string | null };
-    if (excludedRows.length < pollBallotPreview.length && myPollVoteWeight > 0) {
-      return { excluded: false, reason: null as string | null };
+    if (!selectedPollBallot) return { excluded: false, reason: null as string | null };
+    if (selectedPollBallot.exclusion_reason || !(Number(selectedPollBallot.vote_weight) > 0)) {
+      return {
+        excluded: true,
+        reason: selectedPollBallot.exclusion_reason ?? 'missing_apartment_ideal_parts',
+      };
     }
-    return {
-      excluded: true,
-      reason: excludedRows[0]?.exclusion_reason ?? 'missing_apartment_ideal_parts',
-    };
-  }, [pollBallotPreview, myPollVoteWeight]);
+    return { excluded: false, reason: null as string | null };
+  }, [selectedPollBallot]);
 
   const publishedUkExpenses = useMemo(
     () => ukExpenses.filter(isExpensePublished),
@@ -2892,12 +2915,13 @@ function AccountPageInner() {
   );
 
   const unansweredPollsCount = useMemo(() => {
-    if (myPropertyIds.length === 0) return 0;
+    // Count polls where the currently selected apartment still needs to vote.
+    if (!property?.id) return 0;
     return polls.filter((p) => {
       if (!isPollAcceptingVotes(p)) return false;
-      return !pollVotes.some((v) => v.poll_id === p.id && myPropertyIds.includes(v.property_id));
+      return !pollVotes.some((v) => v.poll_id === p.id && v.property_id === property.id);
     }).length;
-  }, [polls, pollVotes, myPropertyIds]);
+  }, [polls, pollVotes, property?.id]);
 
   const currentCalendarYear = new Date().getFullYear();
   /** Years from complex launch through the current calendar year (no future years). */
@@ -3364,6 +3388,7 @@ function AccountPageInner() {
           >
             {pollsOk ? (
               <div
+                data-owner-pane-scroll={shownComm === 'опросы' ? 'true' : undefined}
                 className={
                   shownComm === 'опросы'
                     ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain'
@@ -3376,7 +3401,7 @@ function AccountPageInner() {
                   pollOptions={pollOptions}
                   pollVotes={pollVotes}
                   pollTallies={pollTallies}
-                  myPropertyIds={properties.map((p) => p.id)}
+                  votingPropertyId={property?.id ?? null}
                   myVoteWeight={myPollVoteWeight}
                   voteExcluded={pollVoteExclusion.excluded}
                   voteExclusionReason={pollVoteExclusion.reason}
@@ -3388,11 +3413,14 @@ function AccountPageInner() {
             ) : null}
             {reqOk || annOk || chatOk ? (
               <div
+                data-owner-pane-scroll={
+                  shownComm !== 'опросы' && shownComm !== 'чат' ? 'true' : undefined
+                }
                 className={
                   shownComm === 'опросы'
                     ? 'hidden'
                     : shownComm === 'чат'
-                      ? 'flex min-h-0 flex-1 flex-col'
+                      ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
                       : 'min-h-0 flex-1 overflow-y-auto overscroll-contain'
                 }
                 aria-hidden={shownComm === 'опросы'}
@@ -3924,7 +3952,7 @@ function AccountPageInner() {
         data-workplace-sidebar="true"
         data-sidebar-open={sidebarOpen ? 'true' : 'false'}
         style={{ zIndex: 25 }}
-        className={`fixed inset-y-0 left-0 flex h-dvh w-[min(18rem,88vw)] flex-col border-r border-border bg-surface transition-transform duration-300 md:pointer-events-auto md:static md:h-full md:w-auto md:flex-shrink-0 ${
+        className={`fixed inset-y-0 left-0 flex h-dvh w-[min(18rem,88vw)] flex-col overflow-hidden border-r border-border bg-surface transition-transform duration-300 md:pointer-events-auto md:static md:h-full md:w-auto md:flex-shrink-0 ${
           sidebarOpen
             ? 'translate-x-0 md:w-64'
             : 'pointer-events-none -translate-x-full md:pointer-events-auto md:w-16 md:translate-x-0'
@@ -3951,27 +3979,16 @@ function AccountPageInner() {
           </button>
         </div>
 
-        <nav className="flex-1 p-2 space-y-1 overflow-y-auto">
+        <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-2">
           {MENU_ITEMS.map((item) => (
             <button
               key={item.key}
               type="button"
               onClick={() => {
-                if (
-                  item.key === OWNER_ATTENTION_TARGETS.poll_unvoted.menu
-                  && unansweredPollsCount > 0
-                  && unreadChatCount === 0
-                ) {
-                  openPollsAttention();
-                } else if (
-                  item.key === OWNER_ATTENTION_TARGETS.chat_unread.menu
-                  && unreadChatCount > 0
-                  && unansweredPollsCount === 0
-                ) {
-                  selectCommTab(OWNER_ATTENTION_TARGETS.chat_unread.mgmtTab!);
-                } else {
-                  setActiveMenu(item.key);
-                }
+                // Always open the clicked section. Badge deep-links stay on overview
+                // cards / attention CTAs — hijacking sidebar clicks made it feel like
+                // the menu jumped to a different item (e.g. Связь → Опросы).
+                setActiveMenu(item.key);
                 if (window.matchMedia('(max-width: 767px)').matches) setSidebarOpen(false);
               }}
               className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
@@ -4015,20 +4032,39 @@ function AccountPageInner() {
             <div className="space-y-2 max-[640px]:space-y-1.5">
               <LanguageSwitcher compact />
               <div className="truncate text-xs text-muted">{devEmail}</div>
-              <div className="flex gap-2">
-                {isStaff && (
+              <div className="flex flex-col gap-2">
+                {hasUkWorkplace || hasGuardWorkplace ? (
+                  <div className="flex flex-wrap gap-2">
+                    {hasUkWorkplace ? (
+                      <Link
+                        href="/admin"
+                        className="min-w-0 flex-1 text-center text-xs rounded-lg border border-accent/25 bg-accent-bg px-2 py-1.5 text-accent"
+                      >
+                        {t('admin.navStaffWorkplace')}
+                      </Link>
+                    ) : null}
+                    {hasGuardWorkplace ? (
+                      <Link
+                        href="/guard"
+                        className="min-w-0 flex-1 text-center text-xs rounded-lg border border-accent/25 bg-accent-bg px-2 py-1.5 text-accent"
+                      >
+                        {t('admin.navGuardPost')}
+                      </Link>
+                    ) : null}
+                  </div>
+                ) : isStaff ? (
                   <Link
                     href={staffWorkplaceHref}
-                    className="flex-1 text-center text-xs rounded-lg border border-accent/25 bg-accent-bg px-2 py-1.5 text-accent"
+                    className="text-center text-xs rounded-lg border border-accent/25 bg-accent-bg px-2 py-1.5 text-accent"
                   >
                     {t('admin.navStaffWorkplace')}
                   </Link>
-                )}
+                ) : null}
                 <button
                   type="button"
                   onClick={() => void handleLogout()}
                   disabled={logoutBusy}
-                  className="min-h-11 flex-1 rounded-xl border border-border bg-hover px-2 text-sm hover:bg-hover disabled:opacity-60 max-[640px]:min-h-10"
+                  className="min-h-11 w-full rounded-xl border border-border bg-hover px-2 text-sm hover:bg-hover disabled:opacity-60 max-[640px]:min-h-10"
                 >
                   {logoutBusy ? t('common.loggingOut') : t('common.logout')}
                 </button>
@@ -4037,7 +4073,25 @@ function AccountPageInner() {
           ) : (
             <div className="flex flex-col items-center gap-2">
               <LanguageSwitcher compact />
-              {isStaff && (
+              {hasUkWorkplace ? (
+                <Link
+                  href="/admin"
+                  className="rounded-lg bg-accent-bg p-1.5 text-accent"
+                  title={t('admin.navStaffWorkplace')}
+                >
+                  {navSectionIcon('настройки')}
+                </Link>
+              ) : null}
+              {hasGuardWorkplace ? (
+                <Link
+                  href="/guard"
+                  className="rounded-lg bg-accent-bg p-1.5 text-accent"
+                  title={t('admin.navGuardPost')}
+                >
+                  {navSectionIcon('охрана')}
+                </Link>
+              ) : null}
+              {!hasUkWorkplace && !hasGuardWorkplace && isStaff ? (
                 <Link
                   href={staffWorkplaceHref}
                   className="rounded-lg bg-accent-bg p-1.5 text-accent"
@@ -4045,7 +4099,7 @@ function AccountPageInner() {
                 >
                   {navSectionIcon('настройки')}
                 </Link>
-              )}
+              ) : null}
               <button
                 type="button"
                 onClick={() => void handleLogout()}
@@ -4063,12 +4117,12 @@ function AccountPageInner() {
       {/* ===== ОСНОВНОЙ КОНТЕНТ ===== */}
       <main
         data-workplace-work-area="true"
-        className={`min-h-0 min-w-0 flex-1 ${
+        className={`h-full min-h-0 min-w-0 flex-1 ${
         /* «Связь и новости»: one locked outer shell for all tabs — scroll only inside the pane.
-           Elsewhere: page-level scroll. */
+           Elsewhere: page-level scroll on <main> (root is h-dvh overflow-hidden). */
         inCommSection
-          ? 'flex h-full flex-col overflow-hidden pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0'
-          : 'overflow-y-auto pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0'
+          ? 'flex flex-col overflow-hidden pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0'
+          : 'overflow-y-auto overscroll-contain pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0'
       }`}>
         <div className="sticky top-0 z-10 shrink-0 border-b border-border bg-surface">
           <div className="flex items-center justify-between gap-3 px-3 py-2 md:px-6 md:py-3 max-[640px]:py-1.5">

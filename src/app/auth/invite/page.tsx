@@ -28,6 +28,8 @@ function InviteAcceptInner() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [inviteBlocked, setInviteBlocked] = useState(false);
+  /** Existing confirmed Auth user — merge second apartment into current cabinet. */
+  const [mergeMode, setMergeMode] = useState(false);
 
   async function finishAccept() {
     const { error: accErr } = await supabase.rpc('accept_property_invite', {
@@ -150,12 +152,13 @@ function InviteAcceptInner() {
       setError(t('invite.errPasswordShort'));
       return;
     }
-    if (password !== password2) {
+    if (!mergeMode && password !== password2) {
       setError(t('invite.errPasswordMatch'));
       return;
     }
     setBusy(true);
     setError(null);
+    setInfo(null);
     try {
       const { data: existing } = await supabase.auth.getUser();
       if (
@@ -164,6 +167,7 @@ function InviteAcceptInner() {
         existing.user.email_confirmed_at
       ) {
         await finishAccept();
+        setInfo(t('invite.mergeSuccess'));
         return;
       }
 
@@ -178,6 +182,7 @@ function InviteAcceptInner() {
         ok?: boolean;
         error?: string;
         email?: string;
+        existing_confirmed?: boolean;
       };
       if (!regRes.ok || !regBody.ok) {
         setError(mapInviteError(String(regBody.error ?? 'register_failed')));
@@ -194,6 +199,11 @@ function InviteAcceptInner() {
       }
 
       const signEmail = normalizeEmail(regBody.email ?? email);
+      if (regBody.existing_confirmed) {
+        setMergeMode(true);
+        setInfo(t('invite.mergeCabinetsHint'));
+      }
+
       const { error: inErr } = await supabase.auth.signInWithPassword({
         email: signEmail,
         password,
@@ -203,11 +213,17 @@ function InviteAcceptInner() {
           setError(t('invite.errAuthRequired'));
           return;
         }
+        if (regBody.existing_confirmed) {
+          setMergeMode(true);
+          setError(t('invite.mergeLoginNeeded'));
+          return;
+        }
         setError(t('invite.errCredentials'));
         return;
       }
 
       await finishAccept();
+      if (regBody.existing_confirmed) setInfo(t('invite.mergeSuccess'));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'errGeneric';
       setError(mapInviteError(msg));
@@ -248,31 +264,35 @@ function InviteAcceptInner() {
           {canShowRegister ? (
             <>
               <p className="text-sm text-secondary">
-                {t('invite.lead', { email, apt: apartment || '—' })}
+                {mergeMode
+                  ? t('invite.mergeLead', { email, apt: apartment || '—' })
+                  : t('invite.lead', { email, apt: apartment || '—' })}
               </p>
               <form onSubmit={(e) => void handleRegister(e)} className="space-y-3">
                 <label className="grid gap-1 text-sm text-secondary">
-                  {t('invite.password')}
+                  {mergeMode ? t('invite.currentPassword') : t('invite.password')}
                   <input
                     type="password"
                     className="w-full min-h-10 rounded-lg border border-border bg-background px-3 py-2 text-sm"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    autoComplete="new-password"
+                    autoComplete={mergeMode ? 'current-password' : 'new-password'}
                     required
                   />
                 </label>
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('invite.password2')}
-                  <input
-                    type="password"
-                    className="w-full min-h-10 rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                    value={password2}
-                    onChange={(e) => setPassword2(e.target.value)}
-                    autoComplete="new-password"
-                    required
-                  />
-                </label>
+                {!mergeMode ? (
+                  <label className="grid gap-1 text-sm text-secondary">
+                    {t('invite.password2')}
+                    <input
+                      type="password"
+                      className="w-full min-h-10 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                      value={password2}
+                      onChange={(e) => setPassword2(e.target.value)}
+                      autoComplete="new-password"
+                      required
+                    />
+                  </label>
+                ) : null}
                 <p className="text-xs text-secondary">
                   {t('legal.privacyFormNote')}{' '}
                   <Link href="/legal/privacy" className="underline underline-offset-2">
@@ -284,7 +304,11 @@ function InviteAcceptInner() {
                   disabled={busy}
                   className="inline-flex rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                 >
-                  {busy ? t('common.saving') : t('invite.submit')}
+                  {busy
+                    ? t('common.saving')
+                    : mergeMode
+                      ? t('invite.mergeSubmit')
+                      : t('invite.submit')}
                 </button>
               </form>
             </>

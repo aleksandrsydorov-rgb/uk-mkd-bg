@@ -106,11 +106,12 @@ export function OwnerWorkPanel({
       {tabs ? (
         <div className="shrink-0 px-3 pt-2 sm:px-4 sm:pt-3 max-[640px]:pt-2">{tabs}</div>
       ) : null}
-      {/* Same horizontal inset for every tab; gap below tabs replaces the old border-b rule. */}
+      {/* Same horizontal inset for every tab; gap below tabs replaces the old border-b rule.
+          fillHeight body must overflow-hidden + min-h-0 so flex children can own the scroll. */}
       <div
         className={`min-w-0 px-3 sm:px-5 ${
           tabs ? 'pb-3 pt-2 sm:pb-5 sm:pt-4 max-[640px]:pb-3' : 'py-3 sm:py-5 max-[640px]:py-3'
-        } ${fillHeight ? 'flex min-h-0 flex-1 flex-col' : ''}`}
+        } ${fillHeight ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : ''}`}
       >
         {children}
       </div>

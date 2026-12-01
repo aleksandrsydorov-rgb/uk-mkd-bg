@@ -131,7 +131,19 @@ export function AdminCleaning({
   }, [supabase, t]);
 
   useEffect(() => {
-    if (canSee) void load();
+    if (!canSee) return;
+    void load();
+    const id = window.setInterval(() => {
+      void load();
+    }, 10000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [canSee, load]);
 
   async function handleCreate(e: React.FormEvent) {

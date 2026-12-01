@@ -32,6 +32,7 @@ import {
   Coins,
   FileSpreadsheet,
   FileText,
+  Loader2,
   Megaphone,
   MessageSquare,
   MoreHorizontal,
@@ -48,7 +49,11 @@ import { AppFilePicker, formatAcceptHint } from '@/components/ui/AppFilePicker';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 import { WorkplaceCardShell } from '@/components/ui/WorkplaceCardShell';
-import { resolveAccess } from '@/lib/access';
+import {
+  canAccessGuardWorkplace,
+  canAccessUkWorkplace,
+  resolveAccess,
+} from '@/lib/access';
 import { escapeIlike, normalizeEmail } from '@/lib/email';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
@@ -292,7 +297,7 @@ import { getModuleAdapter } from '@/lib/moduleCore/registry';
 import { bootstrapModuleSetupAdapters } from '@/lib/moduleCore/bootstrap';
 import { canSeeInternetAdmin } from '@/lib/internet';
 import { canSeeServiceLockAdmin } from '@/lib/serviceLock';
-import { canSeeSecurityAdmin, isGuardRole, staffHomePath } from '@/lib/security';
+import { canSeeSecurityAdmin } from '@/lib/security';
 import { canSeeCleaningAdmin } from '@/lib/cleaning';
 import {
   emptyInventoryStaffCapabilities,
@@ -378,6 +383,7 @@ interface StaffMember {
   id: number;
   name: string;
   role: string;
+  secondary_roles?: string[] | null;
   phone: string | null;
   salary_eur: number | null;
   active: boolean;
@@ -640,10 +646,18 @@ function AdminPortal() {
   );
   const [sessionEmail, setSessionEmail] = useState('');
   const [staffRole, setStaffRole] = useState('');
-  const isEngineerRole = isEngineerRoleFn(staffRole);
-  const isGardenerRole = isGardenerRoleFn(staffRole);
-  const isCleanerRole = isCleanerRoleFn(staffRole);
-  const isAccountantRole = isUkAccountantRole(staffRole);
+  const [staffSecondaryRoles, setStaffSecondaryRoles] = useState<string[]>([]);
+  const [hasGuardWorkplace, setHasGuardWorkplace] = useState(false);
+  const staffRolesAll = useMemo(() => {
+    const out = [staffRole, ...staffSecondaryRoles]
+      .map((r) => String(r ?? '').trim())
+      .filter(Boolean);
+    return Array.from(new Set(out));
+  }, [staffRole, staffSecondaryRoles]);
+  const isEngineerRole = staffRolesAll.some((r) => isEngineerRoleFn(r));
+  const isGardenerRole = staffRolesAll.some((r) => isGardenerRoleFn(r));
+  const isCleanerRole = staffRolesAll.some((r) => isCleanerRoleFn(r));
+  const isAccountantRole = staffRolesAll.some((r) => isUkAccountantRole(r));
   const isFieldExpenseRole = isEngineerRole || isGardenerRole;
   const isPersonalSettingsRole =
     isEngineerRole || isGardenerRole || isCleanerRole || isAccountantRole;
@@ -735,7 +749,8 @@ function AdminPortal() {
   const showServiceLock =
     canSeeServiceLockAdmin(staffRole) && isBuildingModuleEnabled(buildingModules, 'service_lock');
   const showSecurity =
-    canSeeSecurityAdmin(staffRole) && isBuildingModuleEnabled(buildingModules, 'security');
+    staffRolesAll.some((r) => canSeeSecurityAdmin(r)) &&
+    isBuildingModuleEnabled(buildingModules, 'security');
   const showCleaning =
     canSeeCleaningAdmin(staffRole) && isBuildingModuleEnabled(buildingModules, 'cleaning');
   const showInventory = shouldShowInventoryAdmin(staffRole, buildingModules);
@@ -766,20 +781,26 @@ function AdminPortal() {
   const showAnnouncements = isBuildingModuleEnabled(buildingModules, 'announcements');
   const showGeneralMeeting = isBuildingModuleEnabled(buildingModules, 'general_meeting');
   const showBuildingDocuments = isBuildingModuleEnabled(buildingModules, 'building_documents');
-  const showElectricityFinance = canSeeElectricityFinance(staffRole) && electricityWorkplaceReady;
-  const canEditStaff = isUkAdminRole(staffRole);
-  const canManageCriticalAccess = staffActive && isUkAdminRole(staffRole);
+  const showElectricityFinance =
+    staffRolesAll.some((r) => canSeeElectricityFinance(r)) && electricityWorkplaceReady;
+  const isAdminRole = staffRolesAll.some((r) => isUkAdminRole(r));
+  const canEditStaff = isAdminRole;
+  const canManageCriticalAccess = staffActive && isAdminRole;
   const canReadPropertyDirectory = staffActive && (
-    isUkAdminRole(staffRole) || isAccountantRole || isEngineerRole
+    isAdminRole || isAccountantRole || isEngineerRole
   );
-  const canReadSupportFinance = staffActive && canRecordSupportPayments(staffRole);
-  const canChangeUtilityMode = staffActive && isUkAdminRole(staffRole);
-  const canChangeBuildingModules = staffActive && isUkAdminRole(staffRole);
-  const showWorkOrdersAdmin = canSeeWorkOrdersAdmin(staffRole, staffActive);
-  const showMyTasks = canSeeMyWorkOrders(staffRole, staffActive, workClaimProfile);
+  const canReadSupportFinance =
+    staffActive && staffRolesAll.some((r) => canRecordSupportPayments(r));
+  const canChangeUtilityMode = staffActive && isAdminRole;
+  const canChangeBuildingModules = staffActive && isAdminRole;
+  const showWorkOrdersAdmin = staffRolesAll.some((r) => canSeeWorkOrdersAdmin(r, staffActive));
+  const showMyTasks = staffRolesAll.some((r) =>
+    canSeeMyWorkOrders(r, staffActive, workClaimProfile),
+  );
   const showTariffCore =
-    canViewTariffCore(staffRole, staffActive) && isBuildingModuleEnabled(buildingModules, 'tariffs');
-  const showStaffSalary = staffRole.trim().toLowerCase() === 'администрация';
+    staffRolesAll.some((r) => canViewTariffCore(r, staffActive)) &&
+    isBuildingModuleEnabled(buildingModules, 'tariffs');
+  const showStaffSalary = isAdminRole;
   const MENU_GROUPS: AdminMenuGroup[] = useMemo(() => {
     const built = buildRoleNavGroups({
       isComplexAdmin: canManageCriticalAccess,
@@ -929,6 +950,7 @@ function AdminPortal() {
   const [aptPetsFilter, setAptPetsFilter] = useState<string>(''); // '' | 'has_pets' | 'no_pets'
   const [aptSort, setAptSort] = useState<string>('section_apartment');
   const [aptFiltersOpen, setAptFiltersOpen] = useState(false);
+  const [registryExportBusy, setRegistryExportBusy] = useState<null | 'csv' | 'pdf'>(null);
 
   // ---------- ФИЛЬТРЫ ЗАЯВОК ----------
   const [reqStatusFilter, setReqStatusFilter] = useState<string>('');
@@ -1147,6 +1169,7 @@ function AdminPortal() {
   const [staffForm, setStaffForm] = useState({
     name: '',
     role: '',
+    secondary_roles: [] as string[],
     phone: '',
     email: '',
     salary_eur: '',
@@ -1237,7 +1260,7 @@ function AdminPortal() {
         canManageCriticalAccess
           ? supabase.from('announcements').select('*').order('created_at', { ascending: false })
           : emptyList<Announcement>(),
-        canManageCriticalAccess || isUkAccountantRole(staffRole)
+        canManageCriticalAccess || isAccountantRole
           ? supabase
               .from('staff')
               .select('id, name, role, phone, email, active')
@@ -1247,7 +1270,7 @@ function AdminPortal() {
               .select('id, name, role, phone, email, active')
               .eq('id', Number(staffId ?? 0) || -1)
               .order('name', { ascending: true }),
-        canManageCriticalAccess || isUkAccountantRole(staffRole) || staffRole === 'инженер'
+        canManageCriticalAccess || isAccountantRole || isEngineerRole
           ? supabase.from('uk_expenses').select('*').order('expense_date', { ascending: false })
           : emptyList<UkExpense>(),
         supabase.from('meter_readings').select('*').order('reading_date', { ascending: false }),
@@ -1322,9 +1345,36 @@ function AdminPortal() {
       let staffRows: StaffMember[] = ((staffRes.data as Omit<StaffMember, 'salary_eur'>[]) ?? [])
         .map((member) => ({
           ...member,
+          secondary_roles: Array.isArray(member.secondary_roles)
+            ? member.secondary_roles.filter((r): r is string => Boolean(r))
+            : [],
           active: member.active === true,
           salary_eur: null,
         }));
+
+      if (staffRows.length > 0) {
+        const secRes = await supabase
+          .from('staff')
+          .select('id, secondary_roles')
+          .in(
+            'id',
+            staffRows.map((s) => s.id),
+          );
+        if (!secRes.error && Array.isArray(secRes.data)) {
+          const byId = new Map(
+            (secRes.data as Array<{ id: number; secondary_roles?: string[] | null }>).map((row) => [
+              row.id,
+              Array.isArray(row.secondary_roles)
+                ? row.secondary_roles.filter((r): r is string => Boolean(r))
+                : [],
+            ]),
+          );
+          staffRows = staffRows.map((member) => ({
+            ...member,
+            secondary_roles: byId.get(member.id) ?? member.secondary_roles ?? [],
+          }));
+        }
+      }
 
       if (showStaffSalary && staffActive) {
         const salaryRes = await supabase.rpc('get_staff_salaries');
@@ -1347,17 +1397,32 @@ function AdminPortal() {
         const act = await supabase.rpc('list_staff_with_activation');
         if (!act.error && Array.isArray(act.data)) {
           const map: Record<number, { status: string; delivery?: string | null }> = {};
+          const secondaryById = new Map<number, string[]>();
           for (const row of act.data as Array<{
             id: number;
             activation_status: string;
             pending_delivery_status?: string | null;
+            secondary_roles?: string[] | null;
           }>) {
             map[row.id] = {
               status: row.activation_status,
               delivery: row.pending_delivery_status ?? null,
             };
+            if (Array.isArray(row.secondary_roles)) {
+              secondaryById.set(
+                row.id,
+                row.secondary_roles.filter((r): r is string => Boolean(r)),
+              );
+            }
           }
           setStaffActivationById(map);
+          if (secondaryById.size > 0) {
+            staffRows = staffRows.map((member) => ({
+              ...member,
+              secondary_roles: secondaryById.get(member.id) ?? member.secondary_roles ?? [],
+            }));
+            setStaff(staffRows);
+          }
         }
       }
       setMeterReadings((metersRes.data as MeterReading[]) ?? []);
@@ -1482,15 +1547,25 @@ function AdminPortal() {
           router.replace(access.isOwner || access.isGuest ? '/account' : '/');
           return;
         }
-        if (isGuardRole(access.staff?.role)) {
-          router.replace(staffHomePath(access.staff?.role));
+        if (!canAccessUkWorkplace(access)) {
+          router.replace(
+            canAccessGuardWorkplace(access)
+              ? '/guard'
+              : access.isOwner || access.isGuest
+                ? '/account'
+                : '/',
+          );
           return;
         }
         setSessionEmail(email);
         setStaffRole(access.staff?.role ?? '');
+        setStaffSecondaryRoles(
+          Array.isArray(access.staff?.secondary_roles) ? access.staff.secondary_roles : [],
+        );
         setStaffActive(access.staff?.active === true);
         setStaffId(access.staff?.id ?? null);
-        setHasCabinet(access.isOwner);
+        setHasCabinet(access.isOwner || access.isGuest);
+        setHasGuardWorkplace(canAccessGuardWorkplace(access));
         setAllowed(true);
         try {
           const { data: profileRows } = await supabase.rpc('get_my_work_claim_profile');
@@ -1518,12 +1593,14 @@ function AdminPortal() {
   function clearAdminClientState() {
     setSessionEmail('');
     setStaffRole('');
+    setStaffSecondaryRoles([]);
     setStaffActive(false);
     setStaffId(null);
     setInventoryStaffCaps(emptyInventoryStaffCapabilities());
     setInventoryAssigned(false);
     setWorkClaimProfile(null);
     setHasCabinet(false);
+    setHasGuardWorkplace(false);
     setAllowed(false);
     setFirstRunState(null);
     setFirstRunChecked(false);
@@ -1616,7 +1693,7 @@ function AdminPortal() {
   // RPC failure ⇒ error/retry screen; never open the admin shell.
   useEffect(() => {
     if (!allowed || !authReady) return;
-    if (!staffActive || !canSeeSecurityAdmin(staffRole)) {
+    if (!staffActive || !staffRolesAll.some((r) => canSeeSecurityAdmin(r))) {
       setFirstRunState(null);
       setFirstRunLoadError(null);
       setFirstRunChecked(true);
@@ -1674,6 +1751,71 @@ function AdminPortal() {
     void loadBookOwnersRoster(properties.map((p) => p.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh on section enter only
   }, [allowed, authReady, firstRunChecked, firstRunState, activeMenu, canManageCriticalAccess, staffRole]);
+
+  // Keep pending ownership-change badge fresh without full loadAll.
+  useEffect(() => {
+    if (!allowed || !authReady || !canManageCriticalAccess) return;
+    let cancelled = false;
+    async function refreshPendingTransfers() {
+      const { data, error } = await supabase
+        .from('owner_transfers')
+        .select('*')
+        .in('status', ['ожидает', 'pending'])
+        .order('created_at', { ascending: false });
+      if (cancelled || error) return;
+      const pending = (data as OwnerTransfer[] | null) ?? [];
+      setOwnerTransfers((prev) => {
+        const others = prev.filter((t) => t.status !== 'ожидает' && t.status !== 'pending');
+        return [...pending, ...others];
+      });
+    }
+    void refreshPendingTransfers();
+    const id = window.setInterval(() => {
+      void refreshPendingTransfers();
+    }, 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [allowed, authReady, canManageCriticalAccess, supabase]);
+
+  // Live occupancy / guests / pets while apartments section (or open card) is visible.
+  useEffect(() => {
+    if (!allowed || !authReady || !canManageCriticalAccess) return;
+    if (activeMenu !== 'квартиры' && !detailProperty) return;
+    let cancelled = false;
+    async function refreshOccupancySlice() {
+      const [propsRes, guestsRes, petsRes] = await Promise.all([
+        supabase.from('properties').select('*').order('apartment_number', { ascending: true }),
+        supabase.from('apartment_guests').select('*').order('created_at', { ascending: true }),
+        supabase.from('apartment_pets').select('*').order('created_at', { ascending: true }),
+      ]);
+      if (cancelled) return;
+      if (!propsRes.error && Array.isArray(propsRes.data)) {
+        const nextProps = propsRes.data as Property[];
+        setProperties(nextProps);
+        setDetailProperty((prev) => {
+          if (!prev) return prev;
+          if (apartmentCardDirtyRef.current) return prev;
+          return nextProps.find((p) => p.id === prev.id) ?? prev;
+        });
+      }
+      if (!guestsRes.error && Array.isArray(guestsRes.data)) {
+        setAllGuests(guestsRes.data as ApartmentGuest[]);
+      }
+      if (!petsRes.error && Array.isArray(petsRes.data)) {
+        setAllPets(petsRes.data as ApartmentPet[]);
+      }
+    }
+    void refreshOccupancySlice();
+    const id = window.setInterval(() => {
+      void refreshOccupancySlice();
+    }, 20000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [allowed, authReady, canManageCriticalAccess, activeMenu, detailProperty?.id, supabase]);
 
   // Overview preview: assigned work orders (+ claimable count for engineer).
   useEffect(() => {
@@ -2443,9 +2585,9 @@ function AdminPortal() {
   const totalUkExpenses = useMemo(
     () =>
       ukExpenses
-        .filter((e) => isExpensePublished(e) && isComplexBudgetUkExpense(e))
+        .filter((e) => isExpensePublished(e) && isComplexBudgetUkExpense(e, budgetCategories))
         .reduce((sum, e) => sum + Number(e.amount ?? 0), 0),
-    [ukExpenses]
+    [ukExpenses, budgetCategories]
   );
   const pendingUkExpenses = useMemo(
     () => ukExpenses.filter((e) => !isExpensePublished(e)),
@@ -2469,7 +2611,7 @@ function AdminPortal() {
       const cur = map.get(y) ?? { items: [], total: 0, pendingTotal: 0 };
       cur.items.push(e);
       const amount = Number(e.amount ?? 0);
-      const inComplexBudget = isComplexBudgetUkExpense(e);
+      const inComplexBudget = isComplexBudgetUkExpense(e, budgetCategories);
       if (isExpensePublished(e) && inComplexBudget) cur.total += amount;
       else if (!isExpensePublished(e) && inComplexBudget) cur.pendingTotal += amount;
       map.set(y, cur);
@@ -2478,7 +2620,7 @@ function AdminPortal() {
       cur.items.sort((a, b) => Number(isExpensePublished(a)) - Number(isExpensePublished(b)));
     }
     return map;
-  }, [ukExpenses]);
+  }, [ukExpenses, budgetCategories]);
   const openPollsCount = useMemo(
     () => polls.filter((p) => isPollAcceptingVotes(p)).length,
     [polls]
@@ -2723,6 +2865,8 @@ function AdminPortal() {
       setError(t('admin.errNoAccess'));
       return;
     }
+    if (registryExportBusy) return;
+    setRegistryExportBusy(format);
     setError(null);
     try {
       const pageSize = 500;
@@ -2839,12 +2983,15 @@ function AdminPortal() {
       };
       const htmlChunks = await buildFittedRegistryPdfHtmlPages({
         rows: data,
+        initialRowsPerPage: 48,
         buildPageHtml: (slice, pageIndex, pageCountHint) =>
           buildRegistryPdfPageHtml(pdfMeta, slice, pageIndex, pageCountHint),
       });
       await downloadHtmlAsPdf(`kniga-zues-${stamp}.pdf`, htmlChunks[0] ?? '', { htmlChunks });
     } catch (e: unknown) {
       setError(toUserFacingMessage(e, t, { fallback: t('admin.errGeneric') }));
+    } finally {
+      setRegistryExportBusy(null);
     }
   }
 
@@ -2882,28 +3029,40 @@ function AdminPortal() {
   const filteredProperties = useMemo(() => {
     let result = [...properties];
 
-    // Поиск — exact apartment number before partial; section/block/any Book owner supported
+    // Поиск — № / секция / собственник сразу; проживающие (фамилия) и клички — с 4-го символа
     if (aptSearch.trim()) {
-      const guestPetByProp = new Map<number, string>();
+      const residentsPetsByProp = new Map<number, string>();
       if (!isEngineerRole) {
         for (const g of allGuests) {
-          const name = [g.first_name, g.last_name].filter(Boolean).join(' ').trim();
-          if (!name) continue;
-          guestPetByProp.set(g.property_id, `${guestPetByProp.get(g.property_id) ?? ''} ${name}`);
+          const parts = [g.last_name, g.first_name, `${g.first_name} ${g.last_name}`]
+            .map((x) => String(x ?? '').trim())
+            .filter(Boolean);
+          if (parts.length === 0) continue;
+          residentsPetsByProp.set(
+            g.property_id,
+            `${residentsPetsByProp.get(g.property_id) ?? ''} ${parts.join(' ')}`,
+          );
         }
         for (const pet of allPets) {
+          // Nickname first; chip/species help staff who remember those instead.
           const blob = [pet.name, pet.species, pet.chip_no].filter(Boolean).join(' ').trim();
           if (!blob) continue;
-          guestPetByProp.set(pet.property_id, `${guestPetByProp.get(pet.property_id) ?? ''} ${blob}`);
+          residentsPetsByProp.set(
+            pet.property_id,
+            `${residentsPetsByProp.get(pet.property_id) ?? ''} ${blob}`,
+          );
         }
       }
       const searchable = result.map((p) => ({
         ...p,
         book_owners_search: isEngineerRole
           ? ''
+          : apartmentBookOwnersSearchBlob(bookOwnersByProperty.get(p.id)),
+        residents_pets_search: isEngineerRole
+          ? ''
           : [
-              apartmentBookOwnersSearchBlob(bookOwnersByProperty.get(p.id)),
-              guestPetByProp.get(p.id) ?? '',
+              residentsPetsByProp.get(p.id) ?? '',
+              p.occupant_name ?? '',
               p.pet_info ?? '',
             ]
               .filter(Boolean)
@@ -2913,8 +3072,13 @@ function AdminPortal() {
           : {}),
       }));
       result = rankPropertySearch(searchable, aptSearch).map((hit) => {
-        const { book_owners_search: _blob, ...rest } = hit.property as Property & {
+        const {
+          book_owners_search: _ownersBlob,
+          residents_pets_search: _residentsBlob,
+          ...rest
+        } = hit.property as Property & {
           book_owners_search?: string;
+          residents_pets_search?: string;
         };
         return rest as Property;
       });
@@ -3035,6 +3199,22 @@ function AdminPortal() {
           return an.localeCompare(bn);
         });
         break;
+      case 'pets_first': {
+        const propsWithPets = new Set(allPets.map((x) => x.property_id));
+        const hasPets = (p: Property) =>
+          propsWithPets.has(p.id) || Boolean(p.pet_info && p.pet_info.trim());
+        result.sort((a, b) => {
+          const ap = hasPets(a) ? 0 : 1;
+          const bp = hasPets(b) ? 0 : 1;
+          if (ap !== bp) return ap - bp;
+          const s = compareSupportFeeSectionCodes(String(a.section_code ?? ''), String(b.section_code ?? ''));
+          if (s !== 0) return s;
+          const blk = compareSupportFeeSectionCodes(String(a.block_code ?? ''), String(b.block_code ?? ''));
+          if (blk !== 0) return blk;
+          return compareApartmentNumbers(a.apartment_number, b.apartment_number);
+        });
+        break;
+      }
     }
 
     return result;
@@ -3982,6 +4162,9 @@ function AdminPortal() {
     setStaffForm({
       name: s.name,
       role: s.role,
+      secondary_roles: Array.isArray(s.secondary_roles)
+        ? s.secondary_roles.filter((r) => r && r !== s.role)
+        : [],
       phone: s.phone ?? '',
       email: s.email ?? '',
       salary_eur: String(s.salary_eur ?? ''),
@@ -4031,6 +4214,7 @@ function AdminPortal() {
     setStaffForm({
       name: '',
       role: '',
+      secondary_roles: [],
       phone: '',
       email: '',
       salary_eur: '',
@@ -4086,9 +4270,15 @@ function AdminPortal() {
     } else if (delivery.delivery === 'local_sink') {
       note = t('admin.staffInviteDeliveryLocal');
     } else if (delivery.delivery === 'email_queued') {
-      note = t('admin.staffInviteDeliveryQueued');
+      note =
+        Number(delivery.worker_sent ?? 0) >= 1
+          ? t('admin.staffInviteDeliveryQueued')
+          : t('admin.staffInviteDeliveryQueuedAwaitingWorker');
     } else if (delivery.delivery === 'copy_link') {
-      note = t('admin.staffInviteSent');
+      // Public SITE_URL missing or non-public link — email was NOT enqueued.
+      note = t('admin.staffInviteDeliveryCopyLinkOnly');
+    } else if (delivery.ok === false) {
+      note = t('admin.staffInviteDeliveryFail');
     }
     setStaffInviteNotice(note);
     return created;
@@ -4139,6 +4329,16 @@ function AdminPortal() {
       if (upsertErr) throw upsertErr;
       const staffId = (upsertedId as number | null) ?? editingStaff?.id ?? null;
       if (staffId != null) {
+        const secondary = staffForm.secondary_roles
+          .map((r) => r.trim())
+          .filter((r) => r && r !== role);
+        const { error: secondaryErr } = await supabase.rpc('admin_set_staff_secondary_roles', {
+          p_staff_id: staffId,
+          p_roles: secondary,
+        });
+        if (secondaryErr && !isMissingRelation(secondaryErr, 'admin_set_staff_secondary_roles')) {
+          throw secondaryErr;
+        }
         const { error: profileErr } = await supabase.rpc('set_staff_work_profile', {
           p_staff_id: staffId,
           p_can_self_claim_requests: staffForm.can_self_claim_requests,
@@ -4328,7 +4528,7 @@ function AdminPortal() {
   }
 
   const aptMoreFiltersCount = [
-    aptStatusFilter, aptOccupancyFilter, aptOwnerTypeFilter, aptGuestsFilter, aptPetsFilter,
+    aptStatusFilter, aptOwnerTypeFilter, aptGuestsFilter, aptPetsFilter,
   ].filter((v) => v !== '').length;
 
   const aptFiltersActive =
@@ -4337,6 +4537,7 @@ function AdminPortal() {
     || Boolean(aptBlockFilter.trim())
     || aptFloorFilter !== ''
     || aptDebtFilter !== ''
+    || aptOccupancyFilter !== ''
     || aptMoreFiltersCount > 0
     || aptSort !== 'section_apartment';
 
@@ -4971,18 +5172,30 @@ function AdminPortal() {
                   onClick={() => exportRegistry('csv')}
                   title={t('registry.exportCsv')}
                   aria-label={t('registry.exportCsv')}
-                  className={aptRegistryIconBtnClass}
+                  aria-busy={registryExportBusy === 'csv'}
+                  disabled={Boolean(registryExportBusy)}
+                  className={`${aptRegistryIconBtnClass} disabled:cursor-wait disabled:opacity-60`}
                 >
-                  <FileSpreadsheet className="h-5 w-5 text-emerald-600" strokeWidth={1.75} aria-hidden />
+                  {registryExportBusy === 'csv' ? (
+                    <Loader2 className="h-5 w-5 animate-spin text-emerald-600" strokeWidth={1.75} aria-hidden />
+                  ) : (
+                    <FileSpreadsheet className="h-5 w-5 text-emerald-600" strokeWidth={1.75} aria-hidden />
+                  )}
                 </button>
                 <button
                   type="button"
                   onClick={() => exportRegistry('pdf')}
                   title={t('registry.exportPdf')}
                   aria-label={t('registry.exportPdf')}
-                  className={aptRegistryIconBtnClass}
+                  aria-busy={registryExportBusy === 'pdf'}
+                  disabled={Boolean(registryExportBusy)}
+                  className={`${aptRegistryIconBtnClass} disabled:cursor-wait disabled:opacity-60`}
                 >
-                  <FileText className="h-5 w-5 text-red-600" strokeWidth={1.75} aria-hidden />
+                  {registryExportBusy === 'pdf' ? (
+                    <Loader2 className="h-5 w-5 animate-spin text-red-600" strokeWidth={1.75} aria-hidden />
+                  ) : (
+                    <FileText className="h-5 w-5 text-red-600" strokeWidth={1.75} aria-hidden />
+                  )}
                 </button>
               </>
             ) : null}
@@ -5159,6 +5372,19 @@ function AdminPortal() {
                       </label>
                     ) : null}
                     <label className={utilityRegisterFilterLabelClass}>
+                      {t('admin.aptColLiving')}
+                      <select
+                        value={aptOccupancyFilter}
+                        onChange={(e) => setAptOccupancyFilter(e.target.value)}
+                        className={utilityRegisterFilterSelectClass}
+                      >
+                        <option value="">{t('form.anyMode')}</option>
+                        <option value="owner">{t('status.occOwner')}</option>
+                        <option value="standby">{t('status.occStandby')}</option>
+                        <option value="rented">{t('status.occRented')}</option>
+                      </select>
+                    </label>
+                    <label className={utilityRegisterFilterLabelClass}>
                       {t('admin.utilRegFilterSort')}
                       <select
                         value={aptSort}
@@ -5177,7 +5403,10 @@ function AdminPortal() {
                         <option value="area_desc">{t('form.sortAreaDesc')}</option>
                         <option value="area_asc">{t('form.sortAreaAsc')}</option>
                         {!isEngineerRole ? (
-                          <option value="owner_asc">{t('form.sortOwner')}</option>
+                          <>
+                            <option value="owner_asc">{t('form.sortOwner')}</option>
+                            <option value="pets_first">{t('form.sortPetsFirst')}</option>
+                          </>
                         ) : null}
                       </select>
                     </label>
@@ -5219,19 +5448,6 @@ function AdminPortal() {
                     <option value="">{t('form.anyStatus')}</option>
                     <option value="в собственности">{t('account.owned')}</option>
                     <option value="на продаже">{t('account.forSale')}</option>
-                  </select>
-                </label>
-                <label className={utilityRegisterFilterLabelClass}>
-                  {t('form.colMode')}
-                  <select
-                    value={aptOccupancyFilter}
-                    onChange={(e) => setAptOccupancyFilter(e.target.value)}
-                    className={utilityRegisterFilterSelectClass}
-                  >
-                    <option value="">{t('form.anyMode')}</option>
-                    <option value="owner">{t('status.occOwner')}</option>
-                    <option value="standby">{t('status.occStandby')}</option>
-                    <option value="rented">{t('status.occRented')}</option>
                   </select>
                 </label>
                 <label className={utilityRegisterFilterLabelClass}>
@@ -5930,6 +6146,7 @@ function AdminPortal() {
               params.set('section', 'мои_расходы');
               params.set('wo', workOrderId);
               params.set('form', '1');
+              params.set('from', 'мои_задачи');
               router.push(`${pathname}?${params.toString()}`, { scroll: false });
             }}
           />
@@ -5946,9 +6163,16 @@ function AdminPortal() {
             openFormOnMount={searchParams.get('form') === '1' || Boolean(searchParams.get('wo'))}
             onReturnToTask={(workOrderId) => {
               const params = new URLSearchParams(searchParams.toString());
-              params.set('section', 'мои_задачи');
+              const from = searchParams.get('from');
+              // Prefer the origin section when it can reopen the same WO card.
+              if (from === 'интернет' && visibleSectionSet.has('интернет')) {
+                params.set('section', 'интернет');
+              } else {
+                params.set('section', 'мои_задачи');
+              }
               params.set('wo', workOrderId);
               params.delete('form');
+              params.delete('from');
               router.push(`${pathname}?${params.toString()}`, { scroll: false });
             }}
           />
@@ -6110,11 +6334,13 @@ function AdminPortal() {
               supabase={supabase}
               locale={locale}
               properties={properties}
+              initialExpandedId={searchParams.get('wo')}
               onAddExpense={(workOrderId) => {
                 const params = new URLSearchParams(searchParams.toString());
                 params.set('section', 'мои_расходы');
                 params.set('wo', workOrderId);
                 params.set('form', '1');
+                params.set('from', 'интернет');
                 router.push(`${pathname}?${params.toString()}`, { scroll: false });
               }}
             />
@@ -7234,7 +7460,7 @@ function AdminPortal() {
             if (expenseOriginFilter === 'client' && exp.property_id == null) return false;
             if (
               expenseOriginFilter === 'complex' &&
-              (!isComplexBudgetUkExpense(exp) || isOpeningExpense(exp))
+              (!isComplexBudgetUkExpense(exp, budgetCategories) || isOpeningExpense(exp))
             ) {
               return false;
             }
@@ -7885,13 +8111,47 @@ function AdminPortal() {
                       <span>{t('admin.staffRolePh')}</span>
                       <select className={adminFieldClass}
                         value={staffForm.role}
-                        onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value })} required>
+                        onChange={(e) => {
+                          const nextRole = e.target.value;
+                          setStaffForm({
+                            ...staffForm,
+                            role: nextRole,
+                            secondary_roles: staffForm.secondary_roles.filter((r) => r !== nextRole),
+                          });
+                        }} required>
                         <option value="" disabled>{t('admin.staffRolePh')}</option>
                         {STAFF_ROLE_OPTIONS.map((role) => (
                           <option key={role.value} value={role.value}>{labelStaffRole(role.value, t)}</option>
                         ))}
                       </select>
                     </label>
+                    <div className="grid gap-1 text-sm text-secondary sm:col-span-2 lg:col-span-3">
+                      <span>{t('admin.staffSecondaryRoles')}</span>
+                      <p className="text-xs text-muted">{t('admin.staffSecondaryRolesLead')}</p>
+                      <div className="flex flex-wrap gap-3 pt-1">
+                        {STAFF_ROLE_OPTIONS.filter((role) => role.value !== staffForm.role).map((role) => {
+                          const checked = staffForm.secondary_roles.includes(role.value);
+                          return (
+                            <label key={role.value} className="flex items-center gap-2 text-sm text-secondary">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={!staffForm.role}
+                                onChange={(e) => {
+                                  setStaffForm({
+                                    ...staffForm,
+                                    secondary_roles: e.target.checked
+                                      ? [...staffForm.secondary_roles, role.value]
+                                      : staffForm.secondary_roles.filter((r) => r !== role.value),
+                                  });
+                                }}
+                              />
+                              {labelStaffRole(role.value, t)}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
                     <input className={adminFieldClass}
                       placeholder={t('admin.staffEmailPh')} type="email" value={staffForm.email}
                       onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })} />
@@ -8129,7 +8389,12 @@ function AdminPortal() {
                             <div className="truncate text-sm font-medium text-foreground" title={s.name}>
                               {s.name}
                             </div>
-                            <div className="text-xs text-secondary">{labelStaffRole(s.role, t)}</div>
+                            <div className="text-xs text-secondary">
+                              {[s.role, ...(s.secondary_roles ?? [])]
+                                .filter(Boolean)
+                                .map((r) => labelStaffRole(r, t))
+                                .join(' · ')}
+                            </div>
                           </div>
                           <StatusBadge
                             label={
@@ -8225,7 +8490,12 @@ function AdminPortal() {
                                 {s.name}
                               </span>
                             </td>
-                            <td className={adminTableCellClass}>{labelStaffRole(s.role, t)}</td>
+                            <td className={adminTableCellClass}>
+                              {[s.role, ...(s.secondary_roles ?? [])]
+                                .filter(Boolean)
+                                .map((r) => labelStaffRole(r, t))
+                                .join(' · ')}
+                            </td>
                             <td className={`${adminTableCellClass} max-w-[14rem]`}>
                               <span className="block truncate" title={s.email ?? undefined}>
                                 {s.email?.trim() || '—'}
@@ -9191,6 +9461,12 @@ function AdminPortal() {
             <div className="space-y-2 max-[640px]:space-y-1.5">
               <LanguageSwitcher compact />
               <div className="truncate text-xs text-muted">{sessionEmail}</div>
+              {hasGuardWorkplace ? (
+                <Link href="/guard"
+                  className="block text-center text-xs rounded-lg border border-accent/25 bg-accent-bg px-2 py-1.5 text-accent">
+                  {t('admin.navGuardPost')}
+                </Link>
+              ) : null}
               {hasCabinet && (
                 <Link href="/account"
                   className="block text-center text-xs rounded-lg border border-accent/25 bg-accent-bg px-2 py-1.5 text-accent">
@@ -9214,6 +9490,9 @@ function AdminPortal() {
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2">
+              {hasGuardWorkplace ? (
+                <Link href="/guard" className="p-1.5 rounded-lg bg-accent-bg text-xs" title={t('admin.navGuardPost')}>🛡️</Link>
+              ) : null}
               {hasCabinet && (
                 <Link href="/account" className="p-1.5 rounded-lg bg-accent-bg text-xs" title={t('admin.navOwnerCabinet')}>🏠</Link>
               )}

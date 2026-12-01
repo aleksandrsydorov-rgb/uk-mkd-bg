@@ -9,7 +9,11 @@ import {
   signOutFully,
   subscribeAuthLogoutBroadcast,
 } from '@/lib/authSession';
-import { resolveAccess } from '@/lib/access';
+import {
+  canAccessGuardWorkplace,
+  canAccessUkWorkplace,
+  resolveAccess,
+} from '@/lib/access';
 import { normalizeEmail } from '@/lib/email';
 import { useI18n } from '@/i18n/I18nProvider';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
@@ -21,7 +25,6 @@ import { isMissingRelation } from '@/lib/polls';
 import {
   GUARD_QUEUE_KIND_ORDER,
   isCourierPassFlow,
-  isGuardRole,
   isHoldAtPostFlow,
   isParcelGuardFlow,
   securityStatusTone,
@@ -59,7 +62,9 @@ function GuardCabinetInner() {
   const [authReady, setAuthReady] = useState(false);
   const [allowed, setAllowed] = useState(false);
   const [hasOwnerCabinet, setHasOwnerCabinet] = useState(false);
+  const [hasUkWorkplace, setHasUkWorkplace] = useState(false);
   const [staffName, setStaffName] = useState('');
+  const [staffRolesLabel, setStaffRolesLabel] = useState('');
   const [posts, setPosts] = useState<SecurityPostOption[]>([]);
   const [shift, setShift] = useState<GuardShiftView | null>(null);
   const [queue, setQueue] = useState<GuardQueueRow[]>([]);
@@ -142,16 +147,26 @@ function GuardCabinetInner() {
       try {
         const access = await resolveAccess(email, supabase);
         if (cancelled) return;
-        if (
-          !access.isStaff ||
-          !isGuardRole(access.staff?.role) ||
-          access.staff?.active !== true
-        ) {
-          router.replace(access.isStaff ? '/admin' : access.isOwner ? '/account' : '/');
+        if (!canAccessGuardWorkplace(access)) {
+          if (canAccessUkWorkplace(access)) {
+            router.replace('/admin');
+          } else if (access.isOwner || access.isGuest) {
+            router.replace('/account');
+          } else {
+            router.replace('/');
+          }
           return;
         }
         setStaffName(access.staff?.name ?? '');
-        setHasOwnerCabinet(access.isOwner);
+        const roles = [
+          access.staff?.role,
+          ...(Array.isArray(access.staff?.secondary_roles) ? access.staff.secondary_roles : []),
+        ]
+          .map((r) => String(r ?? '').trim())
+          .filter(Boolean);
+        setStaffRolesLabel(Array.from(new Set(roles)).join(' · '));
+        setHasOwnerCabinet(access.isOwner || access.isGuest);
+        setHasUkWorkplace(canAccessUkWorkplace(access));
         setAllowed(true);
       } catch {
         if (!cancelled) router.replace('/');
@@ -175,11 +190,19 @@ function GuardCabinetInner() {
         return;
       }
       const access = await resolveAccess(email, supabase);
-      if (!access.isStaff || !isGuardRole(access.staff?.role) || access.staff?.active !== true) {
+      if (!canAccessGuardWorkplace(access)) {
         setAllowed(false);
-        router.replace('/');
+        if (canAccessUkWorkplace(access)) {
+          router.replace('/admin');
+        } else if (access.isOwner || access.isGuest) {
+          router.replace('/account');
+        } else {
+          router.replace('/');
+        }
         return;
       }
+      setHasOwnerCabinet(access.isOwner || access.isGuest);
+      setHasUkWorkplace(canAccessUkWorkplace(access));
 
       const [postsRes, shiftRes] = await Promise.all([
         supabase.rpc('list_active_security_posts'),
@@ -498,11 +521,22 @@ function GuardCabinetInner() {
             <BrandMark />
             <div>
               <p className="text-sm font-semibold">{t('guard.title')}</p>
-              <p className="text-xs text-muted">{staffName || t('guard.role')}</p>
+              <p className="text-xs text-muted">
+                {staffName || t('guard.role')}
+                {staffRolesLabel ? ` · ${staffRolesLabel}` : ''}
+              </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <LanguageSwitcher />
+            {hasUkWorkplace ? (
+              <Link
+                href="/admin"
+                className="min-h-10 rounded-lg border border-accent/25 bg-accent-bg px-3 text-sm text-accent"
+              >
+                {t('admin.navStaffWorkplace')}
+              </Link>
+            ) : null}
             {hasOwnerCabinet ? (
               <Link
                 href="/account"

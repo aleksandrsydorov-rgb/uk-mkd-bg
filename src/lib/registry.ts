@@ -92,8 +92,8 @@ export function sortRegistryExportProperties<T extends PropertyIdentityFields>(
   return [...properties].sort(comparePropertyIdentityOrder);
 }
 
-/** Starting guess for fitted pagination (actual fit is measured in the browser). */
-export const REGISTRY_PDF_ROWS_PER_CHUNK = 12;
+/** Upper bound for fitted pagination (actual fit is measured in the browser). */
+export const REGISTRY_PDF_ROWS_PER_CHUNK = 48;
 
 export type RegistryPdfBrand = {
   /** Complex display name (not the platform product name). */
@@ -118,7 +118,7 @@ export function buildRegistryPdfHtml(opts: {
   const head = opts.headers
     .map(
       (h) =>
-        `<th style="text-align:left;padding:6px 7px;border-bottom:1px solid #ccc;font-size:10px;color:#444;page-break-inside:avoid;">${escapeHtml(h)}</th>`,
+        `<th style="text-align:left;padding:4px 5px;border-bottom:1px solid #ccc;font-size:9.5px;color:#444;page-break-inside:avoid;">${escapeHtml(h)}</th>`,
     )
     .join('');
   const body = opts.rows
@@ -127,7 +127,7 @@ export function buildRegistryPdfHtml(opts: {
         `<tr style="page-break-inside:avoid;break-inside:avoid;">${row
           .map(
             (cell) =>
-              `<td style="padding:6px 7px;border-bottom:1px solid #eee;font-size:10px;vertical-align:top;white-space:pre-wrap;page-break-inside:avoid;">${escapeHtml(cell)}</td>`,
+              `<td style="padding:3px 5px;border-bottom:1px solid #eee;font-size:9.5px;line-height:1.25;vertical-align:top;white-space:pre-wrap;page-break-inside:avoid;">${escapeHtml(cell)}</td>`,
           )
           .join('')}</tr>`,
     )
@@ -135,32 +135,35 @@ export function buildRegistryPdfHtml(opts: {
 
   const brandName = (opts.brand?.complexName ?? '').trim();
   const logo = (opts.brand?.logoSrc ?? '').trim();
-  const brandBlock = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+  // Logo + complex name only on the first page; continuations keep a thin page label.
+  const brandBlock = includeTitle
+    ? `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
       ${
         logo
-          ? `<img src="${escapeHtml(logo)}" alt="" style="height:36px;width:auto;object-fit:contain;border-radius:8px;background:#fff;" />`
+          ? `<img src="${escapeHtml(logo)}" alt="" style="height:28px;width:auto;object-fit:contain;border-radius:6px;background:#fff;" />`
           : ''
       }
       <div style="min-width:0;">
-        <div style="font-size:14px;font-weight:700;color:#111;letter-spacing:.02em;">${escapeHtml(brandName || '—')}</div>
-        ${opts.pageLabel ? `<div style="font-size:10px;color:#666;margin-top:2px;">${escapeHtml(opts.pageLabel)}</div>` : ''}
+        <div style="font-size:13px;font-weight:700;color:#111;letter-spacing:.02em;">${escapeHtml(brandName || '—')}</div>
       </div>
-    </div>`;
+    </div>`
+    : '';
 
   const titleBlock = includeTitle
     ? `${brandBlock}
-    <h1 style="margin:6px 0 4px;font-size:20px;font-weight:700;">${escapeHtml(opts.title)}</h1>
-    <div style="margin-bottom:8px;color:#666;font-size:11px;">${escapeHtml(opts.generated)}</div>
-    ${opts.rowCountNote ? `<div style="margin-bottom:6px;color:#555;font-size:11px;">${escapeHtml(opts.rowCountNote)}</div>` : ''}
-    <p style="margin:0 0 16px;color:#555;font-size:11px;">${escapeHtml(opts.hint)}</p>`
-    : `${brandBlock}
-    <div style="margin-bottom:12px;color:#666;font-size:11px;">${escapeHtml(opts.title)}</div>`;
+    <h1 style="margin:4px 0 2px;font-size:17px;font-weight:700;">${escapeHtml(opts.title)}</h1>
+    <div style="margin-bottom:4px;color:#666;font-size:10px;">${escapeHtml(opts.generated)}</div>
+    ${opts.rowCountNote ? `<div style="margin-bottom:4px;color:#555;font-size:10px;">${escapeHtml(opts.rowCountNote)}</div>` : ''}
+    <p style="margin:0 0 10px;color:#555;font-size:10px;">${escapeHtml(opts.hint)}</p>`
+    : opts.pageLabel
+      ? `<div style="margin-bottom:8px;color:#666;font-size:10px;">${escapeHtml(opts.pageLabel)}</div>`
+      : '';
 
-  return `<div style="font-family:'Segoe UI',Arial,sans-serif;padding:20px 24px 28px;color:#111;font-size:12px;line-height:1.35;background:#fff;box-sizing:border-box;">
+  return `<div style="font-family:'Segoe UI',Arial,sans-serif;padding:14px 18px 16px;color:#111;font-size:11px;line-height:1.25;background:#fff;box-sizing:border-box;">
     ${titleBlock}
     <table style="width:100%;border-collapse:collapse;page-break-inside:auto;">
       <thead style="display:table-header-group;"><tr>${head}</tr></thead>
-      <tbody>${body || `<tr><td colspan="${opts.headers.length}" style="padding:12px;color:#888;">—</td></tr>`}</tbody>
+      <tbody>${body || `<tr><td colspan="${opts.headers.length}" style="padding:10px;color:#888;">—</td></tr>`}</tbody>
     </table>
   </div>`;
 }

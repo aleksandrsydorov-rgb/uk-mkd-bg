@@ -269,7 +269,12 @@ export async function ensureInviteAuthUser(
   email: string,
   password: string,
   env: Record<string, string | undefined> = process.env as Record<string, string | undefined>
-): Promise<{ created: boolean; userId: string; bearerKind: AuthAdminBearerResolution['kind'] }> {
+): Promise<{
+  created: boolean;
+  userId: string;
+  bearerKind: AuthAdminBearerResolution['kind'];
+  existingConfirmed?: boolean;
+}> {
   const { status, json, bearerKind } = await authAdminFetchJson(
     'POST',
     '/admin/users',
@@ -284,7 +289,7 @@ export async function ensureInviteAuthUser(
   );
 
   if (status >= 200 && status < 300 && json && typeof json.id === 'string') {
-    return { created: true, userId: json.id, bearerKind };
+    return { created: true, userId: json.id, bearerKind, existingConfirmed: false };
   }
 
   const msg = String(json?.msg ?? json?.message ?? json?.error_code ?? '');
@@ -326,7 +331,16 @@ export async function ensureInviteAuthUser(
         upd.bearerKind
       );
     }
+    return { created: false, userId: existing.id, bearerKind, existingConfirmed: false };
   }
 
-  return { created: false, userId: existing.id, bearerKind };
+  // Confirmed account already exists — do not overwrite their password.
+  // Client should sign in with the current password (or an active session) and accept the invite
+  // to merge the new apartment into the existing cabinet.
+  return {
+    created: false,
+    userId: existing.id,
+    bearerKind,
+    existingConfirmed: true,
+  };
 }

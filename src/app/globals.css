@@ -142,15 +142,33 @@ table tbody tr:hover {
 
 /*
  * Work-area scroll lives on <main> (shell is h-dvh overflow-hidden).
- * scrollbar-gutter keeps layout width stable when main's bar appears/hides.
+ * «Связь и новости» locks <main> and scrolls inner [data-owner-pane-scroll].
+ * Keep a stable gutter + always-visible thin thumb — Windows "auto-hide
+ * scrollbars" otherwise leaves no affordance when content overflows.
  */
-[data-workplace-work-area='true'] {
+[data-workplace-work-area='true'],
+[data-owner-pane-scroll='true'] {
   scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #c5ccd3 transparent;
+  -webkit-overflow-scrolling: touch;
 }
 
-/* «Связь и новости»: tab content scrolls in this pane — reserve gutter like <main>. */
-[data-comm-scroll='true'] {
-  scrollbar-gutter: stable;
+[data-workplace-work-area='true']::-webkit-scrollbar,
+[data-owner-pane-scroll='true']::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+[data-workplace-work-area='true']::-webkit-scrollbar-track,
+[data-owner-pane-scroll='true']::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+[data-workplace-work-area='true']::-webkit-scrollbar-thumb,
+[data-owner-pane-scroll='true']::-webkit-scrollbar-thumb {
+  background: #c5ccd3;
+  border-radius: 999px;
 }
 
 /* SectionPanelTabs: keep overflow scroll for narrow viewports, hide the bar itself. */

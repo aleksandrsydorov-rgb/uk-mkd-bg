@@ -1,6 +1,10 @@
 import { escapeIlike, normalizeEmail } from '@/lib/email';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
+import {
+  isAllowedStaffRoleValue,
+  STAFF_ROLE_GUARD,
+} from '@/lib/staffRoles';
 import { isGuardRole, staffHomePath } from '@/lib/security';
 
 export type Property = Database['public']['Tables']['properties']['Row'];
@@ -12,6 +16,7 @@ export interface StaffRecord {
   phone: string | null;
   active: boolean | null;
   email?: string | null;
+  secondary_roles?: string[] | null;
 }
 
 export interface AccessProfile {
@@ -24,18 +29,66 @@ export interface AccessProfile {
   isGuest: boolean;
 }
 
-/** Owner and active staff in one login — show both owner cabinet and staff workplace links. */
+/** Unique primary + secondary roles for a staff row. */
+export function staffEffectiveRoles(
+  staff?: Pick<StaffRecord, 'role' | 'secondary_roles'> | null,
+): string[] {
+  const out: string[] = [];
+  const primary = String(staff?.role ?? '').trim();
+  if (primary) out.push(primary);
+  const secondary = Array.isArray(staff?.secondary_roles) ? staff.secondary_roles : [];
+  for (const raw of secondary) {
+    const role = String(raw ?? '').trim();
+    if (role && !out.includes(role)) out.push(role);
+  }
+  return out;
+}
+
+export function staffHasRole(
+  staff: Pick<StaffRecord, 'role' | 'secondary_roles'> | null | undefined,
+  role: string,
+): boolean {
+  const want = String(role ?? '').trim();
+  if (!want) return false;
+  return staffEffectiveRoles(staff).includes(want);
+}
+
+/** Guard post cabinet (`/guard`) — primary or secondary «охрана». */
+export function canAccessGuardWorkplace(access: AccessProfile): boolean {
+  return (
+    access.isStaff === true &&
+    access.staff?.active === true &&
+    staffHasRole(access.staff, STAFF_ROLE_GUARD)
+  );
+}
+
+/** UK workplace (`/admin`) — any active non-guard staff role (primary or secondary). */
+export function canAccessUkWorkplace(access: AccessProfile): boolean {
+  if (access.isStaff !== true || access.staff?.active !== true) return false;
+  return staffEffectiveRoles(access.staff).some(
+    (role) => role !== STAFF_ROLE_GUARD && isAllowedStaffRoleValue(role),
+  );
+}
+
+/** Owner/guest cabinet and/or multiple staff workplaces in one login. */
 export function hasDualCabinetAccess(access: AccessProfile): boolean {
-  return access.isStaff && (access.isOwner || access.isGuest);
+  const ownerSide = access.isOwner || access.isGuest;
+  if (access.isStaff && ownerSide) return true;
+  return canAccessGuardWorkplace(access) && canAccessUkWorkplace(access);
 }
 
 export { isGuardRole, staffHomePath };
 
-/** Staff cabinet after login: `/guard` for охрана, otherwise `/admin`. */
+/** Staff cabinet after login: `/guard` for primary охрана, otherwise `/admin` when UK roles exist. */
 export function resolveStaffHome(access: AccessProfile): '/guard' | '/admin' | '/account' {
-  if (access.isStaff) return staffHomePath(access.staff?.role);
-  if (access.isOwner || access.isGuest) return '/account';
-  return '/account';
+  if (!access.isStaff) {
+    if (access.isOwner || access.isGuest) return '/account';
+    return '/account';
+  }
+  if (canAccessGuardWorkplace(access) && !canAccessUkWorkplace(access)) return '/guard';
+  if (canAccessUkWorkplace(access)) return staffHomePath(access.staff?.role);
+  if (canAccessGuardWorkplace(access)) return '/guard';
+  return staffHomePath(access.staff?.role);
 }
 
 export function mergeAccountProperties(access: AccessProfile): Property[] {
@@ -103,6 +156,13 @@ async function loadGuestProperties(
   return [];
 }
 
+function parseSecondaryRoles(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((r) => String(r ?? '').trim())
+    .filter((r) => r.length > 0);
+}
+
 export async function resolveAccess(
   emailRaw: string,
   supabase: SupabaseClient<Database>,
@@ -117,7 +177,7 @@ export async function resolveAccess(
   let staff: StaffRecord | null = null;
   const staffRes = await supabase
     .from('staff')
-    .select('id, name, role, phone, active, email')
+    .select('id, name, role, phone, active, email, secondary_roles')
     .ilike('email', escapeIlike(email))
     .limit(5);
 
@@ -128,9 +188,27 @@ export async function resolveAccess(
       staffRes.error.code === '42P01' ||
       staffRes.error.code === 'PGRST205' ||
       staffMessage.includes('does not exist');
-    if (!staffMissing) throw new Error(errorMessage(staffRes.error));
+    if (isMissingColumn(staffRes.error, 'secondary_roles')) {
+      const fallback = await supabase
+        .from('staff')
+        .select('id, name, role, phone, active, email')
+        .ilike('email', escapeIlike(email))
+        .limit(5);
+      if (fallback.error) {
+        if (!staffMissing) throw new Error(errorMessage(fallback.error));
+      } else {
+        const rows = (fallback.data as StaffRecord[]) ?? [];
+        staff = rows.find((s) => s.active === true) ?? null;
+        if (staff) staff = { ...staff, secondary_roles: [] };
+      }
+    } else if (!staffMissing) {
+      throw new Error(errorMessage(staffRes.error));
+    }
   } else {
-    const rows = (staffRes.data as StaffRecord[]) ?? [];
+    const rows = ((staffRes.data as StaffRecord[]) ?? []).map((row) => ({
+      ...row,
+      secondary_roles: parseSecondaryRoles(row.secondary_roles),
+    }));
     staff = rows.find((s) => s.active === true) ?? null;
   }
 

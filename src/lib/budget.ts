@@ -3,6 +3,9 @@
 export const BUDGET_YEAR_STATUSES = ['draft', 'published', 'adopted', 'closed'] as const;
 export type BudgetYearStatus = (typeof BUDGET_YEAR_STATUSES)[number];
 
+/** Off-budget UK tracking article (client-billable). Not in complex plan/fact. */
+export const CLIENT_EXPENSE_CATEGORY_CODE = 'client_expense';
+
 export type BudgetCategory = {
   id: string;
   code: string;
@@ -11,6 +14,8 @@ export type BudgetCategory = {
   name_bg: string;
   sort_order?: number;
   active?: boolean;
+  /** When false — UK tracking only; excluded from complex budget. */
+  counts_in_complex_budget?: boolean | null;
   /** Group → Subgroup → Article. Catalog text — not machine-translated at runtime. */
   group_code?: string | null;
   group_name_ru?: string | null;
@@ -22,6 +27,21 @@ export type BudgetCategory = {
   subgroup_name_en?: string | null;
   subgroup_name_bg?: string | null;
 };
+
+export function isClientExpenseCategory(
+  cat: Pick<BudgetCategory, 'code' | 'counts_in_complex_budget'> | null | undefined,
+): boolean {
+  if (!cat) return false;
+  if (cat.counts_in_complex_budget === false) return true;
+  return cat.code === CLIENT_EXPENSE_CATEGORY_CODE;
+}
+
+/** Categories that belong on the complex budget plan / execution screens. */
+export function complexBudgetCategories<T extends Pick<BudgetCategory, 'counts_in_complex_budget' | 'code'>>(
+  categories: T[],
+): T[] {
+  return categories.filter((c) => !isClientExpenseCategory(c));
+}
 
 /** Locale-aware group label from catalog fields (stored names, not auto-translated). */
 export function budgetGroupLabel(
@@ -202,9 +222,18 @@ export function budgetExecutionOverspendCategories(
     }));
 }
 
-/** Complex (MC) budget fact — excludes apartment-linked staff expenses (`property_id` set). */
-export function isComplexBudgetUkExpense(exp: { property_id?: number | null }): boolean {
-  return exp.property_id == null;
+/**
+ * Complex (MC) budget fact — excludes apartment-linked staff expenses (`property_id` set)
+ * and rows under off-budget articles (e.g. client_expense).
+ */
+export function isComplexBudgetUkExpense(
+  exp: { property_id?: number | null; budget_category_id?: string | null },
+  categories?: Array<Pick<BudgetCategory, 'id' | 'code' | 'counts_in_complex_budget'>> | null,
+): boolean {
+  if (exp.property_id != null) return false;
+  if (!categories || !exp.budget_category_id) return true;
+  const cat = categories.find((c) => c.id === exp.budget_category_id);
+  return !isClientExpenseCategory(cat);
 }
 
 /** Operational uk_expenses soft duplicate key (P1-UK). Opening path uses source_ref separately. */

@@ -10,6 +10,7 @@ import {
   budgetStatusTone,
   canSeeBudgetAdmin,
   categoryLabel,
+  complexBudgetCategories,
   isBudgetOverspent,
   moneyEur,
   type BudgetAdjustment,
@@ -198,11 +199,19 @@ export function AdminBudget({
     })();
   }, [loadDetail, selectedYearId, t]);
 
+  const planCategories = useMemo(() => complexBudgetCategories(categories), [categories]);
+
   useEffect(() => {
-    if (!adjCategoryId && categories.length > 0) {
-      setAdjCategoryId(categories[0].id);
+    if (!adjCategoryId && planCategories.length > 0) {
+      setAdjCategoryId(planCategories[0].id);
+    } else if (
+      adjCategoryId &&
+      planCategories.length > 0 &&
+      !planCategories.some((c) => c.id === adjCategoryId)
+    ) {
+      setAdjCategoryId(planCategories[0].id);
     }
-  }, [adjCategoryId, categories]);
+  }, [adjCategoryId, planCategories]);
 
   const planTotals = useMemo(() => {
     const planned = execution.reduce((sum, row) => sum + Number(row.planned_amount_eur ?? 0), 0);
@@ -645,7 +654,7 @@ export function AdminBudget({
                       value={adjCategoryId}
                       onChange={(e) => setAdjCategoryId(e.target.value)}
                     >
-                      {categories.map((c) => (
+                      {planCategories.map((c) => (
                         <option key={c.id} value={c.id}>
                           {categoryLabel(c, locale)}
                         </option>

@@ -16,22 +16,76 @@ export default function UpdatePasswordPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
+  const [checking, setChecking] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
-      const supabase = createClient();
-      const { data } = await supabase.auth.getSession();
-      if (cancelled) return;
-      if (!data.session) {
-        setError(t('authCallback.errMissing'));
-        setSessionReady(false);
-        return;
+    const supabase = createClient();
+
+    async function ensureRecoverySession() {
+      // Hash tokens (implicit recovery) may land directly on this page.
+      if (typeof window !== 'undefined' && window.location.hash.includes('access_token')) {
+        const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+        const access_token = params.get('access_token');
+        const refresh_token = params.get('refresh_token');
+        if (access_token && refresh_token) {
+          const { error: sessErr } = await supabase.auth.setSession({
+            access_token,
+            refresh_token,
+          });
+          if (sessErr) throw sessErr;
+          window.history.replaceState(
+            null,
+            '',
+            `${window.location.pathname}${window.location.search}`,
+          );
+        }
       }
-      setSessionReady(true);
+
+      const { data } = await supabase.auth.getSession();
+      return data.session;
+    }
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (cancelled) return;
+      if (event === 'PASSWORD_RECOVERY' || (session && event === 'SIGNED_IN')) {
+        setSessionReady(true);
+        setChecking(false);
+        setError(null);
+      }
+    });
+
+    void (async () => {
+      try {
+        let session = await ensureRecoverySession();
+        // Brief retry: callback → replace can race cookie/storage flush.
+        if (!session) {
+          await new Promise((r) => setTimeout(r, 250));
+          session = (await supabase.auth.getSession()).data.session;
+        }
+        if (cancelled) return;
+        if (!session) {
+          setError(t('authCallback.errMissing'));
+          setSessionReady(false);
+        } else {
+          setSessionReady(true);
+          setError(null);
+        }
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setError(toUserFacingMessage(err, t, { fallback: t('authCallback.errGeneric') }));
+          setSessionReady(false);
+        }
+      } finally {
+        if (!cancelled) setChecking(false);
+      }
     })();
+
     return () => {
       cancelled = true;
+      subscription.unsubscribe();
     };
   }, [t]);
 
@@ -76,6 +130,7 @@ export default function UpdatePasswordPage() {
       <main className="mx-auto max-w-lg space-y-4 px-4 py-8">
         <h1 className="text-xl font-semibold">{t('authUpdatePassword.title')}</h1>
         <p className="text-sm text-secondary">{t('authUpdatePassword.lead')}</p>
+        {checking ? <p className="text-sm text-muted">{t('authCallback.working')}</p> : null}
         {error ? (
           <div className="space-y-3">
             <div className="rounded-xl border border-danger/25 bg-danger-bg px-4 py-3 text-sm text-danger">

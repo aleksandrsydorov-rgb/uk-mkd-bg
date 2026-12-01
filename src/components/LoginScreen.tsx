@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { BrandMark } from '@/components/BrandMark';
 import { PublicFooter } from '@/components/public/PublicFooter';
@@ -34,6 +34,17 @@ export function LoginScreen({
   const [resetBusy, setResetBusy] = useState(false);
   const [resetInfo, setResetInfo] = useState<string | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('passwordUpdated') !== '1') return;
+    setResetInfo(t('login.passwordUpdated'));
+    setResetError(null);
+    url.searchParams.delete('passwordUpdated');
+    const next = `${url.pathname}${url.search}${url.hash || '#resident-login'}`;
+    window.history.replaceState(null, '', next);
+  }, [t]);
 
   async function handleForgotPassword() {
     const nextEmail = normalizeEmail(email);

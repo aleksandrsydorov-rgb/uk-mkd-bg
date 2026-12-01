@@ -106,6 +106,7 @@ export async function POST(request: Request) {
       ok: true,
       email: inviteEmail,
       created: ensured.created,
+      existing_confirmed: Boolean(ensured.existingConfirmed),
       property_id: preview.data.property_id,
       apartment_number: preview.data.apartment_number,
     });

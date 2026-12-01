@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
-import { categoryLabel, type BudgetCategory } from '@/lib/budget';
+import { categoryLabel, complexBudgetCategories, type BudgetCategory } from '@/lib/budget';
 import { ownerVisibleError } from '@/lib/ownerError';
 import { sofiaCurrentYear, sofiaTodayIsoDate } from '@/lib/tariffs';
 import {
@@ -173,7 +173,7 @@ export function AdminUkExpenseOpeningForm({
             onChange={(e) => setCategoryId(e.target.value)}
           >
             <option value="">{t('admin.expBudgetCategoryNone')}</option>
-            {budgetCategories.map((c) => (
+            {complexBudgetCategories(budgetCategories).map((c) => (
               <option key={c.id} value={c.id}>
                 {categoryLabel(c, locale)}
               </option>

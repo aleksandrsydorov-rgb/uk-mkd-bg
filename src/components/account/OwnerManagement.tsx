@@ -241,7 +241,7 @@ export function OwnerManagement({
     <div
       className={
         tab === 'чат' && !expensesOnly
-          ? 'flex min-h-0 flex-1 flex-col'
+          ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
           : embedded
             ? 'min-h-0 space-y-4'
             : 'space-y-4'
@@ -476,7 +476,8 @@ export function OwnerManagement({
           </div>
           <div
             ref={chat.scrollRef}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3"
+            data-owner-pane-scroll="true"
+            className="chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3"
             onScroll={(e) => {
               const el = e.currentTarget;
               stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;

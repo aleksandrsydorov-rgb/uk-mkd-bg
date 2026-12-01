@@ -15,6 +15,15 @@ import {
   validateAnnouncementInput,
 } from '@/lib/announcementsUi';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
+import { AppFilePicker, formatAcceptHint } from '@/components/ui/AppFilePicker';
+import { SignedStorageImage, SignedStorageLink } from '@/components/SignedStorageMedia';
+import {
+  ANNOUNCEMENT_ATTACHMENTS_BUCKET,
+  announcementAttachmentPath,
+  messageForUploadError,
+  privateUploadRejectReason,
+  uploadPrivateFile,
+} from '@/lib/privateMedia';
 import {
   AdminPrimaryButton,
   AdminSecondaryButton,
@@ -53,12 +62,15 @@ export function AdminAnnouncements({
   const [editing, setEditing] = useState<Announcement | null>(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ title: '', body: '', created_by: 'УК' });
+  const [attachFile, setAttachFile] = useState<File | null>(null);
+  const ANN_ATTACH_ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp,image/gif';
 
   const selected = announcements.find((a) => a.id === detailId) ?? null;
 
   function openCreate() {
     setEditing(null);
     setForm({ title: '', body: '', created_by: 'УК' });
+    setAttachFile(null);
     setShowForm(true);
     setDetailId(null);
   }
@@ -75,8 +87,16 @@ export function AdminAnnouncements({
       body: row.body ?? '',
       created_by: row.created_by ?? 'УК',
     });
+    setAttachFile(null);
     setShowForm(true);
     setDetailId(null);
+  }
+
+  async function cleanupFailedAnnouncement(rowId: number, storagePath: string | null) {
+    if (storagePath) {
+      await supabase.storage.from(ANNOUNCEMENT_ATTACHMENTS_BUCKET).remove([storagePath]);
+    }
+    await supabase.from('announcements').delete().eq('id', rowId);
   }
 
   async function onSubmit(e: React.FormEvent) {
@@ -90,6 +110,18 @@ export function AdminAnnouncements({
       onError(t(check.errorKey));
       return;
     }
+    if (attachFile) {
+      const rejected = privateUploadRejectReason(ANNOUNCEMENT_ATTACHMENTS_BUCKET, attachFile);
+      if (rejected === 'size') {
+        onError(t('err.uploadSize'));
+        return;
+      }
+      if (rejected === 'type') {
+        onError(t('err.uploadType'));
+        return;
+      }
+    }
+
     setBusy(true);
     try {
       const payload = {
@@ -100,16 +132,70 @@ export function AdminAnnouncements({
       if (editing) {
         const { error } = await supabase.from('announcements').update(payload).eq('id', editing.id);
         if (error) throw error;
+        if (attachFile) {
+          const path = announcementAttachmentPath(editing.id, attachFile.name);
+          try {
+            await uploadPrivateFile(supabase, ANNOUNCEMENT_ATTACHMENTS_BUCKET, path, attachFile);
+            const { error: upErr } = await supabase
+              .from('announcements')
+              .update({
+                attachment_path: path,
+                attachment_name: attachFile.name,
+                attachment_mime: attachFile.type || null,
+                attachment_size: attachFile.size,
+              })
+              .eq('id', editing.id);
+            if (upErr) {
+              await supabase.storage.from(ANNOUNCEMENT_ATTACHMENTS_BUCKET).remove([path]);
+              throw upErr;
+            }
+          } catch (attErr) {
+            await supabase.storage.from(ANNOUNCEMENT_ATTACHMENTS_BUCKET).remove([path]);
+            throw attErr;
+          }
+        }
       } else {
-        const { error } = await supabase.from('announcements').insert(payload);
+        const { data: inserted, error } = await supabase
+          .from('announcements')
+          .insert(payload)
+          .select('id')
+          .single();
         if (error) throw error;
+        const rowId = inserted?.id;
+        if (rowId == null) throw new Error('ann_insert_failed');
+        if (attachFile) {
+          const path = announcementAttachmentPath(rowId, attachFile.name);
+          try {
+            await uploadPrivateFile(supabase, ANNOUNCEMENT_ATTACHMENTS_BUCKET, path, attachFile);
+            const { error: upErr } = await supabase
+              .from('announcements')
+              .update({
+                attachment_path: path,
+                attachment_name: attachFile.name,
+                attachment_mime: attachFile.type || null,
+                attachment_size: attachFile.size,
+              })
+              .eq('id', rowId);
+            if (upErr) {
+              await cleanupFailedAnnouncement(rowId, path);
+              throw upErr;
+            }
+          } catch (attErr) {
+            await cleanupFailedAnnouncement(rowId, path);
+            throw attErr;
+          }
+        }
       }
       setShowForm(false);
       setEditing(null);
       setForm({ title: '', body: '', created_by: 'УК' });
+      setAttachFile(null);
       await onChanged();
     } catch (err: unknown) {
-      onError(toUserFacingMessage(err, t, { fallback: t('admin.annSaveFailed') }));
+      const uploadMsg = messageForUploadError(err, t('err.uploadType'), t('err.uploadSize'));
+      onError(
+        uploadMsg ?? toUserFacingMessage(err, t, { fallback: t('admin.annSaveFailed') }),
+      );
     } finally {
       setBusy(false);
     }
@@ -129,8 +215,13 @@ export function AdminAnnouncements({
     if (!ok) return;
     setBusy(true);
     try {
+      const row = announcements.find((a) => a.id === id);
+      const storagePath = row?.attachment_path?.trim() || null;
       const { error } = await supabase.from('announcements').delete().eq('id', id);
       if (error) throw error;
+      if (storagePath) {
+        await supabase.storage.from(ANNOUNCEMENT_ATTACHMENTS_BUCKET).remove([storagePath]);
+      }
       setDetailId((cur) => (cur === id ? null : cur));
       await onChanged();
     } catch (err: unknown) {
@@ -183,6 +274,15 @@ export function AdminAnnouncements({
               value={form.created_by}
               onChange={(e) => setForm({ ...form, created_by: e.target.value })}
             />
+            <AppFilePicker
+              accept={ANN_ATTACH_ACCEPT}
+              hint={formatAcceptHint(ANN_ATTACH_ACCEPT, t)}
+              label={t('admin.annAttachmentLabel')}
+              files={attachFile ? [attachFile] : []}
+              onChange={(files) => setAttachFile(files[0] ?? null)}
+              disabled={busy}
+            />
+            <p className="text-xs text-muted">{t('admin.annAttachmentHint')}</p>
             <div className="flex flex-wrap gap-2">
               <AdminPrimaryButton type="submit" disabled={busy}>
                 {busy
@@ -285,6 +385,14 @@ export function AdminAnnouncements({
             </div>
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
               <p className="whitespace-pre-wrap text-sm text-secondary">{selected.body}</p>
+              {selected.attachment_path ? (
+                <AnnouncementAttachmentView
+                  stored={selected.attachment_path}
+                  name={selected.attachment_name}
+                  mime={selected.attachment_mime}
+                  t={t}
+                />
+              ) : null}
               {canManage ? (
                 <div className="flex flex-wrap gap-2 border-t border-border pt-4">
                   <AdminPrimaryButton
@@ -308,6 +416,36 @@ export function AdminAnnouncements({
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function AnnouncementAttachmentView({
+  stored,
+  name,
+  mime,
+  t,
+}: {
+  stored: string;
+  name: string | null;
+  mime: string | null;
+  t: (key: string) => string;
+}) {
+  const isPdf = (mime ?? '').toLowerCase() === 'application/pdf' || stored.toLowerCase().endsWith('.pdf');
+  const label = name?.trim() || t('admin.annAttachmentLabel');
+  if (isPdf) {
+    return (
+      <SignedStorageLink stored={stored} className="text-sm text-accent hover:underline">
+        {label} ({t('common.fileFmtPdf')})
+      </SignedStorageLink>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <SignedStorageImage stored={stored} alt={label} className="max-h-48 w-auto rounded-lg border border-border" />
+      <SignedStorageLink stored={stored} className="text-sm text-accent hover:underline">
+        {t('admin.annOpen')}
+      </SignedStorageLink>
     </div>
   );
 }

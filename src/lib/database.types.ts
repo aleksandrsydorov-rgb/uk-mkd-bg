@@ -16,6 +16,10 @@ export interface Database {
           title: string | null;
           body: string | null;
           created_by: string | null;
+          attachment_path: string | null;
+          attachment_name: string | null;
+          attachment_mime: string | null;
+          attachment_size: number | null;
         };
         Insert: {
           id?: number;
@@ -23,6 +27,10 @@ export interface Database {
           title?: string | null;
           body?: string | null;
           created_by?: string | null;
+          attachment_path?: string | null;
+          attachment_name?: string | null;
+          attachment_mime?: string | null;
+          attachment_size?: number | null;
         };
         Update: {
           id?: number;
@@ -30,6 +38,10 @@ export interface Database {
           title?: string | null;
           body?: string | null;
           created_by?: string | null;
+          attachment_path?: string | null;
+          attachment_name?: string | null;
+          attachment_mime?: string | null;
+          attachment_size?: number | null;
         };
         Relationships: [];
       };
@@ -829,6 +841,7 @@ export interface Database {
           occupant_name: string | null;
           occupant_phone: string | null;
           occupant_email: string | null;
+          occupant_from: string | null;
           occupant_until: string | null;
           purpose: string | null;
           ideal_parts_percent: number | null;
@@ -863,6 +876,7 @@ export interface Database {
           occupant_name?: string | null;
           occupant_phone?: string | null;
           occupant_email?: string | null;
+          occupant_from?: string | null;
           occupant_until?: string | null;
           purpose?: string | null;
           ideal_parts_percent?: number | null;
@@ -897,6 +911,7 @@ export interface Database {
           occupant_name?: string | null;
           occupant_phone?: string | null;
           occupant_email?: string | null;
+          occupant_from?: string | null;
           occupant_until?: string | null;
           purpose?: string | null;
           ideal_parts_percent?: number | null;
@@ -1715,6 +1730,7 @@ export interface Database {
           updated_by: string | null;
           electricity_mode: string | null;
           water_mode: string | null;
+          logo_storage_path: string | null;
         };
         Insert: {
           id?: number;
@@ -1723,6 +1739,7 @@ export interface Database {
           updated_by?: string | null;
           electricity_mode?: string | null;
           water_mode?: string | null;
+          logo_storage_path?: string | null;
         };
         Update: {
           id?: number;
@@ -1731,6 +1748,7 @@ export interface Database {
           updated_by?: string | null;
           electricity_mode?: string | null;
           water_mode?: string | null;
+          logo_storage_path?: string | null;
         };
         Relationships: [];
       };
@@ -7217,6 +7235,14 @@ export interface Database {
           p_property_id: number;
           p_patch: Json;
         };
+        Returns: Json;
+      };
+      get_complex_branding: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
+      admin_set_complex_logo: {
+        Args: { p_path: string | null };
         Returns: Json;
       };
       owner_create_guest_access: {

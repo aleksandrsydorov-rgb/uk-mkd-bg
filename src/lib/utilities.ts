@@ -204,9 +204,11 @@ export function parseWaterMode(value: unknown): WaterMode {
   return DEFAULT_WATER_MODE;
 }
 
-/** Owner can use the surface when module is on and mode is not staff-only. */
+/** Owner cabinet surfaces: only when information mode is owner_and_staff.
+ *  staff_only keeps the module for staff workplaces but hides it from owners.
+ */
 export function isOwnerModuleEnabled(mode: string | null | undefined) {
-  return mode === 'owner_and_staff' || mode === 'staff_only';
+  return mode === 'owner_and_staff';
 }
 
 export function canSubmitWaterStaff(role?: string | null, active?: boolean | null) {

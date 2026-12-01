@@ -43,6 +43,7 @@ import {
   Archive,
 } from 'lucide-react';
 import { BrandMark } from '@/components/BrandMark';
+import { ComplexBrandingProvider, useComplexBranding } from '@/components/ComplexBrandingProvider';
 import { AppFilePicker, formatAcceptHint } from '@/components/ui/AppFilePicker';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
@@ -356,7 +357,7 @@ import {
 import { chatPreviewText, MAX_CHAT_FILE_BYTES } from '@/lib/chatMedia';
 import {
   activeRegistryExportProperties,
-  buildRegistryPdfHtmlChunks,
+  buildRegistryPdfPageHtml,
   dogChips,
   downloadCsv,
   householdNames,
@@ -365,7 +366,8 @@ import {
   sortRegistryExportProperties,
   type ApartmentPet,
 } from '@/lib/registry';
-import { downloadHtmlAsPdf } from '@/lib/pdfDownload';
+import { buildFittedRegistryPdfHtmlPages, downloadHtmlAsPdf } from '@/lib/pdfDownload';
+import { formatOccupancyPeriod } from '@/lib/residenceStatus';
 
 type Property = Database['public']['Tables']['properties']['Row'];
 type Request = Database['public']['Tables']['requests']['Row'];
@@ -582,7 +584,8 @@ function AdminPortal() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { t, locale } = useI18n();
+  const { t, locale, dateLocale } = useI18n();
+  const complexBranding = useComplexBranding();
   const { confirm, dialog } = useAppConfirm(t('common.close'));
   const money = (n: number | null | undefined) => formatEur(Number(n) || 0, locale);
   const [supabase] = useState(() => createBrowserClient());
@@ -698,9 +701,10 @@ function AdminPortal() {
       const life = moduleLifecycleByKey[moduleKey];
       const adapter = getModuleAdapter(moduleKey);
       const requiresInitialSetup = adapter?.registration.requiresInitialSetup ?? true;
+      // Single SoT for "module on": building_modules.enabled (not a stale lifecycle flag).
       return isModuleWorkplaceAvailable({
         state: life?.state ?? 'DISABLED',
-        buildingEnabled: life?.building_enabled === true || buildingEnabled,
+        buildingEnabled,
         requiresInitialSetup,
         firstRunCompleted,
         firstRunStageComplete: isFirstRunStageComplete(moduleKey, completedFirstRunStages),
@@ -2703,6 +2707,15 @@ function AdminPortal() {
     }
   }
 
+  function occupancyPeriodForProperty(p: Property): string | null {
+    return formatOccupancyPeriod({
+      from: p.occupant_from,
+      until: p.occupant_until,
+      formatDate: (iso) => formatOwnerDate(iso, dateLocale),
+      openEndedLabel: t('account.occUntilUnknown'),
+    });
+  }
+
   async function exportRegistry(format: 'csv' | 'pdf') {
     // Full-complex export: always re-read active Book from the server.
     // Never use UI section/block/search filters or the current table page.
@@ -2812,15 +2825,23 @@ function AdminPortal() {
         downloadCsv(`kniga-zues-${stamp}.csv`, [headers, ...data]);
         return;
       }
+      const logoDataUrl = await complexBranding.getLogoDataUrl();
       const pdfMeta = {
         title: t('registry.book'),
         generated: `${t('admin.pdfGenerated')}: ${formatOwnerDateTime(new Date().toISOString(), locale)}`,
         hint: t('registry.exportHint'),
         headers,
-        rows: data,
         rowCountNote: `${rows.length} · ${sections.join('/')}`,
+        brand: {
+          complexName: complexBranding.complexName.trim() || '—',
+          logoSrc: logoDataUrl,
+        },
       };
-      const htmlChunks = buildRegistryPdfHtmlChunks(pdfMeta);
+      const htmlChunks = await buildFittedRegistryPdfHtmlPages({
+        rows: data,
+        buildPageHtml: (slice, pageIndex, pageCountHint) =>
+          buildRegistryPdfPageHtml(pdfMeta, slice, pageIndex, pageCountHint),
+      });
       await downloadHtmlAsPdf(`kniga-zues-${stamp}.pdf`, htmlChunks[0] ?? '', { htmlChunks });
     } catch (e: unknown) {
       setError(toUserFacingMessage(e, t, { fallback: t('admin.errGeneric') }));
@@ -5301,6 +5322,11 @@ function AdminPortal() {
                           label={occupancyLabel(p.occupancy_status)}
                           tone={p.occupancy_status === 'standby' ? 'warning' : 'info'}
                         />
+                        {occupancyPeriodForProperty(p) ? (
+                          <p className="max-w-[9rem] text-right text-[10px] text-muted">
+                            {occupancyPeriodForProperty(p)}
+                          </p>
+                        ) : null}
                         {canManageCriticalAccess ? (
                           <div className="flex gap-1 pt-0.5">
                             <button
@@ -5400,6 +5426,9 @@ function AdminPortal() {
                             label={occupancyLabel(p.occupancy_status)}
                             tone={p.occupancy_status === 'standby' ? 'warning' : 'info'}
                           />
+                          {occupancyPeriodForProperty(p) ? (
+                            <p className="mt-1 text-[11px] text-muted">{occupancyPeriodForProperty(p)}</p>
+                          ) : null}
                         </td>
                         {!isEngineerRole ? (
                           <td
@@ -9388,15 +9417,17 @@ function AdminPortal() {
 export default function AdminPage() {
   const { t } = useI18n();
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
-          <div className="text-lg text-secondary">{t('admin.loading')}</div>
-        </div>
-      }
-    >
-      <AdminPortal />
-    </Suspense>
+    <ComplexBrandingProvider>
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
+            <div className="text-lg text-secondary">{t('admin.loading')}</div>
+          </div>
+        }
+      >
+        <AdminPortal />
+      </Suspense>
+    </ComplexBrandingProvider>
   );
 }
 
@@ -9488,9 +9519,15 @@ function ApartmentDetailModal({
   canRegisterElectricityPayment?: boolean;
   onRegisterElectricityPayment?: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, locale, dateLocale } = useI18n();
   const { confirm, dialog } = useAppConfirm(t('common.close'));
   const [supabase] = useState(() => createBrowserClient());
+  const occupancyPeriodLabel = formatOccupancyPeriod({
+    from: property.occupant_from,
+    until: property.occupant_until,
+    formatDate: (iso) => formatOwnerDate(iso, dateLocale),
+    openEndedLabel: t('account.occUntilUnknown'),
+  });
   const [activeTab, setActiveTab] = useState<ApartmentCardTab>(parseApartmentCardTab(initialTab));
   const [petForm, setPetForm] = useState({ ...EMPTY_PET_FORM });
   const [petSaving, setPetSaving] = useState(false);
@@ -10320,6 +10357,16 @@ function ApartmentDetailModal({
                     </div>
                   ) : null}
                 </div>
+                {occupancyPeriodLabel ? (
+                  <div className="min-w-0 border-t border-border py-3 text-sm">
+                    <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+                      <span className="shrink-0 text-secondary sm:max-w-[55%]">{t('admin.aptOccupancyPeriod')}</span>
+                      <span className="font-medium text-foreground sm:max-w-[45%] sm:text-right">
+                        {occupancyPeriodLabel}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
                 {property.occupancy_status === 'standby' ? (
                   <p className="border-t border-border pt-3 text-sm text-secondary">{t('admin.aptStandbyNote')}</p>
                 ) : null}

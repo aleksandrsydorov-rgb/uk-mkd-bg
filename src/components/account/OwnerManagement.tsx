@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, t
 import { useI18n } from '@/i18n/I18nProvider';
 import { labelCategory, labelPriority } from '@/i18n/labels';
 import { ExpensePhotoStrip } from '@/components/ExpensePhotoStrip';
-import { SignedStorageLink } from '@/components/SignedStorageMedia';
+import { SignedStorageImage, SignedStorageLink } from '@/components/SignedStorageMedia';
 import { ChatMedia } from '@/components/ChatMedia';
 import { expensePhotoUrls } from '@/lib/expenses';
 import { formatEur } from '@/lib/utilities';
@@ -41,7 +41,15 @@ type RequestRow = {
   photo_url: string | null;
   created_at: string;
 };
-type AnnouncementRow = { id: number; title: string | null; body: string | null; created_at: string };
+type AnnouncementRow = {
+  id: number;
+  title: string | null;
+  body: string | null;
+  created_at: string;
+  attachment_path?: string | null;
+  attachment_name?: string | null;
+  attachment_mime?: string | null;
+};
 type ExpenseRow = {
   id: number;
   title: string | null;
@@ -343,6 +351,9 @@ export function OwnerManagement({
                         {body}
                       </p>
                       <p className="mt-2 text-xs text-muted">{formatOwnerDateTime(a.created_at, dateLocale)}</p>
+                      {a.attachment_path ? (
+                        <OwnerAnnouncementAttachment row={a} t={t} />
+                      ) : null}
                       {long ? (
                         <div className="mt-2">
                           <TextLinkButton onClick={() => setOpenAnn(open ? null : a.id)}>
@@ -585,6 +596,37 @@ export function OwnerManagement({
           </form>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function OwnerAnnouncementAttachment({
+  row,
+  t,
+}: {
+  row: AnnouncementRow;
+  t: (key: string) => string;
+}) {
+  const path = row.attachment_path?.trim();
+  if (!path) return null;
+  const name = row.attachment_name?.trim() || t('account.annAttachmentDownload');
+  const isPdf =
+    (row.attachment_mime ?? '').toLowerCase() === 'application/pdf' || path.toLowerCase().endsWith('.pdf');
+  if (isPdf) {
+    return (
+      <div className="mt-2">
+        <SignedStorageLink stored={path} className="text-sm text-accent hover:underline">
+          {name}
+        </SignedStorageLink>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-2 space-y-2">
+      <SignedStorageImage stored={path} alt={name} className="max-h-40 w-auto rounded-lg border border-border" />
+      <SignedStorageLink stored={path} className="text-sm text-accent hover:underline">
+        {t('account.annAttachmentOpen')}
+      </SignedStorageLink>
     </div>
   );
 }

@@ -13,7 +13,7 @@ import {
   sessionOwnerDisplayName,
   type PropertyRegistryPerson,
 } from '@/lib/propertyBook';
-import { validateResidenceSave } from '@/lib/residenceStatus';
+import { formatOccupancyPeriod, validateResidenceSave } from '@/lib/residenceStatus';
 import { OwnerField } from '@/components/account/ownerUi';
 import { useEffect, useState } from 'react';
 
@@ -37,6 +37,7 @@ export type OccupancySavePayload = {
   occupant_name: string | null;
   occupant_phone: string | null;
   occupant_email: string | null;
+  occupant_from: string | null;
   occupant_until: string | null;
 };
 
@@ -108,6 +109,7 @@ export function OwnerOccupancy({
   occupantPhone,
   occupantEmail,
   occupantUntil,
+  occupantFrom,
   ownerName,
   ownerEmail,
   sessionEmail,
@@ -136,6 +138,7 @@ export function OwnerOccupancy({
   occupantPhone: string | null;
   occupantEmail: string | null;
   occupantUntil: string | null;
+  occupantFrom: string | null;
   ownerName: string | null;
   ownerEmail: string | null;
   sessionEmail: string | null;
@@ -166,7 +169,8 @@ export function OwnerOccupancy({
   );
   const [until, setUntil] = useState(occupantUntil ?? '');
   const [untilUnknown, setUntilUnknown] = useState(!occupantUntil);
-  const [rentedCheckIn, setRentedCheckIn] = useState('');
+  const [rentedCheckIn, setRentedCheckIn] = useState(occupantFrom ?? '');
+  const [standbyFrom, setStandbyFrom] = useState(occupantFrom ?? '');
   const [details, setDetails] = useState({
     name: occupantName ?? '',
     phone: occupantPhone ?? '',
@@ -199,7 +203,8 @@ export function OwnerOccupancy({
     setRentedKind(occupantKind === 'owner' ? 'tenant' : occupantKind);
     setUntil(occupantUntil ?? '');
     setUntilUnknown(!occupantUntil);
-    setRentedCheckIn('');
+    setRentedCheckIn(occupantFrom ?? '');
+    setStandbyFrom(occupantFrom ?? '');
     setDetails({
       name: occupantName ?? '',
       phone: occupantPhone ?? '',
@@ -208,21 +213,41 @@ export function OwnerOccupancy({
     setGuestOpen(false);
     setEditingGuestId(null);
     setGuestForm(emptyGuestForm);
-  }, [occupancyStatus, occupantKind, occupantName, occupantPhone, occupantEmail, occupantUntil, propertyId]);
+  }, [
+    occupancyStatus,
+    occupantKind,
+    occupantName,
+    occupantPhone,
+    occupantEmail,
+    occupantUntil,
+    occupantFrom,
+    propertyId,
+  ]);
 
   const kindForSave: OccupantKind = draft === 'owner' ? 'owner' : draft === 'rented' ? rentedKind : occupantKind;
+  const fromForSave =
+    draft === 'rented'
+      ? rentedCheckIn || null
+      : draft === 'standby' && !untilUnknown
+        ? standbyFrom || null
+        : draft === 'standby'
+          ? null
+          : null;
   const untilForSave =
     draft === 'standby' ? (untilUnknown ? null : until || null) : draft === 'rented' ? until || null : occupantUntil;
   const dirty =
     draft !== occupancyStatus ||
     (draft === 'rented' && rentedKind !== occupantKind) ||
     (draft === 'owner' && occupantKind !== 'owner') ||
-    (draft === 'standby' && (untilForSave ?? '') !== (occupantUntil ?? '')) ||
+    (draft === 'standby' &&
+      ((untilForSave ?? '') !== (occupantUntil ?? '') ||
+        (fromForSave ?? '') !== (occupantFrom ?? ''))) ||
     (draft === 'rented' &&
       ((details.name.trim() || null) !== (occupantName ?? null) ||
         (details.phone.trim() || null) !== (occupantPhone ?? null) ||
         (details.email.trim() || null) !== (occupantEmail ?? null) ||
-        (until || null) !== (occupantUntil ?? null)));
+        (until || null) !== (occupantUntil ?? null) ||
+        (rentedCheckIn || null) !== (occupantFrom ?? null)));
 
   const peopleCount = guests.length;
   const displayedOwners = displayedPropertyOwners(
@@ -245,6 +270,12 @@ export function OwnerOccupancy({
           ? t('account.occResidentsN', { n: String(peopleCount) })
           : null;
   const rentedPrimaryName = (details.name.trim() || occupantName || '').trim();
+  const savedPeriodLabel = formatOccupancyPeriod({
+    from: occupantFrom,
+    until: occupantUntil,
+    formatDate: (iso) => fmtDate(iso) ?? iso,
+    openEndedLabel: t('account.occUntilUnknown'),
+  });
 
   function fmtDate(raw: string | null | undefined) {
     if (!raw) return null;
@@ -288,18 +319,25 @@ export function OwnerOccupancy({
     }
   }
 
+  function residenceErrorMessage(codes: string[]): string | null {
+    if (codes.includes('rented_requires_until')) return t('account.occRentedUntilRequired');
+    if (codes.includes('rented_requires_from')) return t('account.occRentedFromRequired');
+    if (codes.includes('until_requires_from')) return t('account.occUntilRequiresFrom');
+    if (codes.includes('effective_from_after_until')) return t('account.occInvalidPeriod');
+    if (codes.length > 0) return t('err.status');
+    return null;
+  }
+
   async function saveStatus() {
     setStatusError(null);
     const coherence = validateResidenceSave({
       occupancy_status: draft,
+      occupant_from: fromForSave,
       occupant_until: untilForSave,
     });
-    if (coherence.includes('rented_requires_until')) {
-      setStatusError(t('account.occRentedUntilRequired'));
-      return;
-    }
-    if (coherence.length > 0) {
-      setStatusError(t('err.status'));
+    const msg = residenceErrorMessage(coherence);
+    if (msg) {
+      setStatusError(msg);
       return;
     }
     try {
@@ -309,6 +347,7 @@ export function OwnerOccupancy({
         occupant_name: draft === 'rented' ? details.name.trim() || null : occupantName,
         occupant_phone: draft === 'rented' ? details.phone.trim() || null : occupantPhone,
         occupant_email: draft === 'rented' ? details.email.trim() || null : occupantEmail,
+        occupant_from: fromForSave,
         occupant_until: untilForSave,
       });
       flash();
@@ -428,6 +467,11 @@ export function OwnerOccupancy({
               : t('account.occNowStandby')}
         </p>
         {summaryPeople ? <p className="mt-1 text-sm text-secondary">{summaryPeople}</p> : null}
+        {savedPeriodLabel ? (
+          <p className="mt-1 text-sm text-secondary">
+            {t('account.stayPeriod')}: {savedPeriodLabel}
+          </p>
+        ) : null}
         <p className="mt-1 text-sm text-secondary">{t('account.occLead', { n: apartmentNumber })}</p>
         {savedFlash ? <p className="mt-2 text-sm text-success">✓ {t('account.occSaved')}</p> : null}
       </section>
@@ -531,6 +575,17 @@ export function OwnerOccupancy({
         <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
           <p className="text-sm font-medium text-foreground">{t('account.occStandbyDates')}</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {!untilUnknown ? (
+              <label className="text-sm text-secondary">
+                {t('account.checkIn')}
+                <input
+                  type="date"
+                  className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                  value={standbyFrom}
+                  onChange={(e) => setStandbyFrom(e.target.value)}
+                />
+              </label>
+            ) : null}
             <label className="text-sm text-secondary">
               {t('account.occUntil')}
               <input

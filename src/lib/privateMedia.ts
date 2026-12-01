@@ -6,9 +6,13 @@ export const CHAT_FILES_BUCKET = 'chat-files';
 export const EXPENSE_RECEIPTS_BUCKET = 'uk-expense-receipts';
 export const POLL_IMAGES_BUCKET = 'poll-images';
 export const INVENTORY_DOCUMENTS_BUCKET = 'inventory-documents';
+export const COMPLEX_BRANDING_BUCKET = 'complex-branding';
+export const ANNOUNCEMENT_ATTACHMENTS_BUCKET = 'announcement-attachments';
 
 export const MAX_PRIVATE_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_INVENTORY_UPLOAD_BYTES = 20 * 1024 * 1024;
+export const MAX_COMPLEX_LOGO_BYTES = 2 * 1024 * 1024;
+export const MAX_ANNOUNCEMENT_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 const IMAGE_MIMES = new Set([
   'image/jpeg',
@@ -51,10 +55,33 @@ function normalizedMime(file: File) {
   return file.type.toLowerCase().split(';')[0].trim();
 }
 
+const BRANDING_IMAGE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]);
+
+const ANNOUNCEMENT_ATTACHMENT_MIMES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+
 export function privateUploadRejectReason(bucket: string, file: File): 'type' | 'size' | null {
   if (bucket === INVENTORY_DOCUMENTS_BUCKET) {
     if (file.size > MAX_INVENTORY_UPLOAD_BYTES) return 'size';
     return CHAT_MIMES.has(normalizedMime(file)) ? null : 'type';
+  }
+  if (bucket === COMPLEX_BRANDING_BUCKET) {
+    if (file.size > MAX_COMPLEX_LOGO_BYTES) return 'size';
+    return BRANDING_IMAGE_MIMES.has(normalizedMime(file)) ? null : 'type';
+  }
+  if (bucket === ANNOUNCEMENT_ATTACHMENTS_BUCKET) {
+    if (file.size > MAX_ANNOUNCEMENT_ATTACHMENT_BYTES) return 'size';
+    return ANNOUNCEMENT_ATTACHMENT_MIMES.has(normalizedMime(file)) ? null : 'type';
   }
   if (file.size > MAX_PRIVATE_UPLOAD_BYTES) return 'size';
   const mime = normalizedMime(file);
@@ -114,6 +141,10 @@ export function securityPhotoPath(propertyId: number, fileName: string) {
   return `security/${propertyId}/${objectFileName(fileName)}`;
 }
 
+export function announcementAttachmentPath(announcementId: number, fileName: string) {
+  return `announcements/${announcementId}/${objectFileName(fileName)}`;
+}
+
 export function bucketForStoredPath(stored: string | null | undefined) {
   const path = stored?.trim() ?? '';
   if (!path || path.includes('..') || path.startsWith('http://') || path.startsWith('https://')) {
@@ -126,6 +157,8 @@ export function bucketForStoredPath(stored: string | null | undefined) {
   if (/^properties\/[0-9]+\//.test(path)) return CHAT_FILES_BUCKET;
   if (/^expenses\/(?:pending|[0-9]+)\//.test(path)) return EXPENSE_RECEIPTS_BUCKET;
   if (/^polls\/[0-9]+\//.test(path)) return POLL_IMAGES_BUCKET;
+  if (/^logo\//.test(path)) return COMPLEX_BRANDING_BUCKET;
+  if (/^announcements\/[0-9]+\//.test(path)) return ANNOUNCEMENT_ATTACHMENTS_BUCKET;
   if (/^inventory\/[a-z0-9_-]+\/(asset|stock|session-item|maintenance)\//.test(path)) {
     return INVENTORY_DOCUMENTS_BUCKET;
   }

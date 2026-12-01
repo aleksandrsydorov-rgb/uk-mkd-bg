@@ -19,6 +19,7 @@ import {
   adminBtnSecondaryClass,
 } from '@/components/admin/AdminUi';
 import { AdminBuildingProfile } from '@/components/admin/AdminBuildingProfile';
+import { AdminComplexBranding } from '@/components/admin/AdminComplexBranding';
 import { AdminInitialSetup } from '@/components/admin/AdminInitialSetup';
 import { parseModuleCatalogFilter } from '@/components/admin/AdminModuleCatalogPanel';
 import { NotificationPreferencesPanel } from '@/components/notifications/NotificationPreferencesPanel';
@@ -307,6 +308,11 @@ export function AdminSettingsHub({
             ) : null}
           </div>
         </section>
+        <AdminComplexBranding
+          supabase={supabase}
+          t={t}
+          canEdit={canManageCriticalAccess}
+        />
         <AdminBuildingProfile
           supabase={supabase}
           t={t}

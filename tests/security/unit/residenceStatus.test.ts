@@ -31,9 +31,23 @@ describe('Residence Status · occupancy fields + catalog identity', () => {
       validateResidenceSave({
         occupancy_status: 'rented',
         occupant_until: '2026-12-31',
-        effective_from: '2027-01-01',
+        occupant_from: '2027-01-01',
       }),
     ).toContain('effective_from_after_until');
+    expect(
+      validateResidenceSave({
+        occupancy_status: 'rented',
+        occupant_until: '2026-12-31',
+        occupant_from: null,
+      }),
+    ).toContain('rented_requires_from');
+    expect(
+      validateResidenceSave({
+        occupancy_status: 'standby',
+        occupant_until: '2026-12-31',
+        occupant_from: null,
+      }),
+    ).toContain('until_requires_from');
   });
 
   it('Guest Mode cannot mutate residence; owner/admin can', () => {

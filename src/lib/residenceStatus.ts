@@ -21,13 +21,19 @@ export function parseResidenceOccupancyStatus(
 
 export type ResidenceSaveInput = {
   occupancy_status: string;
+  occupant_from?: string | null | undefined;
   occupant_until: string | null | undefined;
+  /** @deprecated use occupant_from */
   effective_from?: string | null | undefined;
 };
 
+function isoDate(raw: string | null | undefined): string {
+  return (raw ?? '').trim();
+}
+
 /**
  * Soft validation for owner/admin residence edits.
- * Does not invent legal residency rules — only technical field coherence.
+ * Mirrors server checks in owner_update_own_occupancy.
  */
 export function validateResidenceSave(input: ResidenceSaveInput): string[] {
   const errors: string[] = [];
@@ -36,21 +42,45 @@ export function validateResidenceSave(input: ResidenceSaveInput): string[] {
     errors.push('invalid_occupancy_status');
     return errors;
   }
-  const until = (input.occupant_until ?? '').trim();
-  if (status === 'rented' && !until) {
-    errors.push('rented_requires_until');
+  const from = isoDate(input.occupant_from ?? input.effective_from);
+  const until = isoDate(input.occupant_until);
+
+  if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+    errors.push('invalid_effective_from');
   }
   if (until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) {
     errors.push('invalid_until_date');
   }
-  const from = (input.effective_from ?? '').trim();
-  if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
-    errors.push('invalid_effective_from');
+  if (until && !from) {
+    errors.push('until_requires_from');
   }
   if (from && until && from > until) {
     errors.push('effective_from_after_until');
   }
+  if (status === 'rented') {
+    if (!until) errors.push('rented_requires_until');
+    if (!from) errors.push('rented_requires_from');
+  }
   return errors;
+}
+
+/** Human-readable period for cards: "from – until" or open-ended. */
+export function formatOccupancyPeriod(args: {
+  from: string | null | undefined;
+  until: string | null | undefined;
+  formatDate: (iso: string) => string;
+  openEndedLabel: string;
+  emptyLabel?: string;
+}): string | null {
+  const from = isoDate(args.from);
+  const until = isoDate(args.until);
+  if (!from && !until) return args.emptyLabel ?? null;
+  const fromLabel = from ? args.formatDate(from) : null;
+  const untilLabel = until ? args.formatDate(until) : null;
+  if (fromLabel && untilLabel) return `${fromLabel} – ${untilLabel}`;
+  if (fromLabel && !untilLabel) return `${fromLabel} – ${args.openEndedLabel}`;
+  if (!fromLabel && untilLabel) return `… – ${untilLabel}`;
+  return null;
 }
 
 /**

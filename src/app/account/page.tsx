@@ -21,6 +21,7 @@ import {
   type PollVote,
 } from '@/lib/polls';
 import { BrandMark } from '@/components/BrandMark';
+import { ComplexBrandingProvider } from '@/components/ComplexBrandingProvider';
 import { ApartmentPicker } from '@/components/ApartmentPicker';
 import { AppFilePicker, formatAcceptHint } from '@/components/ui/AppFilePicker';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
@@ -234,9 +235,11 @@ function expenseYearOf(dateStr: string) {
 
 export default function AccountPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-muted">…</div>}>
-      <AccountPageInner />
-    </Suspense>
+    <ComplexBrandingProvider>
+      <Suspense fallback={<div className="p-8 text-sm text-muted">…</div>}>
+        <AccountPageInner />
+      </Suspense>
+    </ComplexBrandingProvider>
   );
 }
 
@@ -340,7 +343,7 @@ function AccountPageInner() {
         guestCanServicesOverview;
       return [
         { key: 'обзор', label: t('account.navHome'), icon: navSectionIcon('обзор') },
-        ...(guestCanWater || guestCanElectricity
+        ...((guestCanWater && waterEnabled) || (guestCanElectricity && electricityEnabled)
           ? [{ key: 'счётчики' as const, label: t('account.meters'), icon: navSectionIcon('счётчики') }]
           : []),
         ...(guestServices
@@ -1529,6 +1532,7 @@ function AccountPageInner() {
   }, [property?.id, serviceLockEnabled, supabase]);
 
   useEffect(() => {
+    if (!buildingModulesReady) return;
     if (!waterEnabled && !electricityEnabled) return;
     if (!waterEnabled && meterTab === 'water') {
       setMeterTab('electricity');
@@ -1538,7 +1542,14 @@ function AccountPageInner() {
       setMeterTab('water');
       persistQueryTab('meterTab', 'water', 'water', 'amadeus-meter-tab');
     }
-  }, [electricityEnabled, waterEnabled, meterTab]);
+  }, [buildingModulesReady, electricityEnabled, waterEnabled, meterTab]);
+
+  useEffect(() => {
+    if (!buildingModulesReady) return;
+    if (activeMenu === 'счётчики' && !waterEnabled && !electricityEnabled) {
+      setActiveMenu('обзор');
+    }
+  }, [buildingModulesReady, activeMenu, waterEnabled, electricityEnabled]);
 
   useEffect(() => {
     // Until modules are loaded, emptyBuildingModulesState() reports everything off —
@@ -2126,6 +2137,7 @@ function AccountPageInner() {
           occupant_name: payload.occupant_name,
           occupant_phone: payload.occupant_phone,
           occupant_email: payload.occupant_email,
+          occupant_from: payload.occupant_from,
           occupant_until: payload.occupant_until,
         },
       });
@@ -2138,6 +2150,7 @@ function AccountPageInner() {
               occupant_name?: string | null;
               occupant_phone?: string | null;
               occupant_email?: string | null;
+              occupant_from?: string | null;
               occupant_until?: string | null;
             })
           : null;
@@ -2146,6 +2159,7 @@ function AccountPageInner() {
       const nextName = saved?.occupant_name ?? payload.occupant_name;
       const nextPhone = saved?.occupant_phone ?? payload.occupant_phone;
       const nextEmail = saved?.occupant_email ?? payload.occupant_email;
+      const nextFrom = saved?.occupant_from ?? payload.occupant_from;
       const nextUntil = saved?.occupant_until ?? payload.occupant_until;
       setProperties((prev) =>
         prev.map((p) =>
@@ -2157,6 +2171,7 @@ function AccountPageInner() {
                 occupant_name: nextName,
                 occupant_phone: nextPhone,
                 occupant_email: nextEmail,
+                occupant_from: nextFrom,
                 occupant_until: nextUntil,
               }
             : p,
@@ -2195,6 +2210,9 @@ function AccountPageInner() {
       occupant_name: occupantForm.name.trim() || null,
       occupant_phone: occupantForm.phone.trim() || null,
       occupant_email: occupantForm.email.trim() || null,
+      occupant_from: property?.occupant_from
+        ? String(property.occupant_from).slice(0, 10)
+        : null,
       occupant_until: occupantForm.until || null,
     });
   }
@@ -3062,6 +3080,9 @@ function AccountPageInner() {
           occupantEmail: property?.occupant_email ?? null,
           occupantUntil: property?.occupant_until
             ? String(property.occupant_until).slice(0, 10)
+            : null,
+          occupantFrom: property?.occupant_from
+            ? String(property.occupant_from).slice(0, 10)
             : null,
           ownerName: property?.owner_name ?? null,
           ownerEmail: property?.owner_email ?? null,

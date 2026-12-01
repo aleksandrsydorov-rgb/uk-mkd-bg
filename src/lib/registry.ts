@@ -92,7 +92,15 @@ export function sortRegistryExportProperties<T extends PropertyIdentityFields>(
   return [...properties].sort(comparePropertyIdentityOrder);
 }
 
-export const REGISTRY_PDF_ROWS_PER_CHUNK = 28;
+/** Starting guess for fitted pagination (actual fit is measured in the browser). */
+export const REGISTRY_PDF_ROWS_PER_CHUNK = 12;
+
+export type RegistryPdfBrand = {
+  /** Complex display name (not the platform product name). */
+  complexName: string;
+  /** Data URL or https URL for the complex logo (default mark when unset). */
+  logoSrc?: string | null;
+};
 
 export function buildRegistryPdfHtml(opts: {
   title: string;
@@ -100,45 +108,64 @@ export function buildRegistryPdfHtml(opts: {
   hint: string;
   headers: string[];
   rows: string[][];
-  /** When false, omit title block (continuation pages). */
+  /** When false, omit full title block (continuation pages keep brand + continued label). */
   includeTitle?: boolean;
   rowCountNote?: string;
+  brand?: RegistryPdfBrand | null;
+  pageLabel?: string;
 }) {
   const includeTitle = opts.includeTitle !== false;
   const head = opts.headers
     .map(
       (h) =>
-        `<th style="text-align:left;padding:6px 7px;border-bottom:1px solid #ccc;font-size:10px;color:#444;">${escapeHtml(h)}</th>`,
+        `<th style="text-align:left;padding:6px 7px;border-bottom:1px solid #ccc;font-size:10px;color:#444;page-break-inside:avoid;">${escapeHtml(h)}</th>`,
     )
     .join('');
   const body = opts.rows
     .map(
       (row) =>
-        `<tr>${row
+        `<tr style="page-break-inside:avoid;break-inside:avoid;">${row
           .map(
             (cell) =>
-              `<td style="padding:6px 7px;border-bottom:1px solid #eee;font-size:10px;vertical-align:top;white-space:pre-wrap;">${escapeHtml(cell)}</td>`,
+              `<td style="padding:6px 7px;border-bottom:1px solid #eee;font-size:10px;vertical-align:top;white-space:pre-wrap;page-break-inside:avoid;">${escapeHtml(cell)}</td>`,
           )
           .join('')}</tr>`,
     )
     .join('');
+
+  const brandName = (opts.brand?.complexName ?? '').trim();
+  const logo = (opts.brand?.logoSrc ?? '').trim();
+  const brandBlock = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+      ${
+        logo
+          ? `<img src="${escapeHtml(logo)}" alt="" style="height:36px;width:auto;object-fit:contain;border-radius:8px;background:#fff;" />`
+          : ''
+      }
+      <div style="min-width:0;">
+        <div style="font-size:14px;font-weight:700;color:#111;letter-spacing:.02em;">${escapeHtml(brandName || '—')}</div>
+        ${opts.pageLabel ? `<div style="font-size:10px;color:#666;margin-top:2px;">${escapeHtml(opts.pageLabel)}</div>` : ''}
+      </div>
+    </div>`;
+
   const titleBlock = includeTitle
-    ? `<div style="font-size:11px;letter-spacing:.12em;color:#667;">DOM CONTROL</div>
+    ? `${brandBlock}
     <h1 style="margin:6px 0 4px;font-size:20px;font-weight:700;">${escapeHtml(opts.title)}</h1>
     <div style="margin-bottom:8px;color:#666;font-size:11px;">${escapeHtml(opts.generated)}</div>
     ${opts.rowCountNote ? `<div style="margin-bottom:6px;color:#555;font-size:11px;">${escapeHtml(opts.rowCountNote)}</div>` : ''}
     <p style="margin:0 0 16px;color:#555;font-size:11px;">${escapeHtml(opts.hint)}</p>`
-    : `<div style="margin-bottom:12px;color:#666;font-size:11px;">${escapeHtml(opts.title)}</div>`;
-  return `<div style="font-family:'Segoe UI',Arial,sans-serif;padding:24px 28px 36px;color:#111;font-size:12px;line-height:1.4;background:#fff;">
+    : `${brandBlock}
+    <div style="margin-bottom:12px;color:#666;font-size:11px;">${escapeHtml(opts.title)}</div>`;
+
+  return `<div style="font-family:'Segoe UI',Arial,sans-serif;padding:20px 24px 28px;color:#111;font-size:12px;line-height:1.35;background:#fff;box-sizing:border-box;">
     ${titleBlock}
-    <table style="width:100%;border-collapse:collapse;">
-      <thead><tr>${head}</tr></thead>
+    <table style="width:100%;border-collapse:collapse;page-break-inside:auto;">
+      <thead style="display:table-header-group;"><tr>${head}</tr></thead>
       <tbody>${body || `<tr><td colspan="${opts.headers.length}" style="padding:12px;color:#888;">—</td></tr>`}</tbody>
     </table>
   </div>`;
 }
 
-/** Split tall registry tables so html2canvas stays under browser canvas limits. */
+/** Split tall registry tables so each chunk can be fitted to one PDF page. */
 export function buildRegistryPdfHtmlChunks(
   opts: {
     title: string;
@@ -147,11 +174,12 @@ export function buildRegistryPdfHtmlChunks(
     headers: string[];
     rows: string[][];
     rowCountNote?: string;
+    brand?: RegistryPdfBrand | null;
   },
   rowsPerChunk = REGISTRY_PDF_ROWS_PER_CHUNK,
 ): string[] {
   if (!opts.rows.length) {
-    return [buildRegistryPdfHtml({ ...opts, rows: [] })];
+    return [buildRegistryPdfHtml({ ...opts, rows: [], pageLabel: undefined })];
   }
   const chunks: string[][][] = [];
   for (let i = 0; i < opts.rows.length; i += rowsPerChunk) {
@@ -162,9 +190,43 @@ export function buildRegistryPdfHtmlChunks(
       ...opts,
       rows,
       includeTitle: idx === 0,
-      title: idx === 0 ? opts.title : `${opts.title} (${idx + 1}/${chunks.length})`,
+      title: idx === 0 ? opts.title : `${opts.title}`,
+      pageLabel:
+        idx === 0
+          ? undefined
+          : `${opts.title} · ${idx + 1}/${chunks.length}`,
       hint: idx === 0 ? opts.hint : '',
       rowCountNote: idx === 0 ? opts.rowCountNote : undefined,
     }),
   );
+}
+
+/** Builder used with measured page fitting — always repeats table headers. */
+export function buildRegistryPdfPageHtml(
+  opts: {
+    title: string;
+    generated: string;
+    hint: string;
+    headers: string[];
+    rowCountNote?: string;
+    brand?: RegistryPdfBrand | null;
+  },
+  rows: string[][],
+  pageIndex: number,
+  pageCount: number,
+): string {
+  return buildRegistryPdfHtml({
+    ...opts,
+    rows,
+    includeTitle: pageIndex === 0,
+    title: opts.title,
+    pageLabel:
+      pageCount > 1
+        ? pageIndex === 0
+          ? undefined
+          : `${opts.title} · ${pageIndex + 1}/${pageCount}`
+        : undefined,
+    hint: pageIndex === 0 ? opts.hint : '',
+    rowCountNote: pageIndex === 0 ? opts.rowCountNote : undefined,
+  });
 }

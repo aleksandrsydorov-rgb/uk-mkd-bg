@@ -1,6 +1,6 @@
-# AMADEUS 11 — universal linux image (per-complex config at container start).
+# DOM CONTROL V1.0.0 — universal linux image (per-complex config at container start).
 # Public browser values: AMADEUS_PUBLIC_SUPABASE_URL / ANON_KEY / SITE_URL (runtime).
-# Do NOT bake a specific complex into NEXT_PUBLIC_* build-args.
+# Do NOT bake a specific complex name, domain, or Supabase project into NEXT_PUBLIC_*.
 
 ARG NODE_VERSION=22
 

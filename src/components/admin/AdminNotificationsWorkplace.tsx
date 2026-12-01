@@ -278,7 +278,7 @@ function NotificationsOverview({
 
   const [senderEmail, setSenderEmail] = useState('');
   const [projectToken, setProjectToken] = useState('');
-  const [complexName, setComplexName] = useState('AMADEUS 11');
+  const [complexName, setComplexName] = useState('');
   const [replyTo, setReplyTo] = useState('');
   const [testRecipient, setTestRecipient] = useState('');
 
@@ -632,7 +632,7 @@ function NotificationsOverview({
                     value={senderEmail}
                     disabled={!canManage || saving}
                     onChange={(e) => setSenderEmail(e.target.value)}
-                    placeholder="noreply@amadeus11.online"
+                    placeholder="noreply@example.com"
                     autoComplete="off"
                   />
                 </label>

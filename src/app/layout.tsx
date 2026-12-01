@@ -18,8 +18,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AMADEUS 11",
-  description: "Residential complex management — AMADEUS 11",
+  title: "DOM CONTROL",
+  description: "Residential complex management — DOM CONTROL V1.0.0",
 };
 
 export const viewport = {

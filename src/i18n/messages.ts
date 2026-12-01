@@ -3,7 +3,7 @@ import { DEFAULT_LOCALE, type Locale } from './config';
 export type Messages = typeof ru;
 
 export const ru = {
-  brand: { name: 'AMADEUS 11', tagline: 'Управление комплексом' },
+  brand: { name: 'DOM CONTROL', tagline: 'Управление комплексом' },
   common: {
     save: 'Сохранить',
     saving: 'Сохранение…',
@@ -6961,7 +6961,7 @@ export const ru = {
 };
 
 export const en: Messages = {
-  brand: { name: 'AMADEUS 11', tagline: 'Residential Management' },
+  brand: { name: 'DOM CONTROL', tagline: 'Residential Management' },
   common: {
     save: 'Save',
     saving: 'Saving…',
@@ -13903,7 +13903,7 @@ export const en: Messages = {
 };
 
 export const bg: Messages = {
-  brand: { name: 'AMADEUS 11', tagline: 'Управление на комплекса' },
+  brand: { name: 'DOM CONTROL', tagline: 'Управление на комплекса' },
   common: {
     save: 'Запази',
     saving: 'Запазване…',

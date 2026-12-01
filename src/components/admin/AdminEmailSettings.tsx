@@ -101,7 +101,7 @@ export function AdminEmailSettings({
 
   const [senderEmail, setSenderEmail] = useState('');
   const [projectToken, setProjectToken] = useState('');
-  const [complexName, setComplexName] = useState('AMADEUS 11');
+  const [complexName, setComplexName] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -382,7 +382,7 @@ export function AdminEmailSettings({
                 value={senderEmail}
                 disabled={!canManage || saving}
                 onChange={(e) => setSenderEmail(e.target.value)}
-                placeholder="noreply@amadeus11.online"
+                placeholder="noreply@example.com"
                 autoComplete="off"
               />
               <span className="block text-xs text-muted">{t('admin.emailSenderDomainHint')}</span>

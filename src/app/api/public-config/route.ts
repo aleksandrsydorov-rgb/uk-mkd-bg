@@ -12,7 +12,11 @@ export async function GET() {
   const cfg = readServerPublicConfig();
   if (!cfg.supabaseUrl || !cfg.anonKey) {
     return NextResponse.json(
-      { ok: false, error: 'AMADEUS_PUBLIC_SUPABASE_URL / AMADEUS_PUBLIC_SUPABASE_ANON_KEY not set' },
+      {
+        ok: false,
+        error:
+          'Public runtime config missing: set AMADEUS_PUBLIC_SUPABASE_URL and AMADEUS_PUBLIC_SUPABASE_ANON_KEY for this complex',
+      },
       { status: 503 },
     );
   }

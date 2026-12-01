@@ -78,8 +78,8 @@ export async function GET() {
     {
       ok,
       status: ok ? 'ok' : 'degraded',
-      service: 'amadeus11-app',
-      release: '1.0.0-rc8-universal',
+      service: 'dom-control-app',
+      release: 'DOM CONTROL V1.0.0',
       email_sending_enabled: emailSending,
       supabase_reachable: supabaseReachable,
       supabase_host: supabaseHost,

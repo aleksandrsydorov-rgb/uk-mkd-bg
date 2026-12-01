@@ -60,7 +60,7 @@ export function AmadeusFullLogo() {
     <div className="inline-flex max-w-[220px] rounded-xl bg-white p-2">
       <Image
         src="/brand/amadeus11-logo.png"
-        alt="AMADEUS 11"
+        alt="DOM CONTROL"
         width={785}
         height={615}
         className="h-auto w-full object-contain"

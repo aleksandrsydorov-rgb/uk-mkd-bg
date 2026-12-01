@@ -94,7 +94,7 @@ export async function POST(request: Request) {
     }
   }
 
-  let complexName = 'AMADEUS 11';
+  let complexName = '';
   try {
     const nameRes = await supabase.rpc('admin_get_complex_display_name' as never);
     const name = nameRes.data as unknown;

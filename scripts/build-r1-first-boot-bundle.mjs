@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Bundle installer CLI for release packages (no node_modules on VPS).
- * Output: distribution/universal-fresh/bin/r1-first-boot.mjs (Node 18+ ESM).
+ * Output: distribution/universal-fresh/bin/r1-first-boot.mjs (Node.js 22+ ESM).
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, chmodSync, readFileSync, writeFileSync, existsSync } from 'node:fs';

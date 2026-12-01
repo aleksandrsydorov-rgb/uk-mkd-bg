@@ -1,13 +1,14 @@
-# Universal AMADEUS 11 — per-complex runtime public config (no image rebuild).
-# App serves UI/API; amadeus11-email-worker drains email_outbox via POST /api/email/worker
-# (Lettermint send runs inside the app using the same host env).
+# DOM CONTROL V1.0.0 — one image, one Compose file, N complexes.
+# Each complex: own env file, host port, Compose project (-p), Supabase project, domain, first admin.
+# App serves UI/API; email-worker drains email_outbox via POST /api/email/worker
+# (app-mail send runs inside the app using that complex's host env).
 services:
-  amadeus11-app:
-    image: ${AMADEUS_APP_IMAGE:-amadeus11-app:1.0.0-rc8-universal}
+  dom-control-app:
+    image: ${DOM_CONTROL_APP_IMAGE:-dom-control:1.0.0}
     ports:
-      - "127.0.0.1:${AMADEUS_HOST_PORT:-3081}:3000"
+      - "127.0.0.1:${DOM_CONTROL_HOST_PORT:-3081}:3000"
     env_file:
-      - ${AMADEUS_ENV_FILE:-/etc/amadeus11/fresh-env}
+      - ${DOM_CONTROL_ENV_FILE:-/etc/dom-control/complex-env}
     environment:
       AMADEUS_PUBLIC_SUPABASE_URL: ${AMADEUS_PUBLIC_SUPABASE_URL}
       AMADEUS_PUBLIC_SUPABASE_ANON_KEY: ${AMADEUS_PUBLIC_SUPABASE_ANON_KEY}
@@ -31,19 +32,18 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # Outbox drain ~every minute. Does not hold Lettermint secrets itself —
-  # it authenticates to the app; the app claims email_outbox and calls Lettermint.
-  amadeus11-email-worker:
+  # Outbox drain ~every minute. Authenticates to the app; the app claims email_outbox.
+  dom-control-email-worker:
     image: curlimages/curl:8.5.0
     restart: unless-stopped
     depends_on:
-      amadeus11-app:
+      dom-control-app:
         condition: service_healthy
     env_file:
-      - ${AMADEUS_ENV_FILE:-/etc/amadeus11/fresh-env}
+      - ${DOM_CONTROL_ENV_FILE:-/etc/dom-control/complex-env}
     environment:
       EMAIL_WORKER_SECRET: ${EMAIL_WORKER_SECRET:-}
-      EMAIL_WORKER_URL: ${EMAIL_WORKER_URL:-http://amadeus11-app:3000/api/email/worker}
+      EMAIL_WORKER_URL: ${EMAIL_WORKER_URL:-http://dom-control-app:3000/api/email/worker}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |

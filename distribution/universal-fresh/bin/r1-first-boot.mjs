@@ -22315,7 +22315,9 @@ function assertProjectConfirm(confirmProject) {
 function adminClient() {
   const { url, key } = requireEnv();
   return createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false }
+    auth: { persistSession: false, autoRefreshToken: false },
+    // Installer is request/response only — do not open Realtime WebSocket (hangs on Node without a live channel).
+    realtime: { timeout: 1 }
   });
 }
 async function rpcStatus(supabase) {
@@ -22562,12 +22564,19 @@ async function sendInviteEmail(supabase, email, redirectTo) {
       data: { amadeus_first_boot: true }
     }));
   }
-  if (error) throw error;
+  if (error) {
+    fail(
+      5,
+      `Auth inviteUserByEmail failed \u2014 invitation email was NOT sent: ${error.message || error}`
+    );
+  }
   const userId = data?.user?.id ?? null;
   if (!userId) {
-    fail(5, "inviteUserByEmail returned no user id \u2014 Auth SMTP delivery may have failed.");
+    fail(5, "inviteUserByEmail returned no user id \u2014 Auth SMTP delivery failed; invitation was NOT sent.");
   }
-  console.log(`INVITE_EMAIL_SENT ok=true email=${email} auth_user_id=${userId}`);
+  console.log(
+    `INVITE_EMAIL_SENT ok=true email=${email} auth_user_id=${userId} delivery=auth_smtp_invite (Auth API accepted invite; mailbox delivery depends on Dashboard Custom SMTP)`
+  );
   return { userId, delivery: "auth_smtp_invite" };
 }
 async function cmdStatus() {

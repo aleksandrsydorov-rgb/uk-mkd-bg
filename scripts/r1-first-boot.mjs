@@ -8,9 +8,11 @@
  *   FIRST_BOOT_CONFIRM_PROJECT Optional but recommended: must match --confirm-project
  *   SUPABASE_ACCESS_TOKEN     Optional: Management API auth_config_read to verify cloud SMTP;
  *                             without it provision still sends Auth invite (operator confirms SMTP in Dashboard)
+ *   Host runtime: Node.js 22+ (bundled @supabase/supabase-js needs native WebSocket)
  *
- * Invitation delivery uses Supabase Auth SMTP (inviteUserByEmail), NOT AMADEUS Email Core.
+ * Invitation delivery uses Supabase Auth SMTP (inviteUserByEmail), NOT the app email-worker.
  * Invitation URLs / token_hash are never printed or written to disk.
+ * Success means Auth accepted inviteUserByEmail; if Auth SMTP rejects, the CLI fails with the API error.
  *
  * Usage (release package ships a self-contained bundle — no npm install on VPS):
  *   node bin/r1-first-boot.mjs status
@@ -91,6 +93,8 @@ function adminClient() {
   const { url, key } = requireEnv();
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
+    // Installer is request/response only — do not open Realtime WebSocket (hangs on Node without a live channel).
+    realtime: { timeout: 1 },
   });
 }
 
@@ -381,12 +385,19 @@ async function sendInviteEmail(supabase, email, redirectTo) {
     }));
   }
 
-  if (error) throw error;
+  if (error) {
+    fail(
+      5,
+      `Auth inviteUserByEmail failed — invitation email was NOT sent: ${error.message || error}`,
+    );
+  }
   const userId = data?.user?.id ?? null;
   if (!userId) {
-    fail(5, 'inviteUserByEmail returned no user id — Auth SMTP delivery may have failed.');
+    fail(5, 'inviteUserByEmail returned no user id — Auth SMTP delivery failed; invitation was NOT sent.');
   }
-  console.log(`INVITE_EMAIL_SENT ok=true email=${email} auth_user_id=${userId}`);
+  console.log(
+    `INVITE_EMAIL_SENT ok=true email=${email} auth_user_id=${userId} delivery=auth_smtp_invite (Auth API accepted invite; mailbox delivery depends on Dashboard Custom SMTP)`,
+  );
   return { userId, delivery: 'auth_smtp_invite' };
 }
 

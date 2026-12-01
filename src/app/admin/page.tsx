@@ -85,6 +85,7 @@ import {
   AdminTableShell,
   AdminFilterBar,
   AdminEmptyState,
+  AdminLoadingScreen,
   AdminPrimaryButton,
   AdminSecondaryButton,
   AdminInlineAlert,
@@ -9223,19 +9224,11 @@ function AdminPortal() {
   }
 
   if (!authReady) {
-    return (
-      <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
-        <div className="text-lg text-secondary">{t('common.loading')}</div>
-      </div>
-    );
+    return <AdminLoadingScreen label={t('admin.loading')} />;
   }
 
   if (!allowed || !firstRunChecked) {
-    return (
-      <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
-        <div className="text-lg text-secondary">{t('admin.loading')}</div>
-      </div>
-    );
+    return <AdminLoadingScreen label={t('admin.loading')} />;
   }
 
   // R1-RC8: first-run RPC failure — block admin, offer retry (no fail-open).
@@ -9347,11 +9340,7 @@ function AdminPortal() {
   }
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
-        <div className="text-lg text-secondary">{t('admin.loading')}</div>
-      </div>
-    );
+    return <AdminLoadingScreen label={t('admin.loading')} />;
   }
 
   return (
@@ -9694,13 +9683,7 @@ export default function AdminPage() {
   const { t } = useI18n();
   return (
     <ComplexBrandingProvider>
-      <Suspense
-        fallback={
-          <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
-            <div className="text-lg text-secondary">{t('admin.loading')}</div>
-          </div>
-        }
-      >
+      <Suspense fallback={<AdminLoadingScreen label={t('admin.loading')} />}>
         <AdminPortal />
       </Suspense>
     </ComplexBrandingProvider>

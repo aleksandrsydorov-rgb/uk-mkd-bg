@@ -310,6 +310,9 @@ export function mapAdminRpcError(message: string): AdminRpcErrorKey {
   if (msg.includes('no internet tariff') || msg.includes('package_30 and day rates are required')) {
     return 'admin.errInternetTariff';
   }
+  if (msg.includes('internet_opening_not_confirmed') || msg.includes('internet opening not confirmed')) {
+    return 'admin.errInternetOpening';
+  }
   if (msg.includes('paid periods overlap')) return 'admin.errInternetPeriodOverlap';
   if (msg.includes('billing method must be')) return 'admin.errInternetBillingMethod';
   if (msg.includes('period end must be on or after')) return 'admin.errInternetPeriodDates';

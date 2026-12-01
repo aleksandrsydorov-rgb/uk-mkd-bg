@@ -63,6 +63,8 @@ export async function POST(request: Request) {
       role: preview.data.role,
       staff_id: preview.data.staff_id,
       created: ensured.created,
+      // Existing owner/cabinet: password is NOT rewritten — client must sign in with current password.
+      existing_confirmed: Boolean(ensured.existingConfirmed),
     });
   } catch (err) {
     if (err instanceof InviteRegisterError) {

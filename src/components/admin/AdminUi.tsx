@@ -1,7 +1,7 @@
 'use client';
 
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import { Loader2, type LucideIcon } from 'lucide-react';
 import { EmptyState, SectionHeader, StatusBadge } from '@/components/account/ownerUi';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 
@@ -35,6 +35,19 @@ export const adminModalOverlayClass =
 export const adminModalPanelClass =
   'w-full max-h-[90vh] flex flex-col rounded-2xl border border-border bg-surface shadow-[0_4px_16px_rgba(0,0,0,0.06)]';
 export const adminModalHeaderClass = 'flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-4';
+
+/** Full-viewport admin boot/load: light dim + spinner (no blank text-only flash). */
+export function AdminLoadingScreen({ label }: { label: string }) {
+  return (
+    <div className="relative min-h-screen bg-background text-foreground" role="status" aria-live="polite">
+      <div className="absolute inset-0 bg-[rgba(20,25,30,0.22)]" aria-hidden />
+      <div className="relative flex min-h-screen flex-col items-center justify-center gap-3 px-4">
+        <Loader2 className="h-8 w-8 animate-spin text-accent" strokeWidth={1.75} aria-hidden />
+        <p className="text-sm font-medium text-foreground">{label}</p>
+      </div>
+    </div>
+  );
+}
 
 export function AdminPageHeader({
   title,
@@ -338,17 +351,18 @@ export function AdminInfoRow({
   /** Optional note under the row (e.g. vote-weight warning). */
   hint?: string | null;
 }) {
+  // Long emails / IDs: no 45% cap — value takes remaining width and wraps cleanly.
   return (
     <div className={`min-w-0 border-b border-border py-3 text-sm last:border-b-0 ${className}`.trim()}>
-      <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-        <span className="shrink-0 text-secondary sm:max-w-[55%] sm:pr-2">{label}</span>
+      <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <span className="shrink-0 text-secondary sm:max-w-[38%] sm:pr-1">{label}</span>
         <span
-          className={`min-w-0 break-words font-medium text-foreground [overflow-wrap:anywhere] sm:max-w-[45%] sm:text-right ${valueClassName}`.trim()}
+          className={`min-w-0 break-all font-medium text-foreground sm:flex-1 sm:text-right ${valueClassName}`.trim()}
         >
           {value}
         </span>
       </div>
-      {hint ? <p className="mt-1.5 text-xs text-muted sm:pr-[45%]">{hint}</p> : null}
+      {hint ? <p className="mt-1.5 text-xs text-muted">{hint}</p> : null}
     </div>
   );
 }

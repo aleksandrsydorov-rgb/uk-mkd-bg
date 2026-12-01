@@ -13,6 +13,39 @@ import { loadOwnerFirstLoginLoad, ownerEntryPath } from '@/lib/ownerOnboarding';
 import { BrandMark } from '@/components/BrandMark';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
+/** i18n path — keep keys in state so RU/EN/BG switch re-renders hints live. */
+type MsgKey = string;
+
+function resolvePropertyInviteErrorKey(codeOrMsg: string): MsgKey {
+  const key = String(codeOrMsg ?? '');
+  if (key === 'email_mismatch' || /mismatch/i.test(key)) return 'invite.errEmailMismatch';
+  if (key === 'ownership_changed' || /ownership changed|not a current Book owner/i.test(key))
+    return 'invite.errOwnershipChanged';
+  if (/incomplete/i.test(key)) return 'invite.errIncompleteBook';
+  if (key === 'invite_revoked' || /revoked/i.test(key)) return 'invite.errRevoked';
+  if (key === 'invite_expired' || /expired/i.test(key)) return 'invite.errExpired';
+  if (key === 'invite_invalid' || key === 'token_required' || /invalid token/i.test(key))
+    return 'invite.errInvalidToken';
+  if (key === 'invite_accepted' || /already_accepted|already accepted/i.test(key))
+    return 'invite.alreadyAccepted';
+  if (key === 'auth_required' || /authentication required/i.test(key)) return 'invite.errAuthRequired';
+  if (key === 'password_short') return 'invite.errPasswordShort';
+  if (key === 'password_mismatch') return 'invite.errPasswordMatch';
+  if (key === 'signups_disabled_misconfig' || /signups?\s+not\s+allowed/i.test(key))
+    return 'invite.errSignupsDisabled';
+  if (key === 'auth_admin_jwt_required') return 'invite.errAuthAdminJwtRequired';
+  if (key === 'auth_admin_unauthorized') return 'invite.errAuthAdminUnauthorized';
+  if (key === 'auth_create_failed' || key === 'auth_update_failed' || key === 'auth_lookup_failed')
+    return 'invite.errAuthCreateFailed';
+  if (key === 'register_failed') return 'invite.errRegisterFailed';
+  if (/signups?\s+not\s+allowed/i.test(key)) return 'invite.errSignupsDisabled';
+  if (/invalid login|invalid credentials|wrong password/i.test(key)) return 'invite.errCredentials';
+  // Never surface raw GoTrue / PostgREST strings.
+  if (/^[a-z_]+$/.test(key) && key.includes('_')) return 'invite.errGeneric';
+  if (/PGRST|permission denied|JWT|service_role|supabase/i.test(key)) return 'invite.errGeneric';
+  return 'invite.errGeneric';
+}
+
 function InviteAcceptInner() {
   const { locale, t } = useI18n();
   const router = useRouter();
@@ -25,8 +58,8 @@ function InviteAcceptInner() {
   const [password2, setPassword2] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState<MsgKey | null>(null);
+  const [infoKey, setInfoKey] = useState<MsgKey | null>(null);
   const [inviteBlocked, setInviteBlocked] = useState(false);
   /** Existing confirmed Auth user — merge second apartment into current cabinet. */
   const [mergeMode, setMergeMode] = useState(false);
@@ -39,47 +72,17 @@ function InviteAcceptInner() {
     if (accErr) throw accErr;
     const gate = await loadOwnerFirstLoginLoad(supabase, locale);
     if (!gate.ok) {
-      setError(t('account.gateUnavailable'));
+      setErrorKey('account.gateUnavailable');
       return;
     }
     router.replace(ownerEntryPath(gate.status, '/account'));
-  }
-
-  function mapInviteError(codeOrMsg: string): string {
-    const key = String(codeOrMsg ?? '');
-    if (key === 'email_mismatch' || /mismatch/i.test(key)) return t('invite.errEmailMismatch');
-    if (key === 'ownership_changed' || /ownership changed|not a current Book owner/i.test(key))
-      return t('invite.errOwnershipChanged');
-    if (/incomplete/i.test(key)) return t('invite.errIncompleteBook');
-    if (key === 'invite_revoked' || /revoked/i.test(key)) return t('invite.errRevoked');
-    if (key === 'invite_expired' || /expired/i.test(key)) return t('invite.errExpired');
-    if (key === 'invite_invalid' || key === 'token_required' || /invalid token/i.test(key))
-      return t('invite.errInvalidToken');
-    if (key === 'invite_accepted' || /already_accepted|already accepted/i.test(key))
-      return t('invite.alreadyAccepted');
-    if (key === 'auth_required' || /authentication required/i.test(key))
-      return t('invite.errAuthRequired');
-    if (key === 'password_short') return t('invite.errPasswordShort');
-    if (key === 'password_mismatch') return t('invite.errPasswordMatch');
-    if (key === 'signups_disabled_misconfig' || /signups?\s+not\s+allowed/i.test(key))
-      return t('invite.errSignupsDisabled');
-    if (key === 'auth_admin_jwt_required') return t('invite.errAuthAdminJwtRequired');
-    if (key === 'auth_admin_unauthorized') return t('invite.errAuthAdminUnauthorized');
-    if (key === 'auth_create_failed' || key === 'auth_update_failed' || key === 'auth_lookup_failed')
-      return t('invite.errAuthCreateFailed');
-    if (key === 'register_failed') return t('invite.errRegisterFailed');
-    if (/signups?\s+not\s+allowed/i.test(key)) return t('invite.errSignupsDisabled');
-    // Never surface raw GoTrue / PostgREST strings.
-    if (/^[a-z_]+$/.test(key) && key.includes('_')) return t('invite.errGeneric');
-    if (/PGRST|permission denied|JWT|service_role|supabase/i.test(key)) return t('invite.errGeneric');
-    return t('invite.errGeneric');
   }
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       if (!token) {
-        setError(t('invite.errToken'));
+        setErrorKey('invite.errToken');
         setInviteBlocked(true);
         setLoading(false);
         return;
@@ -100,7 +103,7 @@ function InviteAcceptInner() {
         setEmail(inviteEmail);
         setApartment(String(payload.apartment_number ?? ''));
         if (payload.already_accepted) {
-          setInfo(t('invite.alreadyAccepted'));
+          setInfoKey('invite.alreadyAccepted');
           setInviteBlocked(true);
         }
 
@@ -121,7 +124,7 @@ function InviteAcceptInner() {
           if (!cancelled) {
             const gate = await loadOwnerFirstLoginLoad(supabase, locale);
             if (!gate.ok) {
-              setError(t('account.gateUnavailable'));
+              setErrorKey('account.gateUnavailable');
               setInviteBlocked(true);
               return;
             }
@@ -132,7 +135,7 @@ function InviteAcceptInner() {
       } catch (e: unknown) {
         if (!cancelled) {
           const msg = e instanceof Error ? e.message : 'errGeneric';
-          setError(mapInviteError(msg));
+          setErrorKey(resolvePropertyInviteErrorKey(msg));
           setInviteBlocked(true);
         }
       } finally {
@@ -143,22 +146,22 @@ function InviteAcceptInner() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one load per invite token
-  }, [supabase, t, token, router]);
+  }, [supabase, token, router, locale]);
 
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
     if (!token || !email || inviteBlocked) return;
     if (password.length < 8) {
-      setError(t('invite.errPasswordShort'));
+      setErrorKey('invite.errPasswordShort');
       return;
     }
     if (!mergeMode && password !== password2) {
-      setError(t('invite.errPasswordMatch'));
+      setErrorKey('invite.errPasswordMatch');
       return;
     }
     setBusy(true);
-    setError(null);
-    setInfo(null);
+    setErrorKey(null);
+    setInfoKey(null);
     try {
       const { data: existing } = await supabase.auth.getUser();
       if (
@@ -167,7 +170,7 @@ function InviteAcceptInner() {
         existing.user.email_confirmed_at
       ) {
         await finishAccept();
-        setInfo(t('invite.mergeSuccess'));
+        setInfoKey('invite.mergeSuccess');
         return;
       }
 
@@ -185,7 +188,7 @@ function InviteAcceptInner() {
         existing_confirmed?: boolean;
       };
       if (!regRes.ok || !regBody.ok) {
-        setError(mapInviteError(String(regBody.error ?? 'register_failed')));
+        setErrorKey(resolvePropertyInviteErrorKey(String(regBody.error ?? 'register_failed')));
         if (
           regBody.error === 'invite_accepted' ||
           regBody.error === 'invite_revoked' ||
@@ -201,7 +204,7 @@ function InviteAcceptInner() {
       const signEmail = normalizeEmail(regBody.email ?? email);
       if (regBody.existing_confirmed) {
         setMergeMode(true);
-        setInfo(t('invite.mergeCabinetsHint'));
+        setInfoKey('invite.mergeCabinetsHint');
       }
 
       const { error: inErr } = await supabase.auth.signInWithPassword({
@@ -210,23 +213,23 @@ function InviteAcceptInner() {
       });
       if (inErr) {
         if (isEmailNotConfirmedAuthError(inErr.message)) {
-          setError(t('invite.errAuthRequired'));
+          setErrorKey('invite.errAuthRequired');
           return;
         }
         if (regBody.existing_confirmed) {
           setMergeMode(true);
-          setError(t('invite.mergeLoginNeeded'));
+          setErrorKey('invite.mergeLoginNeeded');
           return;
         }
-        setError(t('invite.errCredentials'));
+        setErrorKey('invite.errCredentials');
         return;
       }
 
       await finishAccept();
-      if (regBody.existing_confirmed) setInfo(t('invite.mergeSuccess'));
+      if (regBody.existing_confirmed) setInfoKey('invite.mergeSuccess');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'errGeneric';
-      setError(mapInviteError(msg));
+      setErrorKey(resolvePropertyInviteErrorKey(msg));
     } finally {
       setBusy(false);
     }
@@ -251,14 +254,14 @@ function InviteAcceptInner() {
             <h1 className="mt-1 text-xl font-semibold tracking-tight">{t('invite.title')}</h1>
           </div>
           {loading ? <p className="text-sm text-muted">{t('common.loading')}</p> : null}
-          {error ? (
+          {errorKey ? (
             <div className="rounded-xl border border-danger/25 bg-danger-bg px-4 py-3 text-sm text-danger">
-              {error}
+              {t(errorKey)}
             </div>
           ) : null}
-          {info ? (
+          {infoKey ? (
             <div className="rounded-xl border border-success/25 bg-success-bg px-4 py-3 text-sm">
-              {info}
+              {t(infoKey)}
             </div>
           ) : null}
           {canShowRegister ? (

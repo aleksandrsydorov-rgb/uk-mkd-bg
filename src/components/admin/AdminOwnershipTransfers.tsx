@@ -656,6 +656,12 @@ export function AdminOwnershipTransfers({
     }
   }
 
+  function closeDetail() {
+    setDetailId(null);
+    setAttestNote('');
+    setRejectReason('');
+  }
+
   async function handleApproveOwnership(tr: OwnershipChange) {
     if (!canManage || ownershipFilterBucket(tr.status) !== 'pending') return;
     setBusy(true);
@@ -666,12 +672,15 @@ export function AdminOwnershipTransfers({
         p_transfer_id: tr.id,
       });
       if (rpcErr) throw rpcErr;
-      setSuccess(t('xfer.confirmOk'));
-      setDetailId(null);
+      setSuccess(t('xfer.confirmOwnershipOk'));
+      closeDetail();
       await load();
       await onChanged();
     } catch (err: unknown) {
-      setError(toUserFacingMessage(err, t, { fallback: t('xfer.errApprove') }));
+      const raw = err instanceof Error ? err.message : String(err ?? '');
+      if (/stale Book baseline/i.test(raw)) setError(t('xfer.errApproveStale'));
+      else if (/overdue unpaid obligations/i.test(raw)) setError(t('xfer.errApproveDebt'));
+      else setError(toUserFacingMessage(err, t, { fallback: t('xfer.errApprove') }));
     } finally {
       setBusy(false);
     }
@@ -694,8 +703,7 @@ export function AdminOwnershipTransfers({
       });
       if (rpcErr) throw rpcErr;
       setSuccess(t('xfer.cancelOk'));
-      setRejectReason('');
-      setDetailId(null);
+      closeDetail();
       await load();
       await onChanged();
     } catch (err: unknown) {
@@ -983,12 +991,10 @@ export function AdminOwnershipTransfers({
 
       <WorkplaceCardShell
         open={detailAccess != null || detailOwnership != null}
-        title={t('xfer.requestDetail')}
-        onClose={() => {
-          setDetailId(null);
-          setAttestNote('');
-          setRejectReason('');
-        }}
+        title={
+          detailOwnership ? t('xfer.requestDetailOwnership') : t('xfer.requestDetail')
+        }
+        onClose={closeDetail}
         footer={
           detailOwnership && canManage && ownershipFilterBucket(detailOwnership.status) === 'pending' ? (
             <div className="flex flex-wrap gap-2">
@@ -1004,7 +1010,7 @@ export function AdminOwnershipTransfers({
                 disabled={busy}
                 onClick={() => void handleApproveOwnership(detailOwnership)}
               >
-                {busy ? t('common.saving') : t('xfer.confirmAccess')}
+                {busy ? t('common.saving') : t('xfer.confirmOwnership')}
               </AdminPrimaryButton>
             </div>
           ) : detailAccess && canManage && detailAccess.status === 'pending' ? (
@@ -1037,12 +1043,12 @@ export function AdminOwnershipTransfers({
               ) : (
                 <span className="text-sm text-secondary">{accessColumnState(detailAccess).label}</span>
               )}
-              <AdminSecondaryButton type="button" onClick={() => setDetailId(null)}>
+              <AdminSecondaryButton type="button" onClick={closeDetail}>
                 {t('common.close')}
               </AdminSecondaryButton>
             </div>
           ) : (
-            <AdminSecondaryButton type="button" onClick={() => setDetailId(null)}>
+            <AdminSecondaryButton type="button" onClick={closeDetail}>
               {t('common.close')}
             </AdminSecondaryButton>
           )
@@ -1090,6 +1096,7 @@ export function AdminOwnershipTransfers({
                   rows={2}
                   value={rejectReason}
                   onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder={t('xfer.rejectReasonPrompt')}
                 />
               </label>
             ) : null}

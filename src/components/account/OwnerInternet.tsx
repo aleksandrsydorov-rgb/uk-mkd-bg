@@ -74,11 +74,34 @@ export function OwnerInternet({
       setSubscription((subRes.data as InternetSubscription | null) ?? null);
       if (histRes.error && !isMissingRelation(histRes.error, 'internet_ledger')) throw histRes.error;
       setHistory((histRes.data as InternetLedger[] | null) ?? []);
-      if (tariffRes.error) {
-        setMonthRate(null);
-      } else {
-        const row = Array.isArray(tariffRes.data) ? tariffRes.data[0] : tariffRes.data;
-        setMonthRate(row ? Number(row.amount_eur) : null);
+      {
+        const row = !tariffRes.error
+          ? Array.isArray(tariffRes.data)
+            ? tariffRes.data[0]
+            : tariffRes.data
+          : null;
+        const monthAmt = row != null ? Number(row.amount_eur) : NaN;
+        if (Number.isFinite(monthAmt) && monthAmt > 0) {
+          setMonthRate(monthAmt);
+        } else {
+          // package_30/day catalogs omit month — quote one 30-day package for display.
+          const today = new Date();
+          const end = new Date(today);
+          end.setUTCDate(end.getUTCDate() + 29);
+          const iso = (d: Date) => d.toISOString().slice(0, 10);
+          const pkg = await supabase.rpc('compute_internet_period_quote', {
+            p_period_start: iso(today),
+            p_period_end: iso(end),
+            p_billing_method: 'package_day',
+          });
+          const q = !pkg.error
+            ? Array.isArray(pkg.data)
+              ? pkg.data[0]
+              : pkg.data
+            : null;
+          const pkgAmt = q != null ? Number(q.package_rate_eur ?? q.amount_eur) : NaN;
+          setMonthRate(Number.isFinite(pkgAmt) && pkgAmt > 0 ? pkgAmt : null);
+        }
       }
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric'), t));
@@ -109,7 +132,10 @@ export function OwnerInternet({
         p_property_id: propertyId,
         p_idempotency_key: key,
       });
-      if (rpcErr) throw new Error(t(mapAdminRpcError(rpcErr.message)));
+      if (rpcErr) {
+        setError(t(mapAdminRpcError(rpcErr.message)));
+        return;
+      }
       setSuccess(t('account.internetPendingHint'));
       await load();
     } catch (e: unknown) {
@@ -139,7 +165,10 @@ export function OwnerInternet({
       const { error: rpcErr } = await supabase.rpc('cancel_internet_connect_request', {
         p_property_id: propertyId,
       });
-      if (rpcErr) throw new Error(t(mapAdminRpcError(rpcErr.message)));
+      if (rpcErr) {
+        setError(t(mapAdminRpcError(rpcErr.message)));
+        return;
+      }
       setSuccess(t('account.internetCancelled'));
       await load();
     } catch (e: unknown) {
@@ -169,7 +198,10 @@ export function OwnerInternet({
       const { error: rpcErr } = await supabase.rpc('request_internet_disconnect', {
         p_property_id: propertyId,
       });
-      if (rpcErr) throw new Error(t(mapAdminRpcError(rpcErr.message)));
+      if (rpcErr) {
+        setError(t(mapAdminRpcError(rpcErr.message)));
+        return;
+      }
       setSuccess(t('account.internetDisconnectPending'));
       await load();
     } catch (e: unknown) {

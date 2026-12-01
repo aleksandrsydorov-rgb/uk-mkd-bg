@@ -1440,7 +1440,7 @@ export const ru = {
     pickDialog: 'Выберите диалог слева',
     noChatMessages: 'Сообщений пока нет',
     backToDialogs: 'К диалогам',
-    loading: 'Загрузка админ-панели...',
+    loading: 'Загружается…',
     house: 'Дом',
     menuObjects: 'Объекты',
     menuObjectsResidence: 'Объекты и проживание',
@@ -3947,8 +3947,7 @@ export const ru = {
     aptOwnersTitleCount: 'Собственники · {n}',
     aptOwnersEmpty: 'Собственники в Книге не указаны.',
     aptOwnersLoadError: 'Не удалось загрузить состав собственников из Книги.',
-    aptOwnersDraftHint:
-      'Карточка Книги ещё не утверждена — ниже черновик состава, не финальный утверждённый список.',
+    aptOwnersDraftHint: 'Карточка книги ещё не утверждена',
     aptOwnerUnnamed: 'Собственник без имени',
     aptOwnerShare: 'Доля владения апартаментом',
     aptGroupMore: 'Дополнительно',
@@ -5866,6 +5865,8 @@ export const ru = {
     errCapitalTariff: 'Нет тарифа капитального ремонта на этот год. Опубликуйте ставку €/м² в год в «Тарифы».',
     errCapitalArea: 'У апартамента {apt} не указана корректная площадь. Начисление заблокировано.',
     errInternetTariff: 'Нет тарифа интернета. Опубликуйте ставки «30 дней» и «24 часа» в «Тарифы».',
+    errInternetOpening:
+      'Интернет ещё не подтверждён в инвентаризации апартамента. Администратор должен завершить карточку открытия, затем повторите «Подключить».',
     errInternetPeriodOverlap: 'Оплачиваемые периоды пересекаются.',
     errInternetBillingMethod: 'Выберите способ расчёта: пакет + дни или посуточно.',
     errInternetPeriodDates: 'Дата окончания не может быть раньше даты начала.',
@@ -6505,6 +6506,13 @@ export const ru = {
       'Пароль не подошёл. Введите текущий пароль кабинета (не новый) — после входа апартаменты объединятся.',
     mergeSuccess: 'Апартамент добавлен в ваш кабинет.',
     mergeSubmit: 'Войти и объединить',
+    staffMergeLead:
+      'Email {email}. У этого адреса уже есть кабинет собственника — войдите текущим паролем, чтобы открыть и рабочий кабинет сотрудника.',
+    staffMergeCabinetsHint:
+      'Этот email уже зарегистрирован (например, кабинет собственника). Войдите текущим паролем — роль сотрудника добавится к тому же входу.',
+    staffMergeLoginNeeded:
+      'Пароль не подошёл. Введите текущий пароль кабинета собственника (не новый) — после входа откроется и рабочий кабинет.',
+    staffMergeSubmit: 'Войти и принять приглашение',
     currentPassword: 'Текущий пароль кабинета',
     password: 'Пароль',
     password2: 'Повтор пароля',
@@ -6733,7 +6741,13 @@ export const ru = {
     cancelConfirm: 'Отменить эту заявку? Доступ не изменится.',
     cancelOk: 'Заявка отменена.',
     requestDetail: 'Заявка на смену доступа',
+    requestDetailOwnership: 'Заявка на смену собственника',
     confirmAccess: 'Подтвердить передачу доступа',
+    confirmOwnership: 'Подтвердить смену собственника',
+    confirmOwnershipOk: 'Смена собственника утверждена.',
+    errApproveStale:
+      'Состав собственников в Книге изменился после подачи заявки. Отклоните её и попросите подать заново.',
+    errApproveDebt: 'Утверждение заблокировано: есть просроченная задолженность по апартаменту.',
     attestNote: 'Примечание к подтверждению',
     attestPlaceholder: 'Кратко: на каком основании подтверждена передача доступа',
     confirmDoesNotInvite:
@@ -8460,7 +8474,7 @@ export const en: Messages = {
     pickDialog: 'Select a dialog on the left',
     noChatMessages: 'No messages yet',
     backToDialogs: 'All dialogs',
-    loading: 'Loading admin panel...',
+    loading: 'Loading…',
     house: 'Building',
     menuObjects: 'Properties',
     menuObjectsResidence: 'Properties & residence',
@@ -10956,8 +10970,7 @@ export const en: Messages = {
     aptOwnersTitleCount: 'Owners · {n}',
     aptOwnersEmpty: 'No owners listed in the Property Book.',
     aptOwnersLoadError: 'Could not load the owner roster from the Property Book.',
-    aptOwnersDraftHint:
-      'The Property Book card is not approved yet — draft roster below, not the final approved list.',
+    aptOwnersDraftHint: 'Property Book card is not approved yet',
     aptOwnerUnnamed: 'Owner without a name',
     aptOwnerShare: 'Apartment ownership share',
     aptGroupMore: 'More',
@@ -12871,6 +12884,8 @@ export const en: Messages = {
     errCapitalTariff: 'No capital repair tariff for this year. Publish the €/m² per year rate under Tariffs.',
     errCapitalArea: 'Apartment {apt} has no valid area set. Charging is blocked.',
     errInternetTariff: 'No internet tariff. Publish the “30 days” and “24 hours” rates under Tariffs.',
+    errInternetOpening:
+      'Internet inventarisation for this apartment is not confirmed yet. Ask administration to finish the opening card, then try Connect again.',
     errInternetPeriodOverlap: 'Paid periods overlap.',
     errInternetBillingMethod: 'Choose a billing method: package + days or daily.',
     errInternetPeriodDates: 'End date cannot be before start date.',
@@ -13510,6 +13525,13 @@ export const en: Messages = {
       'Password did not match. Enter your current cabinet password (not a new one) — apartments will merge after sign-in.',
     mergeSuccess: 'Apartment added to your cabinet.',
     mergeSubmit: 'Sign in and merge',
+    staffMergeLead:
+      'Email {email}. This address already has an owner cabinet — sign in with your current password to open the staff workplace too.',
+    staffMergeCabinetsHint:
+      'This email is already registered (e.g. owner cabinet). Sign in with your current password — the staff role will be added to the same login.',
+    staffMergeLoginNeeded:
+      'Password did not match. Enter your current owner cabinet password (not a new one) — after sign-in the staff workplace opens too.',
+    staffMergeSubmit: 'Sign in and accept invite',
     currentPassword: 'Current cabinet password',
     password: 'Password',
     password2: 'Confirm password',
@@ -13738,7 +13760,13 @@ export const en: Messages = {
     cancelConfirm: 'Cancel this request? Access will not change.',
     cancelOk: 'Request cancelled.',
     requestDetail: 'Access transfer request',
+    requestDetailOwnership: 'Ownership change request',
     confirmAccess: 'Confirm access transfer',
+    confirmOwnership: 'Confirm ownership change',
+    confirmOwnershipOk: 'Ownership change approved.',
+    errApproveStale:
+      'The Property Book owners changed after this request was submitted. Reject it and ask for a new request.',
+    errApproveDebt: 'Approval blocked: the apartment has overdue unpaid obligations.',
     attestNote: 'Confirmation note',
     attestPlaceholder: 'Briefly: on what basis access transfer is confirmed',
     confirmDoesNotInvite:
@@ -15468,7 +15496,7 @@ export const bg: Messages = {
     pickDialog: 'Изберете диалог вляво',
     noChatMessages: 'Все още няма съобщения',
     backToDialogs: 'Към диалозите',
-    loading: 'Зареждане на админ панела...',
+    loading: 'Зарежда се…',
     house: 'Сграда',
     menuObjects: 'Обекти',
     menuObjectsResidence: 'Обекти и пребиваване',
@@ -17976,8 +18004,7 @@ export const bg: Messages = {
     aptOwnersTitleCount: 'Собственици · {n}',
     aptOwnersEmpty: 'В Книгата няма посочени собственици.',
     aptOwnersLoadError: 'Неуспешно зареждане на състава на собствениците от Книгата.',
-    aptOwnersDraftHint:
-      'Картата в Книгата още не е утвърдена — по-долу е чернова, не окончателният утвърден списък.',
+    aptOwnersDraftHint: 'Картата в Книгата още не е утвърдена',
     aptOwnerUnnamed: 'Собственик без име',
     aptOwnerShare: 'Дял на собственост върху апартамента',
     aptGroupMore: 'Допълнително',
@@ -19892,6 +19919,8 @@ export const bg: Messages = {
     errCapitalTariff: 'Няма тарифа за капитален ремонт за тази година. Публикувайте ставката €/м² на година в „Тарифи“.',
     errCapitalArea: 'Апартамент {apt} няма зададена коректна площ. Начислението е блокирано.',
     errInternetTariff: 'Няма тарифа за интернет. Публикувайте ставките „30 дни“ и „24 часа“ в „Тарифи“.',
+    errInternetOpening:
+      'Инвентаризацията на интернет за апартамента още не е потвърдена. Администрацията трябва да завърши картата за откриване, след което опитайте отново „Включи“.',
     errInternetPeriodOverlap: 'Платените периоди се пресичат.',
     errInternetBillingMethod: 'Изберете начин на изчисление: пакет + дни или подневно.',
     errInternetPeriodDates: 'Крайната дата не може да е преди началната.',
@@ -20531,6 +20560,13 @@ export const bg: Messages = {
       'Паролата не съвпада. Въведете текущата парола на кабинета (не нова) — след вход апартаментите ще се обединят.',
     mergeSuccess: 'Апартаментът е добавен към вашия кабинет.',
     mergeSubmit: 'Вход и обединяване',
+    staffMergeLead:
+      'Email {email}. Този адрес вече има кабинет на собственик — влезте с текущата парола, за да отворите и работното място на служител.',
+    staffMergeCabinetsHint:
+      'Този имейл вече е регистриран (напр. кабинет на собственик). Влезте с текущата парола — ролята на служител ще се добави към същия вход.',
+    staffMergeLoginNeeded:
+      'Паролата не съвпада. Въведете текущата парола на кабинета на собственик (не нова) — след вход ще се отвори и работното място.',
+    staffMergeSubmit: 'Вход и приемане на поканата',
     currentPassword: 'Текуща парола на кабинета',
     password: 'Парола',
     password2: 'Повторете паролата',
@@ -20759,7 +20795,13 @@ export const bg: Messages = {
     cancelConfirm: 'Да се отмени тази заявка? Достъпът няма да се промени.',
     cancelOk: 'Заявката е отменена.',
     requestDetail: 'Заявка за смяна на достъп',
+    requestDetailOwnership: 'Заявка за смяна на собственик',
     confirmAccess: 'Потвърди прехвърлянето на достъп',
+    confirmOwnership: 'Потвърди смяната на собственик',
+    confirmOwnershipOk: 'Смяната на собственик е одобрена.',
+    errApproveStale:
+      'Съставът на собствениците в Книгата се е променил след подаване на заявката. Отхвърлете я и поискайте нова.',
+    errApproveDebt: 'Одобрението е блокирано: апартаментът има просрочен дълг.',
     attestNote: 'Бележка към потвърждението',
     attestPlaceholder: 'Накратко: на какво основание е потвърдено прехвърлянето',
     confirmDoesNotInvite:

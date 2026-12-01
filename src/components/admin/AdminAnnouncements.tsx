@@ -130,6 +130,7 @@ export function AdminAnnouncements({
         created_by: form.created_by.trim() || 'УК',
       };
       if (editing) {
+        const previousPath = editing.attachment_path?.trim() || null;
         const { error } = await supabase.from('announcements').update(payload).eq('id', editing.id);
         if (error) throw error;
         if (attachFile) {
@@ -148,6 +149,9 @@ export function AdminAnnouncements({
             if (upErr) {
               await supabase.storage.from(ANNOUNCEMENT_ATTACHMENTS_BUCKET).remove([path]);
               throw upErr;
+            }
+            if (previousPath && previousPath !== path) {
+              await supabase.storage.from(ANNOUNCEMENT_ATTACHMENTS_BUCKET).remove([previousPath]);
             }
           } catch (attErr) {
             await supabase.storage.from(ANNOUNCEMENT_ATTACHMENTS_BUCKET).remove([path]);

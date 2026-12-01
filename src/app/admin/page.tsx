@@ -1117,6 +1117,7 @@ function AdminPortal() {
     'all' | 'opening' | 'operational' | 'client' | 'complex'
   >('all');
   const [staffSubmitting, setStaffSubmitting] = useState(false);
+  const staffSaveBusy = useRef(false);
   const [staffListTab, setStaffListTab] = useState<'active' | 'archive'>('active');
   const [expenseCategoryFilter, setExpenseCategoryFilter] = useState<string>('all');
   const [expenseDetailId, setExpenseDetailId] = useState<number | null>(null);
@@ -2479,7 +2480,10 @@ function AdminPortal() {
     [polls]
   );
   const pendingTransfersCount = useMemo(
-    () => ownerTransfers.filter((t) => t.status === 'ожидает').length,
+    () =>
+      ownerTransfers.filter(
+        (t) => t.status === 'ожидает' || t.status === 'pending',
+      ).length,
     [ownerTransfers]
   );
 
@@ -2700,66 +2704,127 @@ function AdminPortal() {
   }
 
   async function exportRegistry(format: 'csv' | 'pdf') {
-    const rows = sortRegistryExportProperties(activeRegistryExportProperties(properties));
-    const headers = [
-      t('admin.bookSection'),
-      t('admin.bookBlock'),
-      t('form.colApt'),
-      t('form.colFloor'),
-      t('form.colArea'),
-      t('form.colOwner'),
-      t('registry.colOccupant'),
-      t('registry.occupantKind'),
-      t('registry.colPeople'),
-      t('registry.household'),
-      t('registry.colDogs'),
-    ];
-    const unnamed = t('admin.aptOwnerUnnamed');
-    const data = rows.map((p) => {
-      const guests = guestsForProperty(p.id);
-      const pets = petsForProperty(p.id);
-      const kind = normalizeOccupantKind(p.occupant_kind);
-      const ownersLabel =
-        formatApartmentOwnersForRegistryExport(bookOwnersByProperty.get(p.id), unnamed, locale) ||
-        p.owner_name ||
-        '';
-      const occupantInline =
-        formatApartmentOwnersInline(bookOwnersByProperty.get(p.id), unnamed) ||
-        p.owner_name ||
-        '';
-      const occupant =
-        kind === 'owner'
-          ? occupantInline
-          : (p.occupant_name || occupantInline || '');
-      return [
-        String(p.section_code ?? ''),
-        String(p.block_code ?? ''),
-        String(p.apartment_number ?? ''),
-        String(p.floor ?? ''),
-        p.area_sqm != null ? String(p.area_sqm) : '',
-        ownersLabel,
-        occupant,
-        labelOccupantKind(kind, t),
-        String(householdPeople(guests).length),
-        householdNames(guests),
-        dogChips(pets) || (p.pet_info ?? ''),
-      ];
-    });
-    const stamp = new Date().toISOString().slice(0, 10);
-    if (format === 'csv') {
-      downloadCsv(`kniga-zues-${stamp}.csv`, [headers, ...data]);
+    // Full-complex export: always re-read active Book from the server.
+    // Never use UI section/block/search filters or the current table page.
+    if (!canManageCriticalAccess && !canReadPropertyDirectory) {
+      setError(t('admin.errNoAccess'));
       return;
     }
-    const pdfMeta = {
-      title: t('registry.book'),
-      generated: `${t('admin.pdfGenerated')}: ${formatOwnerDateTime(new Date().toISOString(), locale)}`,
-      hint: t('registry.exportHint'),
-      headers,
-      rows: data,
-      rowCountNote: `${rows.length}`,
-    };
-    const htmlChunks = buildRegistryPdfHtmlChunks(pdfMeta);
-    await downloadHtmlAsPdf(`kniga-zues-${stamp}.pdf`, htmlChunks[0] ?? '', { htmlChunks });
+    setError(null);
+    try {
+      const pageSize = 500;
+      const loaded: Property[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data, error: fetchErr } = await supabase
+          .from('properties')
+          .select('*')
+          .is('archived_at', null)
+          .order('id', { ascending: true })
+          .range(from, from + pageSize - 1);
+        if (fetchErr) throw fetchErr;
+        const chunk = (data as Property[]) ?? [];
+        loaded.push(...chunk);
+        if (chunk.length < pageSize) break;
+      }
+      const rows = sortRegistryExportProperties(activeRegistryExportProperties(loaded));
+      if (rows.length === 0) {
+        setError(t('admin.bookEmpty'));
+        return;
+      }
+      // Owners for export: fetch roster for every apartment (do not rely on UI state).
+      const ownersMap = new Map<number, ApartmentBookOwnerRow[]>();
+      {
+        const allRows: ApartmentBookOwnerRow[] = [];
+        const ids = rows.map((p) => p.id);
+        const chunkSize = 25;
+        for (let i = 0; i < ids.length; i += chunkSize) {
+          const chunk = ids.slice(i, i + chunkSize);
+          const chunkResults = await Promise.all(
+            chunk.map(async (propertyId) => {
+              const { data, error: rpcErr } = await supabase.rpc('ownership_change_book_owners_json', {
+                p_property_id: propertyId,
+              });
+              if (rpcErr) throw rpcErr;
+              return parseApartmentBookOwnerRows(
+                Array.isArray(data)
+                  ? data.map((o) => ({ ...(o as object), property_id: propertyId }))
+                  : [],
+              );
+            }),
+          );
+          for (const part of chunkResults) allRows.push(...part);
+        }
+        for (const propertyId of ids) {
+          ownersMap.set(
+            propertyId,
+            allRows.filter((r) => r.property_id === propertyId),
+          );
+        }
+      }
+
+      const headers = [
+        t('admin.bookSection'),
+        t('admin.bookBlock'),
+        t('form.colApt'),
+        t('form.colFloor'),
+        t('form.colArea'),
+        t('form.colOwner'),
+        t('registry.colOccupant'),
+        t('registry.occupantKind'),
+        t('registry.colPeople'),
+        t('registry.household'),
+        t('registry.colDogs'),
+      ];
+      const unnamed = t('admin.aptOwnerUnnamed');
+      const data = rows.map((p) => {
+        const guests = guestsForProperty(p.id);
+        const pets = petsForProperty(p.id);
+        const kind = normalizeOccupantKind(p.occupant_kind);
+        const ownersLabel =
+          formatApartmentOwnersForRegistryExport(ownersMap.get(p.id), unnamed, locale) ||
+          p.owner_name ||
+          '';
+        const occupantInline =
+          formatApartmentOwnersInline(ownersMap.get(p.id), unnamed) ||
+          p.owner_name ||
+          '';
+        const occupant =
+          kind === 'owner'
+            ? occupantInline
+            : (p.occupant_name || occupantInline || '');
+        return [
+          String(p.section_code ?? ''),
+          String(p.block_code ?? ''),
+          String(p.apartment_number ?? ''),
+          String(p.floor ?? ''),
+          p.area_sqm != null ? String(p.area_sqm) : '',
+          ownersLabel,
+          occupant,
+          labelOccupantKind(kind, t),
+          String(householdPeople(guests).length),
+          householdNames(guests),
+          dogChips(pets) || (p.pet_info ?? ''),
+        ];
+      });
+      const stamp = new Date().toISOString().slice(0, 10);
+      const sections = [...new Set(rows.map((p) => String(p.section_code ?? '').trim()).filter(Boolean))];
+      if (format === 'csv') {
+        downloadCsv(`kniga-zues-${stamp}.csv`, [headers, ...data]);
+        return;
+      }
+      const pdfMeta = {
+        title: t('registry.book'),
+        generated: `${t('admin.pdfGenerated')}: ${formatOwnerDateTime(new Date().toISOString(), locale)}`,
+        hint: t('registry.exportHint'),
+        headers,
+        rows: data,
+        rowCountNote: `${rows.length} · ${sections.join('/')}`,
+      };
+      const htmlChunks = buildRegistryPdfHtmlChunks(pdfMeta);
+      await downloadHtmlAsPdf(`kniga-zues-${stamp}.pdf`, htmlChunks[0] ?? '', { htmlChunks });
+    } catch (e: unknown) {
+      setError(toUserFacingMessage(e, t, { fallback: t('admin.errGeneric') }));
+    }
   }
 
   // ---------- ФИЛЬТРАЦИЯ КВАРТИР ----------
@@ -4010,7 +4075,7 @@ function AdminPortal() {
 
   async function handleSaveStaff(e: React.FormEvent) {
     e.preventDefault();
-    if (!canEditStaff || staffSubmitting) return;
+    if (!canEditStaff || staffSubmitting || staffSaveBusy.current) return;
     setError(null);
     const role = staffForm.role.trim();
     if (!STAFF_ROLE_OPTIONS.some((r) => r.value === role)) {
@@ -4020,6 +4085,7 @@ function AdminPortal() {
     const emailNorm = staffForm.email.trim() ? normalizeEmail(staffForm.email) : null;
     const isNew = !editingStaff?.id;
     const sendInvite = Boolean(emailNorm) && (isNew ? staffFormSendInvite : false);
+    staffSaveBusy.current = true;
     setStaffSubmitting(true);
     try {
       let upsertId: number | null = editingStaff?.id ?? null;
@@ -4086,8 +4152,17 @@ function AdminPortal() {
       setShowStaffForm(false);
       await loadAll();
     } catch (e: unknown) {
-      setError(ownerVisibleError(e, t('admin.errGeneric')));
+      const msg =
+        e && typeof e === 'object' && 'message' in e
+          ? String((e as { message?: unknown }).message ?? '')
+          : '';
+      if (/email already used|duplicate key|staff_email_unique/i.test(msg)) {
+        setError(t('admin.staffEmailTaken'));
+      } else {
+        setError(ownerVisibleError(e, t('admin.errGeneric')));
+      }
     } finally {
+      staffSaveBusy.current = false;
       setStaffSubmitting(false);
     }
   }
@@ -5818,7 +5893,7 @@ function AdminPortal() {
             supabase={supabase}
             locale={locale}
             properties={properties}
-            initialExpandedId={focusWorkOrderId}
+            initialExpandedId={searchParams.get('wo') || focusWorkOrderId}
             initialPanel={searchParams.get('panel') === 'requests' ? 'requests' : 'tasks'}
             initialFilter={searchParams.get('filter')}
             onAddExpense={(workOrderId) => {

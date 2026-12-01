@@ -1250,15 +1250,89 @@ export function AdminSupportFeeWorkplace({
 
   function payPreferredBillingYear(forPropertyId: number): number | null {
     const prefer = filters.year ?? chargeYear;
-    if (!(prefer >= 2000 && prefer <= 2100)) return null;
-    const hasYear = assessments.some(
-      (a) =>
-        a.property_id === forPropertyId &&
-        Number(a.billing_year) === prefer &&
-        isActiveSupportAssessmentStatus(a.status) &&
-        !a.opening_import,
+    if (prefer >= 2000 && prefer <= 2100) {
+      const hasYear = assessments.some(
+        (a) =>
+          a.property_id === forPropertyId &&
+          Number(a.billing_year) === prefer &&
+          isActiveSupportAssessmentStatus(a.status) &&
+          !a.opening_import,
+      );
+      if (hasYear) return prefer;
+    }
+    // Fallback: newest open year for this apartment (keeps early-discount year targeting alive
+    // when the charge/filter year has no row yet).
+    const openYears = assessments
+      .filter(
+        (a) =>
+          a.property_id === forPropertyId &&
+          isActiveSupportAssessmentStatus(a.status) &&
+          !a.opening_import &&
+          Number(a.remaining_due) > 0,
+      )
+      .map((a) => Number(a.billing_year))
+      .filter((y) => y >= 2000 && y <= 2100)
+      .sort((a, b) => b - a);
+    return openYears[0] ?? null;
+  }
+
+  function renderPayAllocationPreview(forPropertyId: number) {
+    const amount = Number(String(payAmount).replace(',', '.')) || 0;
+    if (!(amount > 0)) return null;
+    const preferYear = payPreferredBillingYear(forPropertyId);
+    const own = assessments.filter((a) => a.property_id === forPropertyId);
+    // Early-eligible quote.amountDue is what closes the year after discount —
+    // preview must not use raw remaining_due (full base), or discount looks skipped.
+    const previewAssessments = own.map((a) => {
+      if (
+        payQuote &&
+        preferYear != null &&
+        Number(a.billing_year) === preferYear &&
+        payQuote.earlyEligible &&
+        payQuote.amountDue > 0
+      ) {
+        return { ...a, remaining_due: payQuote.amountDue };
+      }
+      return a;
+    });
+    const preview = previewSupportFeePaymentAllocation({
+      amount,
+      assessments: previewAssessments,
+      preferredBillingYear: preferYear,
+    });
+    return (
+      <div className="rounded-lg border border-border/70 bg-surface-2/40 px-3 py-2 text-xs text-secondary">
+        <p className="font-medium text-foreground">{t('admin.sfPayPreviewTitle')}</p>
+        {payQuote?.earlyEligible && payQuote.discountAmount > 0 ? (
+          <p className="mt-0.5 text-accent" data-testid="sf-pay-preview-discount">
+            {t('admin.sfCalcDiscountPolicyApplied', {
+              pct: String(payQuote.discountPercent),
+            })}
+            {` · −${formatEurAmount(payQuote.discountAmount, locale)}`}
+          </p>
+        ) : null}
+        <ul className="mt-1 space-y-0.5">
+          {preview.lines.map((line) => (
+            <li key={line.assessmentId}>
+              {t('admin.sfPayPreviewLine', {
+                year: String(line.billingYear),
+                applied: formatEurAmount(line.applied, locale),
+                remaining: formatEurAmount(line.remainingAfter, locale),
+              })}
+              {line.isPenaltyYear
+                ? ` · ${t('admin.sfPayPreviewPenalty', { pct: String(line.increasePercent) })}`
+                : ''}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-1">
+          {t('admin.sfPayPreviewExpected', {
+            outstanding: formatEurAmount(preview.expectedOutstanding, locale),
+            over: formatEurAmount(preview.overpaymentCreated, locale),
+          })}
+        </p>
+      </div>
     );
-    return hasYear ? prefer : null;
   }
 
   const refreshPayQuote = useCallback(
@@ -1351,8 +1425,9 @@ export function AdminSupportFeeWorkplace({
       setError(t('admin.errReverseReasonRequired'));
       return;
     }
-    const billingYear = payPreferredBillingYear(Number(propertyId));
+    let billingYear = payPreferredBillingYear(Number(propertyId));
     const fresh = await refreshPayQuote(Number(propertyId), ymd, billingYear);
+    if (fresh?.view.billingYear) billingYear = fresh.view.billingYear;
     if (fresh && payQuoteFp && fresh.fingerprint !== payQuoteFp && !payStaleArmed) {
       setPayStaleArmed(true);
       if (!payAmountDirty) {
@@ -2714,10 +2789,18 @@ export function AdminSupportFeeWorkplace({
               </dd>
               <dt className="text-muted">{t('admin.utilFinService')}</dt>
               <dd>{t('admin.fee')}</dd>
-              <dt className="text-muted">{t('admin.feeTotalOutstanding')}</dt>
+              <dt className="text-muted">
+                {payQuote?.earlyEligible && payQuote.amountDue > 0
+                  ? t('admin.sfCalcAmountDue')
+                  : t('admin.feeTotalOutstanding')}
+              </dt>
               <dd className="tabular-nums">
                 {formatEurAmount(
-                  payPopupId === '' ? 0 : outstandingByProperty.get(payPopupId) ?? 0,
+                  payPopupId === ''
+                    ? 0
+                    : payQuote?.earlyEligible && payQuote.amountDue > 0
+                      ? payQuote.amountDue
+                      : (outstandingByProperty.get(payPopupId) ?? 0),
                   locale,
                 )}
               </dd>
@@ -2750,6 +2833,7 @@ export function AdminSupportFeeWorkplace({
                   onNote={setPayNote}
                   busy={payBusy}
                 />
+                {payPopupId !== '' ? renderPayAllocationPreview(Number(payPopupId)) : null}
                 <PaymentReceiptPayFields
                   values={payReceiptFields}
                   onChange={setPayReceiptFields}
@@ -3005,62 +3089,7 @@ export function AdminSupportFeeWorkplace({
                   })}
                 </button>
               </div>
-              {(() => {
-                const preferYear = payPreferredBillingYear(pid);
-                // Early-eligible quote.amountDue is what closes the year after discount —
-                // preview must not use raw remaining_due (full base), or discount looks skipped.
-                const previewAssessments = own.map((a) => {
-                  if (
-                    payQuote &&
-                    preferYear != null &&
-                    Number(a.billing_year) === preferYear &&
-                    payQuote.earlyEligible &&
-                    payQuote.amountDue > 0
-                  ) {
-                    return { ...a, remaining_due: payQuote.amountDue };
-                  }
-                  return a;
-                });
-                const preview = previewSupportFeePaymentAllocation({
-                  amount: Number(String(payAmount).replace(',', '.')) || 0,
-                  assessments: previewAssessments,
-                  preferredBillingYear: preferYear,
-                });
-                if (!(Number(String(payAmount).replace(',', '.')) > 0)) return null;
-                return (
-                  <div className="rounded-lg border border-border/70 bg-surface-2/40 px-3 py-2 text-xs text-secondary">
-                    <p className="font-medium text-foreground">{t('admin.sfPayPreviewTitle')}</p>
-                    {payQuote?.earlyEligible && payQuote.discountAmount > 0 ? (
-                      <p className="mt-0.5 text-accent">
-                        {t('admin.sfCalcDiscountPolicyApplied', {
-                          pct: String(payQuote.discountPercent),
-                        })}
-                        {` · −${formatEurAmount(payQuote.discountAmount, locale)}`}
-                      </p>
-                    ) : null}
-                    <ul className="mt-1 space-y-0.5">
-                      {preview.lines.map((line) => (
-                        <li key={line.assessmentId}>
-                          {t('admin.sfPayPreviewLine', {
-                            year: String(line.billingYear),
-                            applied: formatEurAmount(line.applied, locale),
-                            remaining: formatEurAmount(line.remainingAfter, locale),
-                          })}
-                          {line.isPenaltyYear
-                            ? ` · ${t('admin.sfPayPreviewPenalty', { pct: String(line.increasePercent) })}`
-                            : ''}
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="mt-1">
-                      {t('admin.sfPayPreviewExpected', {
-                        outstanding: formatEurAmount(preview.expectedOutstanding, locale),
-                        over: formatEurAmount(preview.overpaymentCreated, locale),
-                      })}
-                    </p>
-                  </div>
-                );
-              })()}
+              {renderPayAllocationPreview(pid)}
               {own.some(
                 (a) =>
                   assessWaiveLateIncreaseEligibility({

@@ -340,15 +340,14 @@ export function tallyFromAggregates(
 ): PollTally {
   const pollId = options[0]?.poll_id;
   const related = pollId == null ? [] : aggregates.filter((a) => a.poll_id === pollId);
-  const totalRaw = Number(related[0]?.total_building_weight ?? BUILDING_IDEAL_PARTS_TOTAL);
-  const total = totalRaw > 0 ? totalRaw : BUILDING_IDEAL_PARTS_TOTAL;
+  // Always use the complex ideal-parts base (100%). Ignore legacy aggregates that
+  // used Σ area_sqm (~5000 → threshold "2584.5%") as total_building_weight.
+  const total = BUILDING_IDEAL_PARTS_TOTAL;
   const byOption = new Map(related.map((a) => [a.option_id, a]));
   const rows = options.map((option) => {
     const row = byOption.get(option.id);
     const weight = Number(row?.option_weight ?? 0);
-    const pctOfTotal = Number(
-      row?.percentage ?? (total > 0 ? (weight / total) * 100 : 0),
-    );
+    const pctOfTotal = total > 0 ? (weight / total) * 100 : 0;
     return {
       option,
       apartments: Number(row?.apartment_count ?? 0),

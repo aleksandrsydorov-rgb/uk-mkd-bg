@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -15,6 +15,25 @@ export default function UpdatePasswordPage() {
   const [password2, setPassword2] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sessionReady, setSessionReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const supabase = createClient();
+      const { data } = await supabase.auth.getSession();
+      if (cancelled) return;
+      if (!data.session) {
+        setError(t('authCallback.errMissing'));
+        setSessionReady(false);
+        return;
+      }
+      setSessionReady(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [t]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -70,37 +89,39 @@ export default function UpdatePasswordPage() {
             </a>
           </div>
         ) : null}
-        <form onSubmit={(e) => void onSubmit(e)} className="space-y-3">
-          <label className="grid gap-1 text-sm text-secondary">
-            {t('invite.password')}
-            <input
-              type="password"
-              className="w-full min-h-10 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="new-password"
-              required
-            />
-          </label>
-          <label className="grid gap-1 text-sm text-secondary">
-            {t('invite.password2')}
-            <input
-              type="password"
-              className="w-full min-h-10 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-              value={password2}
-              onChange={(e) => setPassword2(e.target.value)}
-              autoComplete="new-password"
-              required
-            />
-          </label>
-          <button
-            type="submit"
-            disabled={busy}
-            className="inline-flex rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-          >
-            {busy ? t('common.saving') : t('authUpdatePassword.submit')}
-          </button>
-        </form>
+        {sessionReady ? (
+          <form onSubmit={(e) => void onSubmit(e)} className="space-y-3">
+            <label className="grid gap-1 text-sm text-secondary">
+              {t('invite.password')}
+              <input
+                type="password"
+                className="w-full min-h-10 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </label>
+            <label className="grid gap-1 text-sm text-secondary">
+              {t('invite.password2')}
+              <input
+                type="password"
+                className="w-full min-h-10 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                value={password2}
+                onChange={(e) => setPassword2(e.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={busy}
+              className="inline-flex rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {busy ? t('common.saving') : t('authUpdatePassword.submit')}
+            </button>
+          </form>
+        ) : null}
       </main>
     </div>
   );

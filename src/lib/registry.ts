@@ -123,7 +123,7 @@ export function buildRegistryPdfHtml(opts: {
     )
     .join('');
   const titleBlock = includeTitle
-    ? `<div style="font-size:11px;letter-spacing:.12em;color:#667;">AMADEUS 11</div>
+    ? `<div style="font-size:11px;letter-spacing:.12em;color:#667;">DOM CONTROL</div>
     <h1 style="margin:6px 0 4px;font-size:20px;font-weight:700;">${escapeHtml(opts.title)}</h1>
     <div style="margin-bottom:8px;color:#666;font-size:11px;">${escapeHtml(opts.generated)}</div>
     ${opts.rowCountNote ? `<div style="margin-bottom:6px;color:#555;font-size:11px;">${escapeHtml(opts.rowCountNote)}</div>` : ''}

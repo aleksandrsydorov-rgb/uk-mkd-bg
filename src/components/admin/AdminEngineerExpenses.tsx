@@ -473,7 +473,7 @@ export function AdminEngineerExpenses({
                       {row.common_area
                         ? t('admin.engExpCommonArea')
                         : row.property_id != null
-                          ? propertyLabel(row.property_id)
+                          ? `${t('admin.engExpClientBillable')} · ${propertyLabel(row.property_id)}`
                           : t('admin.engExpNoObject')}
                       {row.work_order_id
                         ? ` · ${t('admin.engExpLinkedTask')}: ${wo?.title ?? row.work_order_id.slice(0, 8)}`

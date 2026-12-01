@@ -12,6 +12,13 @@ import { labelStaffRole } from '@/i18n/labels';
 import { renderTransactionalEmail } from '@/lib/email/templates';
 import { runOutboxWorker } from '@/lib/email/outboxWorker';
 
+function allowLocalhostStaffInviteMail(): boolean {
+  const raw = String(process.env.EMAIL_ALLOW_LOCALHOST_INVITES ?? '')
+    .trim()
+    .toLowerCase();
+  return raw === '1' || raw === 'true' || raw === 'yes';
+}
+
 export type StaffInviteMailResult = {
   delivery: 'email_queued' | 'copy_link' | 'local_sink' | 'failed';
   localPath?: string;
@@ -144,8 +151,14 @@ export async function deliverStaffInviteMail(
       });
       outboxId = enqueue.outbox_id != null ? Number(enqueue.outbox_id) : null;
       if (!enqueue.queued && !enqueue.ok) {
-        delivery = 'failed';
-        err = enqueue.fallback_status || 'enqueue_blocked';
+        // Still have local HTML; on firstrun that is the honest delivery channel.
+        if (allowLocalhostStaffInviteMail() && localPath) {
+          delivery = 'local_sink';
+          err = enqueue.fallback_status || 'enqueue_blocked';
+        } else {
+          delivery = 'failed';
+          err = enqueue.fallback_status || 'enqueue_blocked';
+        }
       } else if (input.runWorker !== false && outboxId != null && Number.isFinite(outboxId)) {
         try {
           const worker = await runOutboxWorker({
@@ -162,10 +175,18 @@ export async function deliverStaffInviteMail(
             delivery = 'email_queued';
             err = worker.reason ?? 'awaiting_worker';
           } else if ((worker.failed ?? 0) > 0 || worker.last_send?.ok === false) {
-            delivery = 'failed';
-            err =
-              String(worker.last_send?.error_code ?? worker.last_send?.blocked_stage ?? 'provider_rejected')
-                .slice(0, 120);
+            const providerCode = String(
+              worker.last_send?.error_code ?? worker.last_send?.blocked_stage ?? 'provider_rejected',
+            ).slice(0, 120);
+            // Local firstrun: placeholder Lettermint sender (example.invalid) rejects;
+            // the HTML sink is the verifiable artifact — do not pretend mailbox delivery.
+            if (allowLocalhostStaffInviteMail() && localPath) {
+              delivery = 'local_sink';
+              err = providerCode;
+            } else {
+              delivery = 'failed';
+              err = providerCode;
+            }
           } else if (worker.sent < 1) {
             delivery = 'email_queued';
             err = 'awaiting_worker';

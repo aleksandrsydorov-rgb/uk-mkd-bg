@@ -1,5 +1,24 @@
 export type RequestPriority = 'низкий' | 'средний' | 'высокий';
 
+/** Closed / terminal request statuses (RU + EN aliases). */
+export function isFinishedRequest(status: string | null | undefined): boolean {
+  const s = String(status ?? '')
+    .trim()
+    .toLowerCase();
+  return (
+    s === 'выполнена' ||
+    s === 'отклонена' ||
+    s === 'закрыта' ||
+    s === 'completed' ||
+    s === 'rejected' ||
+    s === 'cancelled'
+  );
+}
+
+export function isOpenOwnerRequest(status: string | null | undefined): boolean {
+  return !isFinishedRequest(status);
+}
+
 export function normalizePriority(raw: string | null | undefined): RequestPriority {
   const s = String(raw ?? '')
     .trim()

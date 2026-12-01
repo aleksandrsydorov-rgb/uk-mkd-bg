@@ -154,6 +154,10 @@ export function AdminOwnershipTransfers({
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'confirmed' | 'cancelled' | 'expired'>(
     initialStatusFilter,
   );
+  // Badge / deep-link `?filter=pending` must win after remount-less section switches.
+  useEffect(() => {
+    setStatusFilter(initialStatusFilter);
+  }, [initialStatusFilter]);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [detailKind, setDetailKind] = useState<'access' | 'ownership'>('access');
   const [attestNote, setAttestNote] = useState('');
@@ -287,14 +291,12 @@ export function AdminOwnershipTransfers({
 
   const totals = useMemo(() => {
     const total = queueRows.length;
-    const pending = queueRows.filter((r) => {
-      if (r.kind === 'access') return r.row.status === 'pending';
-      return ownershipFilterBucket(r.row.status) === 'pending';
-    }).length;
-    const confirmed = queueRows.filter((r) => {
-      if (r.kind === 'access') return r.row.status === 'confirmed';
-      return ownershipFilterBucket(r.row.status) === 'confirmed';
-    }).length;
+    const pending = queueRows.filter(
+      (r) => ownershipFilterBucket(r.row.status) === 'pending',
+    ).length;
+    const confirmed = queueRows.filter(
+      (r) => ownershipFilterBucket(r.row.status) === 'confirmed',
+    ).length;
     return { total, pending, confirmed };
   }, [queueRows]);
 
@@ -303,7 +305,8 @@ export function AdminOwnershipTransfers({
     return queueRows.filter((item) => {
       if (item.kind === 'access') {
         const c = item.row;
-        if (statusFilter !== 'all' && c.status !== statusFilter) return false;
+        // Same bucket as ownership rows so badge «Ожидает» matches the filter.
+        if (statusFilter !== 'all' && ownershipFilterBucket(c.status) !== statusFilter) return false;
         if (!q) return true;
         const prop = properties.find((p) => p.id === c.property_id);
         const label = prop

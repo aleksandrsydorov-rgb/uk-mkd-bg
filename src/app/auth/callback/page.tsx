@@ -33,11 +33,19 @@ function AuthCallbackInner() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const next = safeNextPath(searchParams.get('next'), '/account');
-
       try {
         const hash =
           typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : '';
+        const hashParams = hash ? new URLSearchParams(hash) : null;
+        const otpTypeHint = String(
+          searchParams.get('type') ?? hashParams?.get('type') ?? '',
+        )
+          .trim()
+          .toLowerCase();
+        // Recovery must land on the password form, not the owner cabinet.
+        const defaultNext =
+          otpTypeHint === 'recovery' ? '/auth/update-password' : '/account';
+        const next = safeNextPath(searchParams.get('next'), defaultNext);
 
         const redirectErr = readAuthRedirectError({
           searchParams,

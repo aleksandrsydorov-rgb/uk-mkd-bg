@@ -125,6 +125,7 @@ import {
   type PropertyRegistryPerson,
 } from '@/lib/propertyBook';
 import { formatOwnerDate } from '@/lib/ownerFormat';
+import { isOpenOwnerRequest } from '@/lib/requests';
 import { ownerVisibleError } from '@/lib/ownerError';
 import { toUserFacingMessage } from '@/lib/userFacingError';
 import {
@@ -482,6 +483,7 @@ function AccountPageInner() {
   const chatFileRef = useRef<HTMLInputElement>(null);
   const chatPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const requestsPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const transfersPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // ---------- МЕНЮ ----------
   const [activeMenu, setActiveMenu] = useState<MenuSection>(() => {
@@ -1806,6 +1808,52 @@ function AccountPageInner() {
     };
   }, [properties, refreshOwnerRequests]);
 
+  const refreshOwnerTransfers = useCallback(async () => {
+    if (!accessProfile?.isOwner || properties.length === 0) return;
+    const ids = properties.map((p) => p.id);
+    try {
+      const { data, error } = await supabase
+        .from('owner_transfers')
+        .select('*')
+        .in('property_id', ids)
+        .order('created_at', { ascending: false });
+      if (error) {
+        if (!isMissingRelation(error, 'owner_transfers')) return;
+        setTransfers([]);
+        return;
+      }
+      const next = (data as OwnerTransfer[]) ?? [];
+      setTransfers((prev) => {
+        if (
+          prev.length === next.length &&
+          prev.every(
+            (tr, i) =>
+              tr.id === next[i]?.id &&
+              tr.status === next[i]?.status &&
+              tr.decided_at === next[i]?.decided_at &&
+              tr.cancelled_at === next[i]?.cancelled_at,
+          )
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    } catch {
+      /* ignore poll errors */
+    }
+  }, [accessProfile?.isOwner, properties, supabase]);
+
+  useEffect(() => {
+    if (!accessProfile?.isOwner || properties.length === 0) return;
+    void refreshOwnerTransfers();
+    transfersPollRef.current = setInterval(() => {
+      void refreshOwnerTransfers();
+    }, 12000);
+    return () => {
+      if (transfersPollRef.current) clearInterval(transfersPollRef.current);
+    };
+  }, [accessProfile?.isOwner, properties, refreshOwnerTransfers]);
+
   useEffect(() => {
     if (!inMgmtChat || !property) return;
     void markOwnerMessagesRead(property.id);
@@ -2904,10 +2952,7 @@ function AccountPageInner() {
     switch (activeMenu) {
       case 'обзор': {
         const openRequestsCount = requests.filter(
-          (r) =>
-            r.property_id === property?.id &&
-            r.status !== 'выполнена' &&
-            r.status !== 'отклонена',
+          (r) => r.property_id === property?.id && isOpenOwnerRequest(r.status),
         ).length;
         return (
           <OwnerOverview

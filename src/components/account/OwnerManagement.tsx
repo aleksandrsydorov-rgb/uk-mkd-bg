@@ -20,6 +20,7 @@ import {
 } from '@/components/account/ownerUi';
 import { AppFilePicker } from '@/components/ui/AppFilePicker';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
+import { isFinishedRequest } from '@/lib/requests';
 
 export type ManagementTab = 'заявки' | 'объявления' | 'расходы' | 'чат' | 'опросы';
 
@@ -60,11 +61,6 @@ type ChatRow = {
   guest_access_id?: string | null;
   sender_email?: string | null;
 };
-
-function isFinishedRequest(status: string | null | undefined) {
-  const s = String(status ?? '').trim().toLowerCase();
-  return s === 'выполнена' || s === 'отклонена' || s === 'закрыта' || s === 'completed' || s === 'rejected' || s === 'cancelled';
-}
 
 function requestTone(status: string | null | undefined): 'neutral' | 'info' | 'success' | 'warning' | 'danger' {
   const s = String(status ?? '').trim().toLowerCase();

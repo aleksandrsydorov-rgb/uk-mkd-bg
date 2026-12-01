@@ -1,16 +1,19 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
+import { labelTransfer } from '@/i18n/labels';
 import { type OwnerTransfer } from '@/lib/ownership';
+import { formatOwnerDateTime } from '@/lib/ownerFormat';
 import { ownerVisibleError } from '@/lib/ownerError';
 import { isMissingRpcError, probePkgXferRpcAvailability } from '@/lib/ownershipChange';
 import { OwnerOwnershipExtractsPanel } from '@/components/account/OwnerOwnershipExtractsPanel';
-import { CompactCard, PrimaryButton, SectionHeader } from '@/components/account/ownerUi';
+import { CompactCard, EmptyState, PrimaryButton, SectionHeader } from '@/components/account/ownerUi';
 import {
   OwnershipSuccessBanner,
+  OwnershipTransferCard,
   OwnershipWarningBanner,
 } from '@/components/ownership/OwnershipTransferUi';
 
@@ -64,7 +67,7 @@ export function OwnerOwnershipPanel({
   onError,
   showExtracts = false,
 }: Props) {
-  const { t } = useI18n();
+  const { t, dateLocale } = useI18n();
   const [email, setEmail] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -74,6 +77,11 @@ export function OwnerOwnershipPanel({
   const [submitting, setSubmitting] = useState(false);
   const [rpcMissing, setRpcMissing] = useState(false);
   const [justSubmitted, setJustSubmitted] = useState(false);
+
+  const propertyTransfers = useMemo(
+    () => transfers.filter((tr) => tr.property_id === propertyId),
+    [transfers, propertyId],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -181,8 +189,6 @@ export function OwnerOwnershipPanel({
     }
   }
 
-  void transfers;
-
   const fieldClass =
     'w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-placeholder focus:outline-none focus:ring-2 focus:ring-accent/30';
 
@@ -286,6 +292,33 @@ export function OwnerOwnershipPanel({
           </form>
         </CompactCard>
       )}
+
+      <CompactCard className="space-y-3">
+        <SectionHeader title={t('account.transferHistory')} />
+        {propertyTransfers.length === 0 ? (
+          <EmptyState title={t('xfer.emptyShort')} />
+        ) : (
+          <div className="space-y-3">
+            {propertyTransfers.map((tr) => (
+              <OwnershipTransferCard
+                key={tr.id}
+                title={tr.to_owner_name || tr.to_owner_email}
+                subtitle={tr.to_owner_email}
+                status={String(tr.status)}
+                statusLabel={labelTransfer(String(tr.status), t)}
+                meta={
+                  <>
+                    <span>{formatOwnerDateTime(tr.created_at, dateLocale)}</span>
+                    {tr.from_owner_email ? <span>{tr.from_owner_email}</span> : null}
+                  </>
+                }
+                note={tr.note}
+                rejectReason={tr.reject_reason}
+              />
+            ))}
+          </div>
+        )}
+      </CompactCard>
 
       {showExtracts ? (
         <OwnerOwnershipExtractsPanel

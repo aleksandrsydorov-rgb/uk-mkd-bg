@@ -89,12 +89,15 @@ curl -fsS http://127.0.0.1:<порт>/api/health
 
 Письмо шлёт **Supabase Auth SMTP**, не `amadeus11-email-worker`.
 
+Перед provision в Dashboard настройте **Authentication → SMTP (Custom)** и Site URL / redirect allow list под `--base-url`.  
+`SUPABASE_ACCESS_TOKEN` **не обязателен**: без него preflight только предупредит, а `provision` всё равно вызовет `inviteUserByEmail`. Токен опционален, если хотите автоматическую проверку SMTP через Management API.
+
 ```bash
 export FIRST_BOOT_ALLOW_REMOTE=1
 export FIRST_BOOT_CONFIRM_PROJECT=<NEW_PROJECT_REF>
 export SUPABASE_URL=https://<NEW_PROJECT_REF>.supabase.co
 export SUPABASE_SERVICE_ROLE_KEY='…'    # только в shell/host, не в git
-export SUPABASE_ACCESS_TOKEN='…'        # Management API — smtp-preflight
+# optional: export SUPABASE_ACCESS_TOKEN='…'  # Management API auth_config_read
 
 cd /opt/amadeus11/r1_rc8_universal_release_<SHA>
 umask 077

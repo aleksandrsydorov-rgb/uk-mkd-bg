@@ -15,7 +15,7 @@ Invitation URLs / `token_hash` are **never** printed or written to disk. If Auth
 | `SUPABASE_SERVICE_ROLE_KEY` | Installer authorization (server/ops only) |
 | `FIRST_BOOT_CONFIRM_PROJECT` | Must equal `--confirm-project` / `-ConfirmProject` |
 | App `NEXT_PUBLIC_SITE_URL` / `--base-url` | Public origin for Auth redirects |
-| `SUPABASE_ACCESS_TOKEN` | **Required for cloud** SMTP preflight (Management API `auth_config_read`) |
+| `SUPABASE_ACCESS_TOKEN` | **Optional** Management API `auth_config_read` to verify cloud SMTP; without it provision still sends Auth invite (operator confirms Custom SMTP in Dashboard) |
 
 Optional: `FIRST_BOOT_ALLOW_REMOTE=1` to allow non-localhost API URLs (staging/VPS). Default CLI refuses remote URLs.
 
@@ -35,7 +35,7 @@ Configure in **Supabase Dashboard → Authentication → SMTP** (or Management A
 | Redirect URLs | Include `{origin}/auth/callback`, `{origin}/auth/first-admin`, `{origin}/auth/update-password` |
 | Disable signup | **ON** (public signup must stay disabled) |
 
-Installer preflight (cloud) reads `GET https://api.supabase.com/v1/projects/{ref}/config/auth` and verifies `smtp_host`, `disable_signup`, and callback scheme alignment. Local `127.0.0.1` / `localhost` Auth is treated as Inbucket/Mailpit-capable.
+Installer preflight (cloud): if `SUPABASE_ACCESS_TOKEN` is set, reads `GET https://api.supabase.com/v1/projects/{ref}/config/auth` and verifies `smtp_host`, `disable_signup`, and callback scheme alignment. Without the token, preflight warns (`cloud_smtp_unverified`) and provision continues to `inviteUserByEmail`. Local `127.0.0.1` / `localhost` Auth is treated as Inbucket/Mailpit-capable.
 
 ## Check target + SMTP before provisioning
 

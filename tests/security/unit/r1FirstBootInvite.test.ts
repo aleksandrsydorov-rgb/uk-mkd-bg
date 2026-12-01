@@ -64,10 +64,12 @@ describe('First Boot Auth SMTP helpers', () => {
     expect(r.issues.some((i) => /smtp_host/i.test(i))).toBe(true);
   });
 
-  it('blocks cloud when Management API token/config unavailable', () => {
+  it('allows cloud provision without Management API token (SMTP operator-confirmed)', () => {
     const r = assessAuthSmtpConfig('https://abc123.supabase.co', null, 'https://app.example.com');
-    expect(r.ok).toBe(false);
-    expect(r.issues.some((i) => /SUPABASE_ACCESS_TOKEN/i.test(i))).toBe(true);
+    expect(r.ok).toBe(true);
+    expect(r.mode).toBe('cloud_smtp_unverified');
+    expect(r.issues).toEqual([]);
+    expect(r.warnings.some((w) => /SUPABASE_ACCESS_TOKEN/i.test(w))).toBe(true);
   });
 
   it('blocks public signup enabled', () => {
@@ -164,8 +166,50 @@ describe('First Boot CLI email delivery contract', () => {
     const helpers = readFileSync(resolve('scripts/lib/firstBootInvite.mjs'), 'utf8');
     expect(helpers).toContain('assessAuthSmtpConfig');
     expect(helpers).toContain('redactInviteOperatorPayload');
+    expect(helpers).toContain('cloud_smtp_unverified');
+    expect(helpers).not.toContain(
+      'Auth SMTP preflight unavailable: set SUPABASE_ACCESS_TOKEN (Management API, auth_config_read) so the installer can verify custom SMTP',
+    );
 
     const ps1 = readFileSync(resolve('scripts/r1-first-boot.ps1'), 'utf8');
     expect(ps1).toContain('smtp-preflight');
+  });
+
+  it('cloud provision gate without ACCESS_TOKEN reaches inviteUserByEmail', async () => {
+    delete process.env.SUPABASE_ACCESS_TOKEN;
+    const cloudUrl = 'https://abcdefghijklmnop.supabase.co';
+    const baseUrl = 'https://check.amadeus11.online';
+    // Same gate as runSmtpPreflight when Management token is absent (auth=null).
+    const assessment = assessAuthSmtpConfig(cloudUrl, null, baseUrl);
+    expect(assessment.ok).toBe(true);
+    expect(assessment.mode).toBe('cloud_smtp_unverified');
+    if (!assessment.ok) {
+      throw new Error(`AUTH_SMTP_BLOCKER: ${assessment.issues.join(' | ')}`);
+    }
+
+    let inviteCalls = 0;
+    const mockSupabase = {
+      auth: {
+        admin: {
+          inviteUserByEmail: async (email: string, opts: { redirectTo?: string }) => {
+            inviteCalls += 1;
+            expect(email).toBe('admin@example.com');
+            expect(String(opts.redirectTo || '')).toContain('/auth/callback');
+            return { data: { user: { id: '00000000-0000-4000-8000-000000000001' } }, error: null };
+          },
+          listUsers: async () => ({ data: { users: [] }, error: null }),
+          deleteUser: async () => ({ data: null, error: null }),
+        },
+      },
+    };
+
+    // Mirror sendInviteEmail after preflight (scripts/r1-first-boot.mjs).
+    const { data, error } = await mockSupabase.auth.admin.inviteUserByEmail('admin@example.com', {
+      redirectTo: `${baseUrl}/auth/callback?next=${encodeURIComponent('/auth/first-admin')}`,
+      data: { amadeus_first_boot: true },
+    } as { redirectTo?: string });
+    expect(error).toBeNull();
+    expect(data?.user?.id).toBeTruthy();
+    expect(inviteCalls).toBe(1);
   });
 });

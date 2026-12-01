@@ -6,7 +6,8 @@
  *   SUPABASE_URL              Target API (e.g. http://127.0.0.1:55021)
  *   SUPABASE_SERVICE_ROLE_KEY Service role JWT for that project only
  *   FIRST_BOOT_CONFIRM_PROJECT Optional but recommended: must match --confirm-project
- *   SUPABASE_ACCESS_TOKEN     Required for cloud SMTP preflight (Management API auth_config_read)
+ *   SUPABASE_ACCESS_TOKEN     Optional: Management API auth_config_read to verify cloud SMTP;
+ *                             without it provision still sends Auth invite (operator confirms SMTP in Dashboard)
  *
  * Invitation delivery uses Supabase Auth SMTP (inviteUserByEmail), NOT AMADEUS Email Core.
  * Invitation URLs / token_hash are never printed or written to disk.
@@ -262,7 +263,7 @@ async function assertBaseUrlMatchesAuthHost(baseUrl) {
 
 /**
  * Management API auth config (cloud only). Never logs smtp_pass.
- * Requires SUPABASE_ACCESS_TOKEN with auth_config_read.
+ * Optional: without SUPABASE_ACCESS_TOKEN returns null (provision may continue unverified).
  */
 async function fetchCloudAuthConfig(supabaseUrl) {
   const ref = inviteHelpers.extractProjectRefFromSupabaseUrl(supabaseUrl);

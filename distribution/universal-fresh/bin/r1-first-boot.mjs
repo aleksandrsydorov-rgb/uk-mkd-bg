@@ -22136,18 +22136,20 @@ function assessAuthSmtpConfig(supabaseUrl, auth, baseUrl) {
     };
   }
   if (!auth) {
+    const schemeIssue = baseUrl ? assertBaseUrlSchemeForInstall(baseUrl) : null;
+    const issues2 = schemeIssue ? [schemeIssue] : [];
     return {
-      ok: false,
-      mode: "blocked",
+      ok: issues2.length === 0,
+      mode: issues2.length === 0 ? "cloud_smtp_unverified" : "blocked",
       projectRef,
-      smtpConfigured: false,
+      smtpConfigured: null,
       disableSignup: null,
       siteUrl: null,
       externalEmailEnabled: null,
-      issues: [
-        "Auth SMTP preflight unavailable: set SUPABASE_ACCESS_TOKEN (Management API, auth_config_read) so the installer can verify custom SMTP. First Boot does not fall back to printing invitation URLs."
-      ],
-      warnings: []
+      issues: issues2,
+      warnings: [
+        "SUPABASE_ACCESS_TOKEN not set \u2014 Auth SMTP was not verified via Management API. Ensure Dashboard \u2192 Authentication \u2192 SMTP (Custom) and Site URL / redirect allow list match --base-url before provision. Invitation URLs will not be printed."
+      ]
     };
   }
   const host = String(auth.smtp_host ?? "").trim();

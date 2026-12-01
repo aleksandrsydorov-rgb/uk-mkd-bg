@@ -25,7 +25,7 @@
    - Every version from `node scripts/r1-migration-inventory.mjs` must be present.
    - **Never** insert history rows for SQL that was not applied. Incomplete history after a successful SQL apply is a **FAIL** for clean-install acceptance.
 5. **Do not** publish tariffs, enable Debt Gate, enable Email sending, or activate Meetings/Rental.
-6. **Auth SMTP preflight** — configure Supabase Auth custom SMTP (cloud) or confirm local Inbucket/Mailpit. Run `smtp-preflight` before First Boot. Missing SMTP is an **installation blocker** (`AUTH_SMTP_BLOCKER`); there is no manual invitation-file fallback. See `R1_DIST_FIRST_BOOT.md`.
+6. **Auth SMTP preflight** — configure Supabase Auth custom SMTP (cloud) or confirm local Inbucket/Mailpit. Run `smtp-preflight` before First Boot. Missing Custom SMTP (when verified via Management API) is an **installation blocker** (`AUTH_SMTP_BLOCKER`); `SUPABASE_ACCESS_TOKEN` itself is optional. There is no manual invitation-file fallback. See `R1_DIST_FIRST_BOOT.md`.
 7. **First admin** — use the installer CLI (no Dashboard Auth table edits):
    See `R1_DIST_FIRST_BOOT.md` (`scripts/r1-first-boot.ps1` / `scripts/r1-first-boot.mjs`).
    Flow: SMTP preflight → provision Email → Auth SMTP invitation Email → `/auth/first-admin` password + claim → Initial Setup.

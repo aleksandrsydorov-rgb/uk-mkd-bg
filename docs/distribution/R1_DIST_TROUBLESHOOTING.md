@@ -17,7 +17,7 @@
 
 ## First Boot: `AUTH_SMTP_BLOCKER`
 
-- Cloud: configure Authentication → SMTP; set `SUPABASE_ACCESS_TOKEN` so `smtp-preflight` can read Management API auth config. Invitation secret URLs are **not** printed as a fallback.
+- Cloud: configure Authentication → SMTP in the Dashboard before First Boot. `SUPABASE_ACCESS_TOKEN` is optional (enables Management API verification). Without it, `smtp-preflight` warns and provision still sends the Auth invite. Invitation secret URLs are **not** printed as a fallback.
 - Ensure **Disable signup** is ON. Align Site URL + redirect allow list with `--base-url` (`http://127.0.0.1:…` local, `https://…` production).
 - Expired invite: run `resend` (deletes unconfirmed Auth user, sends a fresh Auth SMTP invite). See `R1_DIST_FIRST_BOOT.md`.
 

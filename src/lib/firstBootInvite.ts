@@ -5,9 +5,9 @@
 
 export type AuthSmtpPreflightResult = {
   ok: boolean;
-  mode: 'local_inbucket' | 'cloud_smtp' | 'blocked';
+  mode: 'local_inbucket' | 'cloud_smtp' | 'cloud_smtp_unverified' | 'blocked';
   projectRef: string | null;
-  smtpConfigured: boolean;
+  smtpConfigured: boolean | null;
   disableSignup: boolean | null;
   siteUrl: string | null;
   externalEmailEnabled: boolean | null;

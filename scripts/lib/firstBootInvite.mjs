@@ -80,18 +80,23 @@ export function assessAuthSmtpConfig(supabaseUrl, auth, baseUrl) {
   }
 
   if (!auth) {
+    // Management API token is optional. Provision may proceed when the operator
+    // already configured Custom SMTP + Site URL in the Supabase Dashboard.
+    // Invitation secret URLs are still never printed.
+    const schemeIssue = baseUrl ? assertBaseUrlSchemeForInstall(baseUrl) : null;
+    const issues = schemeIssue ? [schemeIssue] : [];
     return {
-      ok: false,
-      mode: 'blocked',
+      ok: issues.length === 0,
+      mode: issues.length === 0 ? 'cloud_smtp_unverified' : 'blocked',
       projectRef,
-      smtpConfigured: false,
+      smtpConfigured: null,
       disableSignup: null,
       siteUrl: null,
       externalEmailEnabled: null,
-      issues: [
-        'Auth SMTP preflight unavailable: set SUPABASE_ACCESS_TOKEN (Management API, auth_config_read) so the installer can verify custom SMTP. First Boot does not fall back to printing invitation URLs.',
+      issues,
+      warnings: [
+        'SUPABASE_ACCESS_TOKEN not set — Auth SMTP was not verified via Management API. Ensure Dashboard → Authentication → SMTP (Custom) and Site URL / redirect allow list match --base-url before provision. Invitation URLs will not be printed.',
       ],
-      warnings: [],
     };
   }
 

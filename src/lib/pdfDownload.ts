@@ -23,21 +23,22 @@ function measureHtmlHeightPx(html: string): number {
  * Render one HTML page into the PDF. Never slices a tall canvas across pages —
  * callers must pass HTML that fits a single A4 page.
  */
+type PdfRenderLibs = {
+  JsPDF: typeof import('jspdf').jsPDF;
+  html2canvas: (element: HTMLElement, options?: object) => Promise<HTMLCanvasElement>;
+};
+
 async function renderSinglePageHtmlToPdf(
   html: string,
   pdf: import('jspdf').jsPDF | null,
-  libs?: {
-    jsPDF: typeof import('jspdf').jsPDF;
-    html2canvas: typeof import('html2canvas').default;
-  },
+  libs?: PdfRenderLibs,
 ): Promise<import('jspdf').jsPDF> {
-  const resolved =
+  const resolved: PdfRenderLibs =
     libs ??
     (await Promise.all([import('jspdf'), import('html2canvas')]).then(([jspdfMod, html2canvasMod]) => ({
-      jsPDF: jspdfMod.jsPDF,
+      JsPDF: jspdfMod.jsPDF,
       html2canvas: html2canvasMod.default,
     })));
-  const { jsPDF, html2canvas } = resolved;
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
   host.style.cssText =
@@ -45,7 +46,7 @@ async function renderSinglePageHtmlToPdf(
   host.innerHTML = html;
   document.body.appendChild(host);
   try {
-    const canvas = await html2canvas(host, {
+    const canvas = await resolved.html2canvas(host, {
       scale: 2,
       backgroundColor: '#ffffff',
       useCORS: true,
@@ -53,7 +54,7 @@ async function renderSinglePageHtmlToPdf(
       height: Math.min(host.scrollHeight + 8, 16000),
       windowHeight: Math.min(host.scrollHeight + 8, 16000),
     });
-    const doc = pdf ?? new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    const doc = pdf ?? new resolved.JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     const pageW = doc.internal.pageSize.getWidth();
     const pageH = doc.internal.pageSize.getHeight();
     const imgW = pageW;
@@ -151,7 +152,7 @@ export async function downloadHtmlAsPdf(
 ) {
   const chunks = opts?.htmlChunks?.filter(Boolean).length ? opts!.htmlChunks! : [html];
   const [jspdfMod, html2canvasMod] = await Promise.all([import('jspdf'), import('html2canvas')]);
-  const libs = { jsPDF: jspdfMod.jsPDF, html2canvas: html2canvasMod.default };
+  const libs: PdfRenderLibs = { JsPDF: jspdfMod.jsPDF, html2canvas: html2canvasMod.default };
   let pdf: import('jspdf').jsPDF | null = null;
   for (let i = 0; i < chunks.length; i++) {
     pdf = await renderSinglePageHtmlToPdf(chunks[i]!, pdf, libs);
@@ -166,7 +167,7 @@ export async function downloadHtmlAsPdf(
 export async function htmlToPdfBlob(html: string, opts?: { htmlChunks?: string[] }): Promise<Blob> {
   const chunks = opts?.htmlChunks?.filter(Boolean).length ? opts!.htmlChunks! : [html];
   const [jspdfMod, html2canvasMod] = await Promise.all([import('jspdf'), import('html2canvas')]);
-  const libs = { jsPDF: jspdfMod.jsPDF, html2canvas: html2canvasMod.default };
+  const libs: PdfRenderLibs = { JsPDF: jspdfMod.jsPDF, html2canvas: html2canvasMod.default };
   let pdf: import('jspdf').jsPDF | null = null;
   for (let i = 0; i < chunks.length; i++) {
     pdf = await renderSinglePageHtmlToPdf(chunks[i]!, pdf, libs);

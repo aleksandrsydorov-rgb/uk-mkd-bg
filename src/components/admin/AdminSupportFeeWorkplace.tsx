@@ -855,8 +855,9 @@ export function AdminSupportFeeWorkplace({
     setLastPayAmountLabel(null);
     setTermsAssessmentId('');
     setTermsReason('');
-    setTermsSurchargeMode('policy');
-    setTermsDiscountPct(0);
+    setTermsMode('policy');
+    setTermsAdminAdjustment('none');
+    setTermsAdminPercent(0);
     setPayOpen(true);
     setPayEffectiveDate(sofiaCalendarYmd());
     setPayAmountDirty(false);

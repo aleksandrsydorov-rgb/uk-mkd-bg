@@ -1973,19 +1973,22 @@ function AccountPageInner() {
     }
     setOccupancySaving(true);
     try {
-      const { error: updErr } = await supabase
-        .from('properties')
-        .update({ occupant_kind: kind })
-        .eq('id', property.id);
-      if (updErr) {
-        const msg = updErr.message ?? '';
-        if (msg.includes('occupant_kind')) throw new Error(t('err.registrySql'));
-        throw updErr;
-      }
+      // Direct UPDATE on properties is denied to authenticated (42501).
+      const { data, error: rpcErr } = await supabase.rpc('owner_update_own_occupancy', {
+        p_property_id: property.id,
+        p_patch: { occupant_kind: kind },
+      });
+      if (rpcErr) throw rpcErr;
+      const savedKind =
+        data && typeof data === 'object' && 'occupant_kind' in (data as object)
+          ? String((data as { occupant_kind?: string }).occupant_kind ?? kind)
+          : kind;
       setProperties((prev) =>
-        prev.map((p) => (p.id === property.id ? { ...p, occupant_kind: kind } : p)),
+        prev.map((p) =>
+          p.id === property.id ? { ...p, occupant_kind: savedKind as OccupantKind } : p,
+        ),
       );
-    } catch (e: any) {
+    } catch (e: unknown) {
       setError(toUserFacingMessage(e, t, { fallback: t('err.status') }));
     } finally {
       setOccupancySaving(false);
@@ -2071,16 +2074,36 @@ function AccountPageInner() {
         occupant_email: occupantForm.email.trim() || null,
         occupant_until: occupantForm.until || null,
       };
-      const { error: updErr } = await supabase.from('properties').update(payload).eq('id', property.id);
-      if (updErr) {
-        const msg = updErr.message ?? '';
-        if (msg.includes('occupant_')) throw new Error(t('err.registrySql'));
-        throw updErr;
-      }
+      const { data, error: rpcErr } = await supabase.rpc('owner_update_own_occupancy', {
+        p_property_id: property.id,
+        p_patch: payload,
+      });
+      if (rpcErr) throw rpcErr;
+      const saved =
+        data && typeof data === 'object'
+          ? (data as {
+              occupant_name?: string | null;
+              occupant_phone?: string | null;
+              occupant_email?: string | null;
+              occupant_until?: string | null;
+            })
+          : null;
+      const next = {
+        occupant_name: saved?.occupant_name ?? payload.occupant_name,
+        occupant_phone: saved?.occupant_phone ?? payload.occupant_phone,
+        occupant_email: saved?.occupant_email ?? payload.occupant_email,
+        occupant_until: saved?.occupant_until ?? payload.occupant_until,
+      };
       setProperties((prev) =>
-        prev.map((p) => (p.id === property.id ? { ...p, ...payload } : p)),
+        prev.map((p) => (p.id === property.id ? { ...p, ...next } : p)),
       );
-    } catch (err: any) {
+      setOccupantForm({
+        name: next.occupant_name ?? '',
+        phone: next.occupant_phone ?? '',
+        email: next.occupant_email ?? '',
+        until: next.occupant_until ? String(next.occupant_until).slice(0, 10) : '',
+      });
+    } catch (err: unknown) {
       setError(toUserFacingMessage(err, t, { fallback: t('err.save') }));
     } finally {
       setOccupancySaving(false);
@@ -2093,54 +2116,67 @@ function AccountPageInner() {
     setOccupancySaving(true);
     try {
       const prevStatus = property.occupancy_status;
-      const { error: updErr } = await supabase
-        .from('properties')
-        .update({
+      // Direct UPDATE on properties is denied to authenticated (42501).
+      // SECURITY DEFINER RPC checks owns_property before writing residence fields.
+      const { data, error: rpcErr } = await supabase.rpc('owner_update_own_occupancy', {
+        p_property_id: property.id,
+        p_patch: {
           occupancy_status: payload.occupancy_status,
           occupant_kind: payload.occupant_kind,
           occupant_name: payload.occupant_name,
           occupant_phone: payload.occupant_phone,
           occupant_email: payload.occupant_email,
           occupant_until: payload.occupant_until,
-        })
-        .eq('id', property.id);
-      if (updErr) {
-        const msg = updErr.message ?? '';
-        if (msg.includes('occupant_') || msg.includes('occupancy_status')) {
-          throw new Error(t('err.registrySql'));
-        }
-        throw updErr;
-      }
+        },
+      });
+      if (rpcErr) throw rpcErr;
+      const saved =
+        data && typeof data === 'object'
+          ? (data as {
+              occupancy_status?: string | null;
+              occupant_kind?: string | null;
+              occupant_name?: string | null;
+              occupant_phone?: string | null;
+              occupant_email?: string | null;
+              occupant_until?: string | null;
+            })
+          : null;
+      const nextStatus = (saved?.occupancy_status ?? payload.occupancy_status) as OccupancyStatus;
+      const nextKind = (saved?.occupant_kind ?? payload.occupant_kind) as OccupantKind;
+      const nextName = saved?.occupant_name ?? payload.occupant_name;
+      const nextPhone = saved?.occupant_phone ?? payload.occupant_phone;
+      const nextEmail = saved?.occupant_email ?? payload.occupant_email;
+      const nextUntil = saved?.occupant_until ?? payload.occupant_until;
       setProperties((prev) =>
         prev.map((p) =>
           p.id === property.id
             ? {
                 ...p,
-                occupancy_status: payload.occupancy_status,
-                occupant_kind: payload.occupant_kind,
-                occupant_name: payload.occupant_name,
-                occupant_phone: payload.occupant_phone,
-                occupant_email: payload.occupant_email,
-                occupant_until: payload.occupant_until,
+                occupancy_status: nextStatus,
+                occupant_kind: nextKind,
+                occupant_name: nextName,
+                occupant_phone: nextPhone,
+                occupant_email: nextEmail,
+                occupant_until: nextUntil,
               }
             : p,
         ),
       );
       setOccupantForm({
-        name: payload.occupant_name ?? '',
-        phone: payload.occupant_phone ?? '',
-        email: payload.occupant_email ?? '',
-        until: payload.occupant_until ? String(payload.occupant_until).slice(0, 10) : '',
+        name: nextName ?? '',
+        phone: nextPhone ?? '',
+        email: nextEmail ?? '',
+        until: nextUntil ? String(nextUntil).slice(0, 10) : '',
       });
-      if (prevStatus !== payload.occupancy_status) {
+      if (prevStatus !== nextStatus) {
         void import('@/lib/email/eventProducers')
           .then(({ notifyPropertyOwnersEvent }) =>
             notifyPropertyOwnersEvent(supabase, {
               eventKey: 'residence_status_changed',
               propertyId: property.id,
-              entityId: `residence:${property.id}:${payload.occupancy_status}`,
+              entityId: `residence:${property.id}:${nextStatus}`,
               payload: {
-                occupancy_status: payload.occupancy_status,
+                occupancy_status: nextStatus,
                 previous_status: prevStatus,
               },
             })
@@ -2329,15 +2365,21 @@ function AccountPageInner() {
     }
     setOccupancySaving(true);
     try {
-      const { error: updErr } = await supabase
-        .from('properties')
-        .update({ pet_info: petInfo.trim() || null })
-        .eq('id', property.id);
-      if (updErr) throw updErr;
+      const nextPet = petInfo.trim() || null;
+      const { data, error: rpcErr } = await supabase.rpc('owner_update_own_occupancy', {
+        p_property_id: property.id,
+        p_patch: { pet_info: nextPet },
+      });
+      if (rpcErr) throw rpcErr;
+      const savedPet =
+        data && typeof data === 'object' && 'pet_info' in (data as object)
+          ? ((data as { pet_info?: string | null }).pet_info ?? nextPet)
+          : nextPet;
       setProperties((prev) =>
-        prev.map((p) => (p.id === property.id ? { ...p, pet_info: petInfo.trim() || null } : p))
+        prev.map((p) => (p.id === property.id ? { ...p, pet_info: savedPet } : p)),
       );
-    } catch (e: any) {
+      setPetInfo(savedPet ?? '');
+    } catch (e: unknown) {
       setError(toUserFacingMessage(e, t, { fallback: t('err.save') }));
     } finally {
       setOccupancySaving(false);

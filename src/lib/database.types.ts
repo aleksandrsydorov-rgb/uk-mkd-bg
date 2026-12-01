@@ -7212,6 +7212,13 @@ export interface Database {
         };
         Returns: Json;
       };
+      owner_update_own_occupancy: {
+        Args: {
+          p_property_id: number;
+          p_patch: Json;
+        };
+        Returns: Json;
+      };
       owner_create_guest_access: {
         Args: {
           p_property_id: number;

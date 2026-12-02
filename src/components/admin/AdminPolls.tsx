@@ -15,7 +15,6 @@ import {
   tallyPoll,
   type Poll,
   type PollAttachment,
-  type PollCategory,
   type PollOption,
   type PollVote,
   type PollVoteHistory,
@@ -108,7 +107,8 @@ export function AdminPolls({
   const [pollForm, setPollForm] = useState({
     title: '',
     body: '',
-    category: 'ремонт' as PollCategory,
+    category: 'опрос' as string,
+    categoryPreset: 'опрос' as string,
     voting_starts: new Date().toISOString().slice(0, 10),
     deadline: '',
     budget_eur: '',
@@ -165,7 +165,8 @@ export function AdminPolls({
     setPollForm({
       title: '',
       body: '',
-      category: 'ремонт',
+      category: 'опрос',
+      categoryPreset: 'опрос',
       voting_starts: new Date().toISOString().slice(0, 10),
       deadline: '',
       budget_eur: '',
@@ -244,6 +245,14 @@ export function AdminPolls({
       onError(t(check.errorKey));
       return;
     }
+    const category =
+      pollForm.categoryPreset === '__custom__'
+        ? pollForm.category.trim()
+        : pollForm.categoryPreset;
+    if (!category) {
+      onError(t('admin.pollErrCategoryCustom'));
+      return;
+    }
     if (savedAttachments.length + pollFiles.length > MAX_POLL_ATTACHMENTS) {
       onError(t('admin.pollAttachmentsTooMany', { n: String(MAX_POLL_ATTACHMENTS) }));
       return;
@@ -271,7 +280,7 @@ export function AdminPolls({
           .insert({
             title,
             body: pollForm.body.trim() || null,
-            category: pollForm.category,
+            category,
             status: 'открыт',
             result: 'идёт',
             voting_starts: pollForm.voting_starts || null,
@@ -422,24 +431,54 @@ export function AdminPolls({
       {showForm ? (
         <form onSubmit={(e) => void onSubmit(e)} className={adminFormPanelClass}>
           <h3 className="text-sm font-semibold text-foreground">{t('admin.pollFormTitle')}</h3>
-          <select
-            className={adminFieldClass}
-            value={pollForm.category}
-            onChange={(e) =>
-              setPollForm({ ...pollForm, category: e.target.value as PollCategory })
-            }
-          >
-            <option value="ремонт">{labelPollCategory('ремонт', t)}</option>
-            <option value="покупка">{labelPollCategory('покупка', t)}</option>
-            <option value="опрос">{labelPollCategory('опрос', t)}</option>
-          </select>
-          <input
-            className={adminFieldClass}
-            placeholder={t('admin.pollWhatPh')}
-            value={pollForm.title}
-            onChange={(e) => setPollForm({ ...pollForm, title: e.target.value })}
-            required
-          />
+          <label className="grid gap-1 text-sm text-secondary">
+            <span>{t('admin.pollTopicLabel')}</span>
+            <input
+              className={adminFieldClass}
+              placeholder={t('admin.pollWhatPh')}
+              value={pollForm.title}
+              onChange={(e) => setPollForm({ ...pollForm, title: e.target.value })}
+              required
+              autoFocus
+            />
+          </label>
+          <label className="grid gap-1 text-sm text-secondary">
+            <span>{t('admin.pollCategoryLabel')}</span>
+            <select
+              className={adminFieldClass}
+              value={pollForm.categoryPreset}
+              onChange={(e) => {
+                const next = e.target.value;
+                setPollForm({
+                  ...pollForm,
+                  categoryPreset: next,
+                  category:
+                    next === '__custom__'
+                      ? pollForm.categoryPreset === '__custom__'
+                        ? pollForm.category
+                        : ''
+                      : next,
+                });
+              }}
+            >
+              <option value="опрос">{labelPollCategory('опрос', t)}</option>
+              <option value="ремонт">{labelPollCategory('ремонт', t)}</option>
+              <option value="покупка">{labelPollCategory('покупка', t)}</option>
+              <option value="__custom__">{t('admin.pollCategoryCustom')}</option>
+            </select>
+          </label>
+          {pollForm.categoryPreset === '__custom__' ? (
+            <label className="grid gap-1 text-sm text-secondary">
+              <span>{t('admin.pollCategoryCustom')}</span>
+              <input
+                className={adminFieldClass}
+                placeholder={t('admin.pollCategoryCustomPh')}
+                value={pollForm.category}
+                onChange={(e) => setPollForm({ ...pollForm, category: e.target.value })}
+                required
+              />
+            </label>
+          ) : null}
           <textarea
             className={adminFieldClass}
             placeholder={t('admin.pollBodyPh')}

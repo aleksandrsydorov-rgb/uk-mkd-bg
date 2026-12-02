@@ -431,10 +431,24 @@ export function buildCleanerNavGroups(f: AdminNavFlags): AdminNavGroup[] {
 }
 
 /**
- * Accountant — finance workplace only (no dual-entry tech metering, no staff/system):
- * Обзор · Финансы · Экономика · (Объекты for fee context) · Мои настройки
+ * Accountant — finance workplace (no dual-entry tech metering, no staff/system):
+ * Обзор · Объекты · Финансы · Мои настройки
+ *
+ * All finance registers and economy leaves live under «Финансы» so the accountant
+ * always has that menu when any finance tool is enabled.
  */
 export function buildAccountantNavGroups(f: AdminNavFlags): AdminNavGroup[] {
+  const financeItems = nonempty([
+    ...(f.showSupportFee ? (['такса'] as const) : []),
+    ...(f.showCapital ? (['капремонт'] as const) : []),
+    ...(f.showWaterFinance ? (['вода'] as const) : []),
+    ...(f.showElectricityFinance ? (['электроэнергия'] as const) : []),
+    ...(f.showInternetFinance ? (['интернет'] as const) : []),
+    ...(f.showExpenses ? (['расходы'] as const) : []),
+    ...(f.showBudget ? (['бюджет'] as const) : []),
+    ...(f.showTariffs ? (['тарифы'] as const) : []),
+    ...(f.showReporting ? (['отчётность'] as const) : []),
+  ]);
   const groups: AdminNavGroup[] = [
     { id: 'overview', labelKey: 'overview', items: ['обзор'] },
     {
@@ -445,23 +459,7 @@ export function buildAccountantNavGroups(f: AdminNavFlags): AdminNavGroup[] {
     {
       id: 'finance',
       labelKey: 'menuFinance',
-      items: nonempty([
-        ...(f.showSupportFee ? (['такса'] as const) : []),
-        ...(f.showCapital ? (['капремонт'] as const) : []),
-        ...(f.showWaterFinance ? (['вода'] as const) : []),
-        ...(f.showElectricityFinance ? (['электроэнергия'] as const) : []),
-        ...(f.showInternetFinance ? (['интернет'] as const) : []),
-      ]),
-    },
-    {
-      id: 'economy',
-      labelKey: 'menuEconomyManagement',
-      items: nonempty([
-        ...(f.showExpenses ? (['расходы'] as const) : []),
-        ...(f.showBudget ? (['бюджет'] as const) : []),
-        ...(f.showTariffs ? (['тарифы'] as const) : []),
-        ...(f.showReporting ? (['отчётность'] as const) : []),
-      ]),
+      items: financeItems,
     },
     {
       id: 'settings',
@@ -478,9 +476,15 @@ export function buildRoleNavGroups(
     isGardener?: boolean;
     isCleaner?: boolean;
     isAccountant?: boolean;
+    /** Primary staff.role is бухгалтер — finance cabinet wins over engineer/cleaner dual. */
+    isAccountantPrimary?: boolean;
   },
 ): AdminNavGroup[] {
   if (f.isComplexAdmin) return buildAdminNavGroups(f);
+  // Accountant primary: finance is the workplace (even with secondary engineer/cleaner).
+  if (f.isAccountantPrimary || (f.isAccountant && !f.isEngineer && !f.isGardener && !f.isCleaner)) {
+    return buildAccountantNavGroups(f);
+  }
   if (f.isEngineer) return buildEngineerNavGroups(f);
   if (f.isGardener) return buildGardenerNavGroups(f);
   if (f.isCleaner) return buildCleanerNavGroups(f);

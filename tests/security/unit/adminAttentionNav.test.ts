@@ -20,6 +20,7 @@ describe('adminAttentionNav', () => {
       unreadChats: 1,
       newRequests: 3,
       pendingExpenses: 5,
+      pendingCleaningOrders: 7,
     };
     expect(adminNavBadgeCount('опросы', counts)).toBe(4);
     expect(adminNavBadgeCount('собрания', counts)).toBe(0);
@@ -28,6 +29,8 @@ describe('adminAttentionNav', () => {
     expect(adminNavBadgeCount('заявки', counts)).toBe(3);
     expect(adminNavBadgeCount('смены', counts)).toBe(2);
     expect(adminNavBadgeCount('расходы', counts)).toBe(5);
+    expect(adminNavBadgeCount('уборка', counts)).toBe(7);
+    expect(ADMIN_ATTENTION_TARGETS.pending_cleaning_order.section).toBe('уборка');
   });
 
   it('sums group badges from leaves (polls+chat → 2) and hides empty groups', () => {
@@ -37,6 +40,7 @@ describe('adminAttentionNav', () => {
       unreadChats: 1,
       newRequests: 0,
       pendingExpenses: 0,
+      pendingCleaningOrders: 0,
     };
     const comms = ['объявления', 'опросы', 'чат'] as const;
     expect(adminNavGroupBadgeCount(comms, counts)).toBe(2);

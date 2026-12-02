@@ -38,6 +38,7 @@ import {
   expensePendingReceiptPath,
   uploadPrivateFile,
 } from '@/lib/privateMedia';
+import { formatEur } from '@/lib/utilities';
 
 function statusTone(status: string): 'warning' | 'info' | 'success' | 'danger' | 'neutral' {
   if (status === 'open') return 'warning';
@@ -104,6 +105,7 @@ export function AdminMyTasks({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [completeId, setCompleteId] = useState<string | null>(null);
   const [completionNote, setCompletionNote] = useState('');
+  const [laborCost, setLaborCost] = useState('');
   const [panelTab, setPanelTab] = useState<PanelTab>(
     initialPanel === 'requests' ? 'requests' : 'tasks',
   );
@@ -322,6 +324,11 @@ export function AdminMyTasks({
   async function handleComplete(e: React.FormEvent) {
     e.preventDefault();
     if (!completeId) return;
+    const labor = Number(String(laborCost).replace(',', '.'));
+    if (!Number.isFinite(labor) || labor < 0) {
+      setError(t('admin.woLaborCostRequired'));
+      return;
+    }
     setError(null);
     setBusyId(completeId);
     const woId = completeId;
@@ -334,8 +341,14 @@ export function AdminMyTasks({
       const { error: rpcErr } = await supabase.rpc('complete_work_order', {
         p_work_order_id: woId,
         p_completion_note: completionNote.trim() || null,
+        p_labor_cost_eur: labor,
       });
-      if (rpcErr) throw rpcErr;
+      if (rpcErr) {
+        const raw = rpcErr.message || '';
+        if (/labor cost required/i.test(raw)) setError(t('admin.woLaborCostRequired'));
+        else throw rpcErr;
+        return;
+      }
       const propertyId = Number(
         (woMeta as { target_property_id?: number | null } | null)?.target_property_id ?? 0,
       );
@@ -356,6 +369,7 @@ export function AdminMyTasks({
       }
       setCompleteId(null);
       setCompletionNote('');
+      setLaborCost('');
       await load();
     } catch (err: unknown) {
       setError(ownerVisibleError(err, t('admin.errGeneric')));
@@ -403,6 +417,18 @@ export function AdminMyTasks({
           <h3 className="text-sm font-semibold text-foreground">{t('admin.woCompleteTitle')}</h3>
           <form onSubmit={handleComplete} className="mt-3 space-y-3">
             <label className="grid gap-1 text-sm text-secondary">
+              {t('admin.woLaborCost')}
+              <input
+                className={adminFieldClass}
+                inputMode="decimal"
+                value={laborCost}
+                onChange={(e) => setLaborCost(e.target.value)}
+                placeholder="0"
+                required
+              />
+              <span className="text-xs text-muted">{t('admin.woLaborCostHint')}</span>
+            </label>
+            <label className="grid gap-1 text-sm text-secondary">
               {t('admin.woCompletionNote')}
               <textarea
                 className={adminFieldClass}
@@ -420,6 +446,7 @@ export function AdminMyTasks({
                 onClick={() => {
                   setCompleteId(null);
                   setCompletionNote('');
+                  setLaborCost('');
                 }}
               >
                 {t('common.cancel')}
@@ -624,6 +651,14 @@ export function AdminMyTasks({
                                 </dd>
                               </div>
                             ) : null}
+                            {row.labor_cost_eur != null ? (
+                              <div>
+                                <dt className="text-xs text-muted">{t('admin.woLaborCost')}</dt>
+                                <dd className="mt-0.5 text-secondary tabular-nums">
+                                  {formatEur(Number(row.labor_cost_eur))}
+                                </dd>
+                              </div>
+                            ) : null}
                             {row.completion_note ? (
                               <div className="sm:col-span-2">
                                 <dt className="text-xs text-muted">
@@ -654,6 +689,7 @@ export function AdminMyTasks({
                                   onClick={() => {
                                     setCompleteId(row.id);
                                     setCompletionNote('');
+                                    setLaborCost('');
                                   }}
                                 >
                                   {t('admin.woComplete')}
@@ -698,8 +734,13 @@ export function AdminMyTasks({
           <div className="space-y-3">
             {loading ? (
               <p className="text-sm text-muted">{t('common.loading')}</p>
-            ) : !canSelfClaim || claimable.length === 0 ? (
-              <AdminEmptyState title={t('admin.overviewNoClaimable')} />
+            ) : !canSelfClaim ? (
+              <AdminEmptyState
+                title={t('admin.woClaimNoPermission')}
+                text={t('admin.availableRequestsLead')}
+              />
+            ) : claimable.length === 0 ? (
+              <AdminEmptyState title={t('admin.availableRequestsEmpty')} />
             ) : (
               <div className="space-y-2">
                 <p className="text-sm text-muted">{t('admin.availableRequestsLead')}</p>
@@ -879,7 +920,9 @@ function WorkOrderExpenseForm({
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [expenseKind, setExpenseKind] = useState<'client' | 'complex' | ''>('');
   const [files, setFiles] = useState<File[]>([]);
+  const [receiptAbsent, setReceiptAbsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -893,28 +936,38 @@ function WorkOrderExpenseForm({
       setError(t('admin.errGeneric'));
       return;
     }
-    if (files.length < 1) {
+    if (expenseKind !== 'client' && expenseKind !== 'complex') {
+      setError(t('admin.engExpNeedKind'));
+      return;
+    }
+    if (!receiptAbsent && files.length < 1) {
       setError(t('admin.woExpenseNeedReceipt'));
       return;
     }
     setBusy(true);
     const uploaded: string[] = [];
     try {
-      for (const file of files.slice(0, 3)) {
-        const path = expensePendingReceiptPath(file.name);
-        uploaded.push(await uploadPrivateFile(supabase, EXPENSE_RECEIPTS_BUCKET, path, file));
+      if (!receiptAbsent) {
+        for (const file of files.slice(0, 3)) {
+          const path = expensePendingReceiptPath(file.name);
+          uploaded.push(await uploadPrivateFile(supabase, EXPENSE_RECEIPTS_BUCKET, path, file));
+        }
       }
       const { error: rpcErr } = await supabase.rpc('engineer_submit_work_order_expense', {
         p_work_order_id: workOrderId,
         p_expense_date: expenseDate,
         p_amount: amt,
         p_title: title.trim(),
-        p_photo_urls: uploaded,
-      });
+        p_photo_urls: receiptAbsent ? [] : uploaded,
+        p_receipt_absent: receiptAbsent,
+        p_expense_kind: expenseKind,
+      } as never);
       if (rpcErr) throw rpcErr;
       setTitle('');
       setAmount('');
+      setExpenseKind('');
       setFiles([]);
+      setReceiptAbsent(false);
       setOk(t('admin.woExpenseOk'));
       onDone();
     } catch (err: unknown) {
@@ -945,6 +998,19 @@ function WorkOrderExpenseForm({
           required
         />
       </label>
+      <label className="block space-y-1 text-sm">
+        <span className="text-muted">{t('admin.engExpKind')}</span>
+        <select
+          className={adminFieldClass}
+          value={expenseKind}
+          onChange={(e) => setExpenseKind(e.target.value as 'client' | 'complex' | '')}
+          required
+        >
+          <option value="">{t('admin.engExpKindPick')}</option>
+          <option value="client">{t('admin.engExpKindClient')}</option>
+          <option value="complex">{t('admin.engExpKindComplex')}</option>
+        </select>
+      </label>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block space-y-1 text-sm">
           <span className="text-muted">{t('admin.woExpenseAmount')}</span>
@@ -967,15 +1033,32 @@ function WorkOrderExpenseForm({
           />
         </label>
       </div>
-      <div className="space-y-1 text-sm">
-        <AppFilePicker
-          label={t('admin.woExpenseReceipt')}
-          files={files}
-          onChange={setFiles}
-          accept="image/*,.pdf"
-          multiple
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={receiptAbsent}
+          onChange={(e) => {
+            setReceiptAbsent(e.target.checked);
+            if (e.target.checked) setFiles([]);
+          }}
         />
-      </div>
+        <span>
+          <span className="font-medium text-foreground">{t('admin.engExpReceiptAbsent')}</span>
+          <span className="mt-0.5 block text-xs text-muted">{t('admin.engExpReceiptAbsentHint')}</span>
+        </span>
+      </label>
+      {!receiptAbsent ? (
+        <div className="space-y-1 text-sm">
+          <AppFilePicker
+            label={t('admin.woExpenseReceipt')}
+            files={files}
+            onChange={setFiles}
+            accept="image/*,.pdf"
+            multiple
+          />
+        </div>
+      ) : null}
       <div className="sticky bottom-0 flex justify-end bg-surface/95 py-1">
         <AdminPrimaryButton type="submit" disabled={busy}>
           {busy ? t('common.saving') : t('admin.woExpenseSubmit')}

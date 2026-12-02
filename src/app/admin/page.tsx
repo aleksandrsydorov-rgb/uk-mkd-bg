@@ -42,6 +42,7 @@ import {
   Search,
   Trash2,
   Archive,
+  Wallet,
 } from 'lucide-react';
 import { BrandMark } from '@/components/BrandMark';
 import { ComplexBrandingProvider, useComplexBranding } from '@/components/ComplexBrandingProvider';
@@ -190,17 +191,22 @@ import {
   expensePhotoUrls,
   isExpensePublished,
   isExpenseReturned,
-  isExpenseReceiptPdfPath,
   isOpeningExpense,
   expenseReceiptServerErrorKey,
   operationalExpenseRequiresSupportingFile,
   validateOperationalExpenseSupportingFiles,
 } from '@/lib/expenses';
-import { findOperationalExpenseDuplicate, isComplexBudgetUkExpense } from '@/lib/budget';
+import {
+  adminAssignableBudgetCategories,
+  expenseNeedsAdminArticleAssignment,
+  findOperationalExpenseDuplicate,
+  isComplexBudgetUkExpense,
+  isComplexUnassignedCategory,
+} from '@/lib/budget';
 import { ExpensePhotoStrip } from '@/components/ExpensePhotoStrip';
 import { AdminReports } from '@/components/AdminReports';
 import { ChatMedia } from '@/components/ChatMedia';
-import { SignedStorageImage, SignedStorageLink } from '@/components/SignedStorageMedia';
+import { SignedStorageLink } from '@/components/SignedStorageMedia';
 import {
   CHAT_FILES_BUCKET,
   EXPENSE_RECEIPTS_BUCKET,
@@ -270,6 +276,7 @@ import {
   canSeeMyWorkOrders,
   canSeeWorkOrdersAdmin,
   REQUEST_WORK_CATEGORIES,
+  defaultStaffWorkProfileForRole,
   type MyWorkClaimProfile,
   type MyWorkOrderRow,
 } from '@/lib/workOrders';
@@ -738,14 +745,21 @@ function AdminPortal() {
   const electricityWorkplaceReady = isWorkplaceModuleReady('electricity');
   // Accountant: finance registers only — no technical meter workplace.
   const showWater =
-    !isAccountantRole && canSeeWaterAdmin(staffRole) && waterWorkplaceReady;
-  const showWaterFinance = canManageWaterFinance(staffRole) && waterWorkplaceReady;
-  const showCapital = canSeeCapitalAdmin(staffRole) && isBuildingModuleEnabled(buildingModules, 'capital_repair');
+    !isAccountantRole &&
+    staffRolesAll.some((r) => canSeeWaterAdmin(r)) &&
+    waterWorkplaceReady;
+  const showWaterFinance =
+    staffRolesAll.some((r) => canManageWaterFinance(r)) && waterWorkplaceReady;
+  const showCapital =
+    staffRolesAll.some((r) => canSeeCapitalAdmin(r)) &&
+    isBuildingModuleEnabled(buildingModules, 'capital_repair');
   const internetModuleEnabled = isBuildingModuleEnabled(buildingModules, 'internet');
   const showInternet =
-    !isAccountantRole && canSeeInternetAdmin(staffRole) && internetModuleEnabled;
+    !isAccountantRole &&
+    staffRolesAll.some((r) => canSeeInternetAdmin(r)) &&
+    internetModuleEnabled;
   const showInternetFinance =
-    canSeeInternetAdmin(staffRole) && internetModuleEnabled;
+    staffRolesAll.some((r) => canSeeInternetAdmin(r)) && internetModuleEnabled;
   const showEngineerInternet = isEngineerRole && staffActive && internetModuleEnabled;
   const showServiceLock =
     canSeeServiceLockAdmin(staffRole) && isBuildingModuleEnabled(buildingModules, 'service_lock');
@@ -767,14 +781,15 @@ function AdminPortal() {
     !isCleanerRole &&
     !isGardenerRole;
   const showBudget =
-    canSeeBudgetAdmin(staffRole) && isBuildingModuleEnabled(buildingModules, 'budget');
+    staffRolesAll.some((r) => canSeeBudgetAdmin(r)) &&
+    isBuildingModuleEnabled(buildingModules, 'budget');
   // Platform-core: always available to complex admin (not an optional module toggle).
   const showPlatformSupport = canSeePlatformSupportAdmin(staffRole);
   const showUserActivation = canSeeUserActivationAdmin(staffRole);
   const showElectricity =
     !isAccountantRole &&
     electricityWorkplaceReady &&
-    (canSeeWaterAdmin(staffRole) || canSeeElectricityFinance(staffRole));
+    staffRolesAll.some((r) => canSeeWaterAdmin(r) || canSeeElectricityFinance(r));
   const showSupportFee = isBuildingModuleEnabled(buildingModules, 'support_fee');
   const showRequests = isBuildingModuleEnabled(buildingModules, 'requests');
   const showChat = isBuildingModuleEnabled(buildingModules, 'chat');
@@ -802,6 +817,8 @@ function AdminPortal() {
     staffRolesAll.some((r) => canViewTariffCore(r, staffActive)) &&
     isBuildingModuleEnabled(buildingModules, 'tariffs');
   const showStaffSalary = isAdminRole;
+  const isAccountantPrimary =
+    isUkAccountantRole(staffRole) && !canManageCriticalAccess;
   const MENU_GROUPS: AdminMenuGroup[] = useMemo(() => {
     const built = buildRoleNavGroups({
       isComplexAdmin: canManageCriticalAccess,
@@ -809,6 +826,7 @@ function AdminPortal() {
       isGardener: isGardenerRole,
       isCleaner: isCleanerRole,
       isAccountant: isAccountantRole && !canManageCriticalAccess,
+      isAccountantPrimary,
       showMyTasks,
       showInventoryStaff,
       showApartments: canManageCriticalAccess || canReadPropertyDirectory,
@@ -892,6 +910,7 @@ function AdminPortal() {
     isGardenerRole,
     isCleanerRole,
     isAccountantRole,
+    isAccountantPrimary,
     isFieldExpenseRole,
   ]);
   const visibleSectionSet = useMemo(() => {
@@ -1015,6 +1034,7 @@ function AdminPortal() {
   const [totalUnreadChats, setTotalUnreadChats] = useState(0);
   const [internetOpenTasks, setInternetOpenTasks] = useState<number | null>(null);
   const [serviceLockActiveCount, setServiceLockActiveCount] = useState<number | null>(null);
+  const [pendingCleaningOrdersCount, setPendingCleaningOrdersCount] = useState(0);
   const [overviewCardPrefs, setOverviewCardPrefs] = useState<OverviewCardPrefs>(() =>
     defaultOverviewCardPrefs(),
   );
@@ -1427,7 +1447,7 @@ function AdminPortal() {
         }
       }
       setMeterReadings((metersRes.data as MeterReading[]) ?? []);
-      if (canManageCriticalAccess || isUkAccountantRole(staffRole)) {
+      if (canManageCriticalAccess || isAccountantRole) {
         await loadBookOwnersRoster(loadedProperties.map((p) => p.id));
       } else {
         setBookOwnersByProperty(new Map());
@@ -1745,10 +1765,10 @@ function AdminPortal() {
     if (!allowed || !authReady || !firstRunChecked) return;
     if (isFirstRunGateRequired(firstRunState)) return;
     if (activeMenu !== 'квартиры') return;
-    if (!(canManageCriticalAccess || isUkAccountantRole(staffRole))) return;
+    if (!(canManageCriticalAccess || isAccountantRole)) return;
     void loadBookOwnersRoster(properties.map((p) => p.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh on section enter only
-  }, [allowed, authReady, firstRunChecked, firstRunState, activeMenu, canManageCriticalAccess, staffRole]);
+  }, [allowed, authReady, firstRunChecked, firstRunState, activeMenu, canManageCriticalAccess, isAccountantRole]);
 
   // Keep pending ownership-change badge fresh without full loadAll.
   useEffect(() => {
@@ -1922,6 +1942,36 @@ function AdminPortal() {
       cancelled = true;
     };
   }, [allowed, showServiceLock, supabase, activeMenu]);
+
+  useEffect(() => {
+    if (!allowed || !canManageCriticalAccess || !showCleaning) {
+      setPendingCleaningOrdersCount(0);
+      return;
+    }
+    let cancelled = false;
+    const loadPendingCleaning = async () => {
+      const { data, error: rpcErr } = await supabase.rpc('admin_list_cleaning_orders', {
+        p_limit: 100,
+      });
+      if (cancelled) return;
+      if (rpcErr) {
+        setPendingCleaningOrdersCount(0);
+        return;
+      }
+      const rows = Array.isArray(data) ? data : [];
+      setPendingCleaningOrdersCount(
+        rows.filter((r) => String((r as { status?: string }).status ?? '') === 'pending').length,
+      );
+    };
+    void loadPendingCleaning();
+    const id = window.setInterval(() => {
+      void loadPendingCleaning();
+    }, 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [allowed, canManageCriticalAccess, showCleaning, supabase, activeMenu]);
 
   useEffect(() => {
     if (!allowed || !showBudget) {
@@ -2567,6 +2617,11 @@ function AdminPortal() {
   );
   const newRequestsCount = useMemo(
     () => requests.filter((r) => r.status === 'новая').length,
+    [requests],
+  );
+  const newCleaningRequestsCount = useMemo(
+    () =>
+      requests.filter((r) => r.status === 'новая' && r.category === 'уборка').length,
     [requests],
   );
   const totalSalary = useMemo(
@@ -3923,12 +3978,17 @@ function AdminPortal() {
 
   function startEditExpense(e: UkExpense) {
     setEditingExpense(e);
+    const cat = e.budget_category_id
+      ? budgetCategories.find((c) => c.id === e.budget_category_id) ?? null
+      : null;
+    const categoryReady =
+      e.budget_category_id && !isComplexUnassignedCategory(cat) ? String(e.budget_category_id) : '';
     setExpenseForm({
       expense_date: e.expense_date.slice(0, 10),
       amount: String(e.amount ?? ''),
       title: e.title ?? '',
       created_by: e.created_by ?? (sessionEmail || 'УК'),
-      budget_category_id: e.budget_category_id ? String(e.budget_category_id) : '',
+      budget_category_id: categoryReady,
     });
     setExpensePhotoFiles([]);
     setExpenseExistingUrls(expensePhotoUrls(e));
@@ -3974,7 +4034,19 @@ function AdminPortal() {
     const published = editingExpense ? isExpensePublished(editingExpense) : false;
     const keepPublished = published && canApproveUkExpenses(staffRole);
     const budgetCategoryId = expenseForm.budget_category_id.trim() || null;
-    if (showBudget && keepPublished && !budgetCategoryId) {
+    const selectedBudgetCat = budgetCategoryId
+      ? budgetCategories.find((c) => c.id === budgetCategoryId) ?? null
+      : null;
+    const reviewingPending =
+      Boolean(editingExpense) &&
+      !keepPublished &&
+      canApproveUkExpenses(staffRole) &&
+      !isExpensePublished(editingExpense!);
+    if (
+      showBudget &&
+      (keepPublished || reviewingPending) &&
+      (!budgetCategoryId || isComplexUnassignedCategory(selectedBudgetCat))
+    ) {
       setError(t('admin.expBudgetCategoryRequired'));
       return;
     }
@@ -4092,8 +4164,9 @@ function AdminPortal() {
       setError('Публиковать расходы может только администратор.');
       return;
     }
-    if (showBudget && !exp.budget_category_id) {
+    if (showBudget && expenseNeedsAdminArticleAssignment(exp, budgetCategories)) {
       setError(t('admin.expBudgetCategoryRequired'));
+      startEditExpense(exp);
       return;
     }
     try {
@@ -4190,16 +4263,43 @@ function AdminPortal() {
       const { data, error } = await supabase.rpc('get_staff_work_profile', { p_staff_id: s.id });
       if (error) throw error;
       const profile = data?.[0];
+      const preset = defaultStaffWorkProfileForRole(s.role);
       if (profile) {
+        const cats = Array.isArray(profile.categories) ? [...profile.categories] : [];
+        const bareFieldProfile =
+          Boolean(preset) &&
+          profile.can_self_claim_requests !== true &&
+          profile.can_receive_work_orders !== true &&
+          cats.length === 0;
         setStaffForm((prev) => ({
           ...prev,
-          can_self_claim_requests: profile.can_self_claim_requests === true,
-          can_receive_work_orders: profile.can_receive_work_orders === true,
-          categories: Array.isArray(profile.categories) ? [...profile.categories] : [],
+          can_self_claim_requests: bareFieldProfile
+            ? Boolean(preset?.can_self_claim_requests)
+            : profile.can_self_claim_requests === true,
+          can_receive_work_orders: bareFieldProfile
+            ? Boolean(preset?.can_receive_work_orders)
+            : profile.can_receive_work_orders === true,
+          categories: bareFieldProfile ? [...(preset?.categories ?? [])] : cats,
+        }));
+      } else if (preset) {
+        setStaffForm((prev) => ({
+          ...prev,
+          can_self_claim_requests: preset.can_self_claim_requests,
+          can_receive_work_orders: preset.can_receive_work_orders,
+          categories: [...preset.categories],
         }));
       }
     } catch {
       // Profile RPC may be missing before migration is applied.
+      const preset = defaultStaffWorkProfileForRole(s.role);
+      if (preset) {
+        setStaffForm((prev) => ({
+          ...prev,
+          can_self_claim_requests: preset.can_self_claim_requests,
+          can_receive_work_orders: preset.can_receive_work_orders,
+          categories: [...preset.categories],
+        }));
+      }
     }
     try {
       const capsRes = await inventorySelect<Record<string, unknown>>(
@@ -4682,14 +4782,14 @@ function AdminPortal() {
       // =============================================================
       case 'обзор': {
         const showCard = (key: OverviewCardKey) => isOverviewCardEnabled(overviewCardPrefs, key);
-        const canQuickExpense = canManageCriticalAccess || isUkAccountantRole(staffRole);
+        const canQuickExpense = canManageCriticalAccess || isAccountantRole;
         const unreadThreads = showChat ? chatThreads.filter((th) => th.unread > 0) : [];
 
         type AttentionRow = {
           id: string;
           title: string;
           tone: 'danger' | 'warning' | 'info';
-          icon: 'chat' | 'transfer' | 'expense' | 'internet' | 'lock';
+          icon: 'chat' | 'transfer' | 'expense' | 'internet' | 'lock' | 'request' | 'cleaning';
           onOpen: () => void;
         };
         const attention: AttentionRow[] = [];
@@ -4710,6 +4810,57 @@ function AdminPortal() {
               setSelectedChatThread(thread);
               navigateAdminSection('чат');
             },
+          });
+        }
+        if (canManageCriticalAccess && showRequests && newRequestsCount > 0) {
+          const onlyCleaning =
+            newCleaningRequestsCount > 0 && newCleaningRequestsCount === newRequestsCount;
+          if (onlyCleaning) {
+            attention.push({
+              id: 'cleaning_requests',
+              title: t('admin.attnCleaningRequests', { n: newCleaningRequestsCount }),
+              tone: 'warning',
+              icon: 'cleaning',
+              onOpen: () => {
+                setReqStatusFilter('новая');
+                setReqCategoryFilter('уборка');
+                navigateAdminSection('заявки');
+              },
+            });
+          } else {
+            attention.push({
+              id: 'new_requests',
+              title: t('admin.attnNewRequests', { n: newRequestsCount }),
+              tone: 'warning',
+              icon: 'request',
+              onOpen: () => {
+                setReqStatusFilter('новая');
+                setReqCategoryFilter('');
+                navigateAdminSection('заявки');
+              },
+            });
+            if (newCleaningRequestsCount > 0) {
+              attention.push({
+                id: 'cleaning_requests',
+                title: t('admin.attnCleaningRequests', { n: newCleaningRequestsCount }),
+                tone: 'warning',
+                icon: 'cleaning',
+                onOpen: () => {
+                  setReqStatusFilter('новая');
+                  setReqCategoryFilter('уборка');
+                  navigateAdminSection('заявки');
+                },
+              });
+            }
+          }
+        }
+        if (canManageCriticalAccess && showCleaning && pendingCleaningOrdersCount > 0) {
+          attention.push({
+            id: 'cleaning_orders',
+            title: t('admin.attnCleaningOrders', { n: pendingCleaningOrdersCount }),
+            tone: 'warning',
+            icon: 'cleaning',
+            onOpen: () => navigateAdminSection('уборка'),
           });
         }
         if (canManageCriticalAccess && pendingTransfersCount > 0) {
@@ -4827,6 +4978,18 @@ function AdminPortal() {
               'bg-warning-bg text-warning',
             );
           }
+          if (kind === 'request') {
+            return wrap(
+              <ClipboardList className="h-4 w-4" aria-hidden strokeWidth={1.75} />,
+              'bg-warning-bg text-warning',
+            );
+          }
+          if (kind === 'cleaning') {
+            return wrap(
+              <ClipboardList className="h-4 w-4" aria-hidden strokeWidth={1.75} />,
+              'bg-accent-bg text-accent',
+            );
+          }
           return wrap(
             <CircleDot className="h-4 w-4" aria-hidden strokeWidth={1.75} />,
             'bg-danger-bg text-danger',
@@ -4848,7 +5011,112 @@ function AdminPortal() {
         }).length;
         const engineerNearest = overviewTasks.slice(0, 8);
 
-        if (isEngineerRole) {
+        // Accountant workplace: finance registers and expenses first.
+        if (isAccountantPrimary || (isAccountantRole && !isEngineerRole)) {
+          return (
+            <div className="space-y-3">
+              <section className="space-y-2">
+                <h2 className="text-sm font-semibold text-foreground">{t('admin.menuFinance')}</h2>
+                <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                  {canReadSupportFinance && showSupportFee ? (
+                    <AdminMetricCard
+                      icon={Coins}
+                      showChevron
+                      label={t('admin.kpiDebtTitle')}
+                      value={money(totalDebt)}
+                      alert={totalDebt > 0}
+                      onClick={() => navigateAdminSection('такса')}
+                    />
+                  ) : null}
+                  {visibleSectionSet.has('расходы') ? (
+                    <AdminMetricCard
+                      icon={Receipt}
+                      showChevron
+                      label={t('admin.expenses')}
+                      value={String(pendingUkExpenses.length)}
+                      alert={pendingUkExpenses.length > 0}
+                      onClick={() => navigateAdminSection('расходы')}
+                    />
+                  ) : null}
+                  {visibleSectionSet.has('бюджет') ? (
+                    <AdminMetricCard
+                      icon={Wallet}
+                      showChevron
+                      label={t('admin.budget')}
+                      value="→"
+                      onClick={() => navigateAdminSection('бюджет')}
+                    />
+                  ) : null}
+                  {visibleSectionSet.has('отчётность') ? (
+                    <AdminMetricCard
+                      icon={BarChart3}
+                      showChevron
+                      label={t('admin.reports')}
+                      value="→"
+                      onClick={() => navigateAdminSection('отчётность')}
+                    />
+                  ) : null}
+                  {visibleSectionSet.has('квартиры') ? (
+                    <AdminMetricCard
+                      icon={Building2}
+                      showChevron
+                      label={t('admin.apartments')}
+                      value={String(properties.length)}
+                      onClick={() => navigateAdminSection('квартиры')}
+                    />
+                  ) : null}
+                </div>
+              </section>
+              <AdminCard pad className="!p-3 md:!p-4">
+                <h2 className="text-sm font-semibold text-foreground">{t('admin.quickActions')}</h2>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {canQuickExpense ? (
+                    <button
+                      type="button"
+                      title={t('admin.quickExpenseAria')}
+                      aria-label={t('admin.quickExpenseAria')}
+                      onClick={() => {
+                        navigateAdminSection('расходы');
+                        setShowExpenseForm(true);
+                      }}
+                      className={quickIconBtnClass}
+                    >
+                      <span className="relative inline-flex">
+                        <Receipt className="h-5 w-5" strokeWidth={1.75} aria-hidden />
+                        <Plus
+                          className="absolute -right-1.5 -top-1.5 h-3 w-3"
+                          strokeWidth={2.5}
+                          aria-hidden
+                        />
+                      </span>
+                    </button>
+                  ) : null}
+                  {canReadSupportFinance && showSupportFee ? (
+                    <button
+                      type="button"
+                      className={adminBtnSecondaryClass}
+                      onClick={() => navigateAdminSection('такса')}
+                    >
+                      {t('admin.supportFee')}
+                    </button>
+                  ) : null}
+                  {visibleSectionSet.has('тарифы') ? (
+                    <button
+                      type="button"
+                      className={adminBtnSecondaryClass}
+                      onClick={() => navigateAdminSection('тарифы')}
+                    >
+                      {t('admin.tariffsCore')}
+                    </button>
+                  ) : null}
+                </div>
+              </AdminCard>
+            </div>
+          );
+        }
+
+        // Field cabinets (engineer / cleaner / gardener): tasks + claimable requests.
+        if ((isEngineerRole || isCleanerRole || isGardenerRole) && !isAccountantPrimary) {
           const openMyTasks = (filter?: string, panel?: string) => {
             setFocusWorkOrderId(null);
             const params = new URLSearchParams(searchParams.toString());
@@ -5736,25 +6004,39 @@ function AdminPortal() {
       // =============================================================
       case 'смены':
         return (
-          <AdminOwnershipTransfers
-            supabase={supabase}
-            properties={properties.map((p) => ({
-              id: p.id,
-              apartment_number: p.apartment_number,
-              ideal_parts_percent: p.ideal_parts_percent,
-              section_code: p.section_code,
-              block_code: p.block_code,
-              owner_name: p.owner_name,
-            }))}
-            canManage={canManageCriticalAccess}
-            propertyLabel={propertyFullById}
-            sessionEmail={sessionEmail}
-            onChanged={loadAll}
-            onError={setError}
-            initialStatusFilter={
-              searchParams.get('filter') === 'pending' ? 'pending' : 'all'
-            }
-          />
+          <>
+            <AdminOwnershipTransfers
+              supabase={supabase}
+              properties={properties.map((p) => ({
+                id: p.id,
+                apartment_number: p.apartment_number,
+                ideal_parts_percent: p.ideal_parts_percent,
+                section_code: p.section_code,
+                block_code: p.block_code,
+                owner_name: p.owner_name,
+              }))}
+              canManage={canManageCriticalAccess}
+              propertyLabel={propertyFullById}
+              sessionEmail={sessionEmail}
+              onChanged={loadAll}
+              onError={setError}
+              initialStatusFilter={
+                searchParams.get('filter') === 'pending' ? 'pending' : 'all'
+              }
+              onOpenBook={openUaBookOverlay}
+            />
+            {uaBookOverlayPropertyId !== '' ? (
+              <AdminPropertyBook
+                presentation="cardOverlay"
+                supabase={supabase}
+                properties={properties}
+                staffRole={staffRole}
+                focusPropertyId={uaBookOverlayPropertyId}
+                focusToken={uaBookOverlayToken}
+                onDeepLinkCardClose={closeUaBookOverlay}
+              />
+            ) : null}
+          </>
         );
 
       case 'заявки': {
@@ -7649,16 +7931,26 @@ function AdminPortal() {
                           setExpenseForm({ ...expenseForm, budget_category_id: e.target.value })
                         }
                         required={
-                          !!(editingExpense && isExpensePublished(editingExpense) && canApproveUkExpenses(staffRole))
+                          !!(
+                            editingExpense &&
+                            canApproveUkExpenses(staffRole) &&
+                            (isExpensePublished(editingExpense) ||
+                              expenseNeedsAdminArticleAssignment(editingExpense, budgetCategories))
+                          )
                         }
                       >
                         <option value="">{t('admin.expBudgetCategoryNone')}</option>
-                        {budgetCategories.map((c) => (
+                        {adminAssignableBudgetCategories(budgetCategories).map((c) => (
                           <option key={c.id} value={c.id}>
                             {categoryLabel(c, locale)}
                           </option>
                         ))}
                       </select>
+                      {editingExpense &&
+                      canApproveUkExpenses(staffRole) &&
+                      expenseNeedsAdminArticleAssignment(editingExpense, budgetCategories) ? (
+                        <span className="text-xs text-warning">{t('admin.expBudgetCategoryAssignHint')}</span>
+                      ) : null}
                     </label>
                   ) : null}
                 </div>
@@ -7668,35 +7960,24 @@ function AdminPortal() {
                       ? t('admin.expReceiptRequiredHint', { n: String(MAX_EXPENSE_PHOTOS) })
                       : t('admin.expPhotos', { n: MAX_EXPENSE_PHOTOS })}
                   </p>
+                  {expenseExistingUrls.length + expensePhotoFiles.length > 0 ? (
+                    <p className="mb-1 text-xs text-muted">
+                      {t('admin.expReceiptCount', {
+                        n: String(expenseExistingUrls.length + expensePhotoFiles.length),
+                      })}
+                    </p>
+                  ) : null}
                   {(expenseExistingUrls.length > 0 || expensePhotoFiles.length > 0) && (
                     <div className="mb-2 flex flex-wrap gap-2">
-                      {expenseExistingUrls.map((url) => (
-                        <div key={url} className="relative">
-                          {isExpenseReceiptPdfPath(url) ? (
-                            <SignedStorageLink
-                              stored={url}
-                              className="flex h-16 w-16 items-center justify-center rounded-lg border border-border bg-hover text-xs font-semibold text-accent"
-                            >
-                              PDF
-                            </SignedStorageLink>
-                          ) : (
-                            <SignedStorageImage
-                              stored={url}
-                              alt=""
-                              className="h-16 w-16 rounded-lg border border-border object-cover"
-                            />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setExpenseExistingUrls((prev) => prev.filter((u) => u !== url))}
-                            className="absolute -right-1 -top-1 rounded-full bg-black/70 px-1.5 text-xs text-foreground"
-                          >
-                            ×
-                          </button>
-                        </div>
-                      ))}
+                      <ExpensePhotoStrip
+                        urls={expenseExistingUrls}
+                        size="md"
+                        onRemoveUrl={(url) =>
+                          setExpenseExistingUrls((prev) => prev.filter((u) => u !== url))
+                        }
+                      />
                       {expensePhotoFiles.map((file, i) => (
-                        <div key={`${file.name}-${i}`} className="relative">
+                        <div key={`${file.name}-${i}`} className="relative flex w-16 flex-col items-center gap-1 sm:w-[4.5rem]">
                           {file.type === 'application/pdf' || /\.pdf$/i.test(file.name) ? (
                             <div className="flex h-16 w-16 items-center justify-center rounded-lg border border-border bg-hover px-1 text-center text-[10px] font-semibold leading-tight text-accent">
                               PDF
@@ -7705,10 +7986,14 @@ function AdminPortal() {
                             /* eslint-disable-next-line @next/next/no-img-element */
                             <img src={URL.createObjectURL(file)} alt="" className="h-16 w-16 rounded-lg border border-border object-cover" />
                           )}
+                          <span className="max-w-full truncate text-center text-[10px] leading-tight text-muted" title={file.name}>
+                            {file.name}
+                          </span>
                           <button
                             type="button"
                             onClick={() => setExpensePhotoFiles((prev) => prev.filter((_, idx) => idx !== i))}
                             className="absolute -right-1 -top-1 rounded-full bg-black/70 px-1.5 text-xs text-foreground"
+                            aria-label={t('common.delete')}
                           >
                             ×
                           </button>
@@ -7801,6 +8086,10 @@ function AdminPortal() {
                                     const photos = expensePhotoUrls(exp);
                                     const needsReceipt =
                                       operationalExpenseRequiresSupportingFile(exp) && photos.length === 0;
+                                    const needsArticle =
+                                      showBudget &&
+                                      !published &&
+                                      expenseNeedsAdminArticleAssignment(exp, budgetCategories);
                                     const open = expenseDetailId === exp.id;
                                     const purpose = exp.title?.trim() || t('admin.expUntitled');
                                     const note = String(exp.opening_notes ?? '').trim();
@@ -7816,6 +8105,11 @@ function AdminPortal() {
                                           {showNote ? (
                                             <div className="mt-0.5 text-xs text-muted">{note}</div>
                                           ) : null}
+                                          {photos.length > 0 ? (
+                                            <div className="mt-1.5">
+                                              <ExpensePhotoStrip urls={photos} size="sm" />
+                                            </div>
+                                          ) : null}
                                           {open && (
                                             <div className="mt-2 space-y-2">
                                               <div className="text-xs text-muted">
@@ -7825,9 +8119,6 @@ function AdminPortal() {
                                                   : ''}
                                                 {opening ? ` · ${t('admin.expOpeningBadgeHint')}` : ''}
                                               </div>
-                                              {photos.length > 0 ? (
-                                                <ExpensePhotoStrip urls={photos} size="sm" />
-                                              ) : null}
                                             </div>
                                           )}
                                         </td>
@@ -7856,6 +8147,12 @@ function AdminPortal() {
                                                     : 'warning'
                                               }
                                             />
+                                            {needsArticle ? (
+                                              <StatusBadge
+                                                label={t('admin.expBudgetCategoryNeedsAssign')}
+                                                tone="warning"
+                                              />
+                                            ) : null}
                                             {needsReceipt ? (
                                               <StatusBadge
                                                 label={t('admin.expReceiptMissing')}
@@ -7936,6 +8233,10 @@ function AdminPortal() {
                               const photos = expensePhotoUrls(exp);
                               const needsReceipt =
                                 operationalExpenseRequiresSupportingFile(exp) && photos.length === 0;
+                              const needsArticle =
+                                showBudget &&
+                                !published &&
+                                expenseNeedsAdminArticleAssignment(exp, budgetCategories);
                               const open = expenseDetailId === exp.id;
                               const purpose = exp.title?.trim() || t('admin.expUntitled');
                               const note = String(exp.opening_notes ?? '').trim();
@@ -7981,6 +8282,12 @@ function AdminPortal() {
                                             : 'warning'
                                       }
                                     />
+                                    {needsArticle ? (
+                                      <StatusBadge
+                                        label={t('admin.expBudgetCategoryNeedsAssign')}
+                                        tone="warning"
+                                      />
+                                    ) : null}
                                     {needsReceipt ? (
                                       <StatusBadge
                                         label={t('admin.expReceiptMissing')}
@@ -8035,16 +8342,14 @@ function AdminPortal() {
                                       </button>
                                     ) : null}
                                   </div>
-                                  {open && (opening || photos.length > 0) ? (
-                                    <div className="mt-2 space-y-2">
-                                      {opening ? (
-                                        <div className="text-xs text-muted">
-                                          {t('admin.expOpeningBadgeHint')}
-                                        </div>
-                                      ) : null}
-                                      {photos.length > 0 ? (
-                                        <ExpensePhotoStrip urls={photos} size="sm" />
-                                      ) : null}
+                                  {photos.length > 0 ? (
+                                    <div className="mt-2">
+                                      <ExpensePhotoStrip urls={photos} size="sm" />
+                                    </div>
+                                  ) : null}
+                                  {open && opening ? (
+                                    <div className="mt-2 text-xs text-muted">
+                                      {t('admin.expOpeningBadgeHint')}
                                     </div>
                                   ) : null}
                                 </div>
@@ -8131,10 +8436,23 @@ function AdminPortal() {
                         value={staffForm.role}
                         onChange={(e) => {
                           const nextRole = e.target.value;
+                          const preset = defaultStaffWorkProfileForRole(nextRole);
                           setStaffForm({
                             ...staffForm,
                             role: nextRole,
                             secondary_roles: staffForm.secondary_roles.filter((r) => r !== nextRole),
+                            ...(preset
+                              ? {
+                                  can_self_claim_requests: preset.can_self_claim_requests,
+                                  can_receive_work_orders: preset.can_receive_work_orders,
+                                  categories:
+                                    editingStaff && staffForm.categories.length > 0
+                                      ? Array.from(
+                                          new Set([...staffForm.categories, ...preset.categories]),
+                                        )
+                                      : [...preset.categories],
+                                }
+                              : {}),
                           });
                         }} required>
                         <option value="" disabled>{t('admin.staffRolePh')}</option>
@@ -8671,14 +8989,14 @@ function AdminPortal() {
             onNavigateSection={(section) => navigateAdminSection(section as AdminSection)}
             personalOnly={isPersonalSettingsRole}
             personalRoleHint={
-              isEngineerRole
-                ? 'engineer'
-                : isGardenerRole
-                  ? 'gardener'
-                  : isCleanerRole
-                    ? 'cleaner'
-                    : isAccountantRole
-                      ? 'accountant'
+              isAccountantPrimary || isAccountantRole
+                ? 'accountant'
+                : isEngineerRole
+                  ? 'engineer'
+                  : isGardenerRole
+                    ? 'gardener'
+                    : isCleanerRole
+                      ? 'cleaner'
                       : 'staff'
             }
             overviewCards={eligibleOverviewCards.map((key) => ({
@@ -9154,6 +9472,7 @@ function AdminPortal() {
       unreadChats: totalUnreadChats,
       newRequests: newRequestsCount,
       pendingExpenses: pendingUkExpenses.length,
+      pendingCleaningOrders: pendingCleaningOrdersCount,
     };
   }
 
@@ -9589,7 +9908,7 @@ function AdminPortal() {
       </main>
       <MobileBottomNav
         items={
-          isEngineerRole
+          (isEngineerRole || isCleanerRole || isGardenerRole) && !isAccountantPrimary
             ? [
                 { key: 'обзор', label: t('admin.overview'), icon: navSectionIcon('обзор') },
                 ...(showMyTasks
@@ -9598,10 +9917,11 @@ function AdminPortal() {
                         key: 'мои_задачи' as const,
                         label: t('admin.myTasks'),
                         icon: navSectionIcon('мои_задачи'),
+                        badge: overviewClaimableCount || undefined,
                       },
                     ]
                   : []),
-                ...(visibleSectionSet.has('показания')
+                ...(isEngineerRole && visibleSectionSet.has('показания')
                   ? [
                       {
                         key: 'показания' as const,
@@ -9610,7 +9930,7 @@ function AdminPortal() {
                       },
                     ]
                   : []),
-                ...(visibleSectionSet.has('интернет')
+                ...(isEngineerRole && visibleSectionSet.has('интернет')
                   ? [
                       {
                         key: 'интернет' as const,
@@ -9618,7 +9938,7 @@ function AdminPortal() {
                         icon: navSectionIcon('интернет'),
                       },
                     ]
-                  : visibleSectionSet.has('мои_расходы')
+                  : isEngineerRole && visibleSectionSet.has('мои_расходы')
                     ? [
                         {
                           key: 'мои_расходы' as const,
@@ -9626,40 +9946,85 @@ function AdminPortal() {
                           icon: navSectionIcon('мои_расходы'),
                         },
                       ]
-                    : []),
+                    : (isCleanerRole || isGardenerRole) && visibleSectionSet.has('мои_расходы')
+                      ? [
+                          {
+                            key: 'мои_расходы' as const,
+                            label: t('admin.myExpenses'),
+                            icon: navSectionIcon('мои_расходы'),
+                          },
+                        ]
+                      : []),
               ]
             : [
                 { key: 'обзор', label: t('admin.overview'), icon: navSectionIcon('обзор') },
-                ...(showChat
-                  ? [
-                      {
-                        key: 'чат' as const,
-                        label: t('account.tabChat'),
-                        icon: navSectionIcon('чат'),
-                        badge: totalUnreadChats || undefined,
-                      },
-                    ]
+                ...(isAccountantPrimary || isAccountantRole
+                  ? financeGroup && financeGroup.items.length > 0
+                    ? [
+                        {
+                          key: '__finance' as const,
+                          label: t('admin.menuFinance'),
+                          icon: navGroupIcon('finance'),
+                          badge: pendingUkExpenses.length || undefined,
+                        },
+                      ]
+                    : []
+                  : [
+                      ...(showChat
+                        ? [
+                            {
+                              key: 'чат' as const,
+                              label: t('account.tabChat'),
+                              icon: navSectionIcon('чат'),
+                              badge: totalUnreadChats || undefined,
+                            },
+                          ]
+                        : []),
+                      ...(showRequests
+                        ? [
+                            {
+                              key: 'заявки' as const,
+                              label: t('admin.requests'),
+                              icon: navSectionIcon('заявки'),
+                              badge: newRequestsCount || undefined,
+                            },
+                          ]
+                        : []),
+                      ...(financeGroup && financeGroup.items.length > 0
+                        ? [
+                            {
+                              key: '__finance' as const,
+                              label: t('admin.menuFinance'),
+                              icon: navGroupIcon('finance'),
+                              badge: pendingUkExpenses.length || undefined,
+                            },
+                          ]
+                        : []),
+                    ]),
+                ...(isAccountantPrimary || isAccountantRole
+                  ? visibleSectionSet.has('расходы')
+                    ? [
+                        {
+                          key: 'расходы' as const,
+                          label: t('admin.expenses'),
+                          icon: navSectionIcon('расходы'),
+                          badge: pendingUkExpenses.length || undefined,
+                        },
+                      ]
+                    : visibleSectionSet.has('квартиры')
+                      ? [
+                          {
+                            key: 'квартиры' as const,
+                            label: t('admin.apartments'),
+                            icon: navSectionIcon('квартиры'),
+                          },
+                        ]
+                      : []
                   : []),
-                ...(showRequests
-                  ? [
-                      {
-                        key: 'заявки' as const,
-                        label: t('admin.requests'),
-                        icon: navSectionIcon('заявки'),
-                        badge: newRequestsCount || undefined,
-                      },
-                    ]
-                  : []),
-                {
-                  key: '__finance',
-                  label: t('admin.menuFinance'),
-                  icon: navGroupIcon('finance'),
-                  badge: pendingUkExpenses.length || undefined,
-                },
               ]
         }
         activeKey={
-          isEngineerRole
+          (isEngineerRole || isCleanerRole || isGardenerRole) && !isAccountantPrimary
             ? activeMenu === 'обзор' ||
               activeMenu === 'мои_задачи' ||
               activeMenu === 'показания' ||
@@ -9667,18 +10032,24 @@ function AdminPortal() {
               activeMenu === 'мои_расходы'
               ? activeMenu
               : '__more'
-            : financeGroup?.items.includes(activeMenu)
+            : financeGroup?.items.includes(activeMenu) && activeMenu !== 'расходы'
               ? '__finance'
-              : activeMenu === 'заявки' || activeMenu === 'чат' || activeMenu === 'обзор'
+              : activeMenu === 'заявки' ||
+                  activeMenu === 'чат' ||
+                  activeMenu === 'обзор' ||
+                  activeMenu === 'расходы' ||
+                  activeMenu === 'квартиры'
                 ? activeMenu
                 : '__more'
         }
         moreActive={
-          isEngineerRole
+          (isEngineerRole || isCleanerRole || isGardenerRole) && !isAccountantPrimary
             ? !['обзор', 'мои_задачи', 'показания', 'интернет', 'мои_расходы'].includes(
                 activeMenu,
               )
-            : !['обзор', 'чат', 'заявки', ...(financeGroup?.items ?? [])].includes(activeMenu)
+            : !['обзор', 'чат', 'заявки', 'расходы', 'квартиры', ...(financeGroup?.items ?? [])].includes(
+                activeMenu,
+              )
         }
         onSelect={(key) => {
           if (key === '__finance') {

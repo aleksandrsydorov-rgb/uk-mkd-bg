@@ -132,9 +132,16 @@ export function OwnerOnboardingScreen() {
   const [props, setProps] = useState<OwnerOnboardingProperty[]>([]);
   const [forms, setForms] = useState<Record<number, PhoneForm>>({});
   const [pdConsent, setPdConsent] = useState(false);
+  const [confirmCorrect, setConfirmCorrect] = useState(false);
+  const [changeNote, setChangeNote] = useState('');
+  const [mustConfirmOnly, setMustConfirmOnly] = useState(false);
 
   const incomplete = useMemo(
     () => props.filter((p) => !p.access_ready && p.invite_accepted),
+    [props],
+  );
+  const needsConfirm = useMemo(
+    () => props.filter((p) => p.access_ready && !p.data_confirmed),
     [props],
   );
 
@@ -145,7 +152,7 @@ export function OwnerOnboardingScreen() {
       setLoading(false);
       return;
     }
-    if (!status.must_complete_profile) {
+    if (!status.must_complete_profile && !status.must_confirm_book_data) {
       if (status.must_accept_terms) {
         router.replace(acceptPath(next));
       } else {
@@ -153,6 +160,7 @@ export function OwnerOnboardingScreen() {
       }
       return;
     }
+    setMustConfirmOnly(Boolean(status.must_confirm_book_data && !status.must_complete_profile));
     setProps(status.properties);
     const nextForms: Record<number, PhoneForm> = {};
     const blockedFields: string[] = [];
@@ -197,45 +205,69 @@ export function OwnerOnboardingScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- locale/next drive reload
   }, [locale, next, router, supabase]);
 
+  async function recordPdConsent(): Promise<boolean> {
+    if (!pdConsent) {
+      setError(t('onboarding.pdConsentRequired'));
+      return false;
+    }
+    const legal = await loadAcceptanceStatus(supabase, locale);
+    if (legal?.privacy) {
+      const recorded = await recordAcknowledgements(supabase, locale, [
+        {
+          action: 'ack_privacy',
+          revision_id: legal.privacy.revision_id,
+          text_id: legal.privacy.text_id,
+        },
+      ]);
+      if (!recorded.ok) {
+        setError(t('onboarding.pdConsentSaveFailed'));
+        return false;
+      }
+      return true;
+    }
+    const { error: metaErr } = await supabase.auth.updateUser({
+      data: {
+        onboarding_pd_consent_at: new Date().toISOString(),
+        onboarding_pd_consent_locale: locale,
+      },
+    });
+    if (metaErr) {
+      setError(t('onboarding.pdConsentSaveFailed'));
+      return false;
+    }
+    return true;
+  }
+
+  async function continueAfterProfile() {
+    const status = await loadOwnerFirstLoginStatus(supabase, locale);
+    if (status?.must_complete_profile) {
+      setError(t('onboarding.stillIncomplete'));
+      await refresh();
+      return;
+    }
+    if (status?.must_confirm_book_data) {
+      setMustConfirmOnly(true);
+      await refresh();
+      return;
+    }
+    if (status?.must_accept_terms) {
+      router.replace(acceptPath(next));
+      return;
+    }
+    if (status?.cabinet_ready) {
+      await markOwnerRegistrationComplete(supabase);
+    }
+    router.replace(next);
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError('');
     try {
-      if (!pdConsent) {
-        setError(t('onboarding.pdConsentRequired'));
+      if (!(await recordPdConsent())) {
         setBusy(false);
         return;
-      }
-
-      // PD consent is separate from portal terms acceptance (accept_terms).
-      // Prefer project privacy acknowledgement when a published revision exists.
-      const legal = await loadAcceptanceStatus(supabase, locale);
-      if (legal?.privacy) {
-        const recorded = await recordAcknowledgements(supabase, locale, [
-          {
-            action: 'ack_privacy',
-            revision_id: legal.privacy.revision_id,
-            text_id: legal.privacy.text_id,
-          },
-        ]);
-        if (!recorded.ok) {
-          setError(t('onboarding.pdConsentSaveFailed'));
-          setBusy(false);
-          return;
-        }
-      } else {
-        const { error: metaErr } = await supabase.auth.updateUser({
-          data: {
-            onboarding_pd_consent_at: new Date().toISOString(),
-            onboarding_pd_consent_locale: locale,
-          },
-        });
-        if (metaErr) {
-          setError(t('onboarding.pdConsentSaveFailed'));
-          setBusy(false);
-          return;
-        }
       }
 
       for (const p of incomplete) {
@@ -269,20 +301,42 @@ export function OwnerOnboardingScreen() {
         });
         if (rpcErr) throw rpcErr;
       }
-      const status = await loadOwnerFirstLoginStatus(supabase, locale);
-      if (status?.must_complete_profile) {
-        setError(t('onboarding.stillIncomplete'));
-        await refresh();
+      await continueAfterProfile();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t('err.save'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfirmData(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      if (!(await recordPdConsent())) {
+        setBusy(false);
         return;
       }
-      if (status?.must_accept_terms) {
-        router.replace(acceptPath(next));
+      const note = changeNote.trim();
+      if (!confirmCorrect && !note) {
+        setError(t('onboarding.confirmOrChangeRequired'));
+        setBusy(false);
         return;
       }
-      if (status?.cabinet_ready) {
-        await markOwnerRegistrationComplete(supabase);
+      if (confirmCorrect && note) {
+        setError(t('onboarding.confirmXorChange'));
+        setBusy(false);
+        return;
       }
-      router.replace(next);
+      for (const p of needsConfirm) {
+        const { error: rpcErr } = await supabase.rpc('owner_confirm_own_book_data' as never, {
+          p_property_id: p.property_id,
+          p_change_note: note || null,
+        } as never);
+        if (rpcErr) throw rpcErr;
+      }
+      await continueAfterProfile();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t('err.save'));
     } finally {
@@ -305,9 +359,11 @@ export function OwnerOnboardingScreen() {
               {t('brand.name')}
             </p>
             <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">
-              {t('onboarding.title')}
+              {mustConfirmOnly ? t('onboarding.confirmTitle') : t('onboarding.title')}
             </h1>
-            <p className="mt-2 text-sm text-secondary">{t('onboarding.lead')}</p>
+            <p className="mt-2 text-sm text-secondary">
+              {mustConfirmOnly ? t('onboarding.confirmLead') : t('onboarding.lead')}
+            </p>
           </div>
         {loading ? <p className="text-sm text-muted">{t('common.loading')}</p> : null}
         {error ? (
@@ -329,6 +385,80 @@ export function OwnerOnboardingScreen() {
                 })}`
               : ''}
           </p>
+        ) : null}
+        {!loading && mustConfirmOnly && needsConfirm.length > 0 ? (
+          <form className="space-y-6" onSubmit={(e) => void handleConfirmData(e)}>
+            {needsConfirm.map((p) => (
+              <section key={p.property_id} className="space-y-3 rounded-xl border border-border bg-background p-4">
+                <h2 className="text-base font-semibold text-foreground">{propertyHeading(p, t)}</h2>
+                <p className="text-xs text-secondary">{t('onboarding.readOnlyHint')}</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label={t('onboarding.apartment')} value={p.apartment_number ?? '—'} readOnly />
+                  <Field label={t('onboarding.section')} value={p.section_code ?? '—'} readOnly />
+                  <Field
+                    label={t('onboarding.share')}
+                    value={p.ownership_share_percent != null ? String(p.ownership_share_percent) : '—'}
+                    readOnly
+                  />
+                  <Field label={t('onboarding.entityKind')} value={entityKindLabel(p.entity_kind, t)} readOnly />
+                  <Field label={t('book.firstName')} value={p.first_name ?? '—'} readOnly />
+                  <Field label={t('book.lastName')} value={p.last_name ?? '—'} readOnly />
+                  <Field label={t('login.emailLabel')} value={p.email ?? '—'} readOnly />
+                  <Field label={t('onboarding.phone')} value={p.phone ?? '—'} readOnly />
+                </div>
+              </section>
+            ))}
+            <label className="flex items-start gap-3 rounded-xl border border-border bg-background px-3 py-3 text-sm text-foreground">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 shrink-0 rounded border-border"
+                checked={confirmCorrect}
+                onChange={(e) => {
+                  setConfirmCorrect(e.target.checked);
+                  if (e.target.checked) setChangeNote('');
+                }}
+              />
+              <span>{t('onboarding.confirmCorrect')}</span>
+            </label>
+            <label className="grid gap-1 text-sm text-secondary">
+              <span>{t('onboarding.changeNoteLabel')}</span>
+              <textarea
+                className="min-h-[5rem] w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
+                value={changeNote}
+                disabled={confirmCorrect}
+                maxLength={4000}
+                placeholder={t('onboarding.changeNotePh')}
+                onChange={(e) => {
+                  setChangeNote(e.target.value);
+                  if (e.target.value.trim()) setConfirmCorrect(false);
+                }}
+              />
+              <span className="text-xs text-muted">{t('onboarding.changeNoteHint')}</span>
+            </label>
+            <label className="flex items-start gap-3 rounded-xl border border-border bg-background px-3 py-3 text-sm text-foreground">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 shrink-0 rounded border-border"
+                checked={pdConsent}
+                onChange={(e) => setPdConsent(e.target.checked)}
+                required
+              />
+              <span>
+                {t('onboarding.pdConsent')}{' '}
+                <Link href="/legal/privacy" className="underline underline-offset-2" target="_blank">
+                  {t('legal.linkPrivacy')}
+                </Link>
+                .
+              </span>
+            </label>
+            <button
+              type="submit"
+              className="inline-flex rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              disabled={busy || !pdConsent || (!confirmCorrect && !changeNote.trim())}
+            >
+              {busy ? t('common.saving') : t('onboarding.confirmContinue')}
+            </button>
+          </form>
         ) : null}
         {!loading && incomplete.length > 0 ? (
           <form className="space-y-6" onSubmit={(e) => void handleSave(e)}>

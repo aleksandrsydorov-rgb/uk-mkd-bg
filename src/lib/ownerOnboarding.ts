@@ -20,6 +20,8 @@ export type OwnerOnboardingProperty = {
   voting_eligible: boolean | null;
   access_ready: boolean;
   invite_accepted: boolean;
+  data_confirmed?: boolean;
+  data_confirmed_at?: string | null;
   clarification?: {
     missing_fields?: string[];
     owner_can_complete?: boolean;
@@ -31,6 +33,8 @@ export type OwnerOnboardingProperty = {
 export type OwnerFirstLoginStatus = {
   email: string;
   must_complete_profile: boolean;
+  /** Access-ready Book data not yet attested on first entry. */
+  must_confirm_book_data: boolean;
   must_accept_terms: boolean;
   cabinet_ready: boolean;
   acceptance: AcceptanceStatus | null;
@@ -67,6 +71,7 @@ function parseOwnerFirstLoginStatus(raw: Record<string, unknown>): OwnerFirstLog
   return {
     email: String(raw.email ?? ''),
     must_complete_profile: Boolean(raw.must_complete_profile),
+    must_confirm_book_data: Boolean(raw.must_confirm_book_data),
     must_accept_terms: Boolean(raw.must_accept_terms),
     cabinet_ready: Boolean(raw.cabinet_ready),
     acceptance: (raw.acceptance as AcceptanceStatus | null) ?? null,
@@ -96,7 +101,7 @@ export async function loadOwnerFirstLoginStatus(
 }
 
 /**
- * Route after auth: profile → terms → intended next.
+ * Route after auth: profile/confirm → terms → intended next.
  * Fail-closed: unknown/null status must NOT skip onboarding/legal — send to onboarding
  * so the user can retry rather than enter the cabinet unverified.
  */
@@ -105,13 +110,18 @@ export function ownerEntryPath(status: OwnerFirstLoginStatus | null, next: strin
   if (!status) {
     return `/account/onboarding?next=${encodeURIComponent(safeNext)}`;
   }
-  if (status.must_complete_profile) {
+  if (status.must_complete_profile || status.must_confirm_book_data) {
     return `/account/onboarding?next=${encodeURIComponent(safeNext)}`;
   }
   if (status.must_accept_terms) {
     return acceptPath(safeNext);
   }
   return safeNext;
+}
+
+export function ownerNeedsOnboarding(status: OwnerFirstLoginStatus | null): boolean {
+  if (!status) return true;
+  return Boolean(status.must_complete_profile || status.must_confirm_book_data);
 }
 
 export function onboardingPath(next: string) {

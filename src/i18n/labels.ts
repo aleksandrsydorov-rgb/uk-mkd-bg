@@ -154,7 +154,10 @@ export function labelCategory(raw: string | null | undefined, t: Translate) {
 export function labelPollCategory(raw: string | null | undefined, t: Translate) {
   if (raw === 'покупка') return t('pollCat.buy');
   if (raw === 'ремонт') return t('pollCat.repair');
-  return t('pollCat.poll');
+  if (raw === 'опрос') return t('pollCat.poll');
+  const value = (raw ?? '').trim();
+  if (!value) return t('pollCat.poll');
+  return value;
 }
 
 export function labelPollStatus(raw: string | null | undefined, t: Translate) {

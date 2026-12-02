@@ -1129,6 +1129,7 @@ export interface Database {
           updated_at: string;
           completed_at: string | null;
           completion_note: string | null;
+          labor_cost_eur: number | null;
           idempotency_key: string | null;
           internet_action: string | null;
           internet_subscription_id: string | null;
@@ -1151,6 +1152,7 @@ export interface Database {
           updated_at?: string;
           completed_at?: string | null;
           completion_note?: string | null;
+          labor_cost_eur?: number | null;
           idempotency_key?: string | null;
           internet_action?: string | null;
           internet_subscription_id?: string | null;
@@ -1173,6 +1175,7 @@ export interface Database {
           updated_at?: string;
           completed_at?: string | null;
           completion_note?: string | null;
+          labor_cost_eur?: number | null;
           idempotency_key?: string | null;
           internet_action?: string | null;
           internet_subscription_id?: string | null;
@@ -1206,6 +1209,7 @@ export interface Database {
           review_note: string | null;
           property_id: number | null;
           common_area: boolean;
+          receipt_absent: boolean;
         };
         Insert: {
           id?: number;
@@ -1233,6 +1237,7 @@ export interface Database {
           review_note?: string | null;
           property_id?: number | null;
           common_area?: boolean;
+          receipt_absent?: boolean;
         };
         Update: {
           id?: number;
@@ -1260,6 +1265,7 @@ export interface Database {
           review_note?: string | null;
           property_id?: number | null;
           common_area?: boolean;
+          receipt_absent?: boolean;
         };
         Relationships: [];
       };
@@ -4960,6 +4966,7 @@ export interface Database {
           p_amount: number;
           p_title: string;
           p_photo_urls?: string[] | null;
+          p_receipt_absent?: boolean | null;
         };
         Returns: Database['public']['Tables']['uk_expenses']['Row'];
       };
@@ -4974,6 +4981,7 @@ export interface Database {
           p_work_order_id?: string | null;
           p_property_id?: number | null;
           p_common_area?: boolean | null;
+          p_receipt_absent?: boolean | null;
         };
         Returns: Database['public']['Tables']['uk_expenses']['Row'];
       };
@@ -4989,6 +4997,7 @@ export interface Database {
           p_work_order_id?: string | null;
           p_property_id?: number | null;
           p_common_area?: boolean | null;
+          p_receipt_absent?: boolean | null;
         };
         Returns: Database['public']['Tables']['uk_expenses']['Row'];
       };
@@ -5276,6 +5285,7 @@ export interface Database {
           requester_phone: string | null;
           completed_at: string | null;
           completion_note: string | null;
+          labor_cost_eur: number | null;
           created_at: string;
           internet_action: string | null;
         }[];
@@ -5431,8 +5441,27 @@ export interface Database {
         }[];
       };
       complete_work_order: {
-        Args: { p_work_order_id: string; p_completion_note?: string | null };
+        Args: {
+          p_work_order_id: string;
+          p_completion_note?: string | null;
+          p_labor_cost_eur?: number | null;
+        };
         Returns: Database['public']['Tables']['work_orders']['Row'];
+      };
+      owner_list_request_work_finance: {
+        Args: { p_request_ids: number[] };
+        Returns: {
+          request_id: number;
+          labor_cost_eur: number | null;
+          work_order_id: string | null;
+          work_order_status: string | null;
+          expense_id: number | null;
+          expense_title: string | null;
+          expense_amount: number | null;
+          expense_status: string | null;
+          receipt_absent: boolean;
+          photo_urls: string[];
+        }[];
       };
       set_utility_information_mode: {
         Args: { p_utility: string; p_mode: string };

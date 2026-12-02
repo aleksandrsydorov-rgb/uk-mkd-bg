@@ -170,7 +170,6 @@ import {
 } from '@/lib/propertyBookApproveIssues';
 import {
   computeOwnerVoteWeightPercent,
-  ownerDocumentedIdealDiverges,
   parseOptionalPercent,
 } from '@/lib/propertyBookVoteWeight';
 import { formatOwnerDateTime } from '@/lib/ownerFormat';
@@ -3243,23 +3242,13 @@ export function AdminPropertyBook({
                 </div>
                 {owners.map((owner, idx) => {
                   const empty = t('book.notSpecified');
-                  const emptyPlural = t('admin.bookNotSpecifiedPlural');
                   const title = ownerDisplayName(owner, `${t('admin.bookOwners')} ${idx + 1}`);
                   const shareFmt =
                     formatIdealPartsPercent(owner.ownership_share_percent, locale) ??
                     displayValue(owner.ownership_share_percent, empty);
-                  const idealRaw = owner.ideal_parts_percent.trim();
-                  const idealFmt =
-                    formatIdealPartsPercent(owner.ideal_parts_percent, locale) ??
-                    displayValue(owner.ideal_parts_percent, emptyPlural);
                   const computedWeight = computeOwnerVoteWeightPercent(
                     parseOptionalPercent(idealParts),
                     parseOptionalPercent(owner.ownership_share_percent),
-                  );
-                  const documentedIdeal = parseOptionalPercent(owner.ideal_parts_percent);
-                  const weightMismatch = ownerDocumentedIdealDiverges(
-                    documentedIdeal,
-                    computedWeight,
                   );
                   const weightFmt =
                     computedWeight != null
@@ -3471,26 +3460,6 @@ export function AdminPropertyBook({
                               </button>
                             ) : null}
                           </div>
-                        </div>
-
-                        <div className="border-t border-border bg-muted/40 px-4 py-2.5 text-sm">
-                          <span className="text-secondary">{t('admin.bookOwnerIdealLine')}</span>
-                          <span className="text-secondary"> — </span>
-                          {weightMismatch && documentedIdeal != null ? (
-                            <span className="font-medium text-foreground">
-                              {t('admin.bookVoteWeightMismatch', {
-                                documented:
-                                  formatIdealPartsPercent(String(documentedIdeal), locale) ??
-                                  String(documentedIdeal),
-                              })}
-                            </span>
-                          ) : idealRaw ? (
-                            <span className="font-medium tabular-nums text-foreground">
-                              {`${idealFmt}\u00a0%`}
-                            </span>
-                          ) : (
-                            <span className="italic text-muted">{emptyPlural}</span>
-                          )}
                         </div>
                       </div>
                     );
@@ -3732,34 +3701,11 @@ export function AdminPropertyBook({
                               <span className="text-[11px] text-muted">
                                 {t('admin.bookShareViaTransfer')}
                               </span>
-                            ) : null}
-                          </label>
-                          <label className="grid gap-1 text-xs text-secondary">
-                            {t('admin.bookOwnerIdeal')}
-                            <input
-                              className={shortFieldClass}
-                              value={owner.ideal_parts_percent}
-                              readOnly={cardApproved}
-                              disabled={cardApproved}
-                              aria-readonly={cardApproved ? 'true' : undefined}
-                              onChange={
-                                cardApproved
-                                  ? undefined
-                                  : (e) =>
-                                      setOwners((prev) =>
-                                        prev.map((o, i) =>
-                                          i === idx
-                                            ? { ...o, ideal_parts_percent: e.target.value }
-                                            : o,
-                                        ),
-                                      )
-                              }
-                            />
-                            <span className="text-[11px] text-muted">
-                              {cardApproved
-                                ? t('admin.bookShareViaTransfer')
-                                : t('admin.bookVoteWeightFormulaHint')}
-                            </span>
+                            ) : (
+                              <span className="text-[11px] text-muted">
+                                {t('admin.bookVoteWeightFormulaHint')}
+                              </span>
+                            )}
                           </label>
                         </div>
 

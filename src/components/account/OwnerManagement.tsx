@@ -41,6 +41,20 @@ type RequestRow = {
   photo_url: string | null;
   created_at: string;
 };
+
+export type RequestWorkExpense = {
+  id: number;
+  title: string | null;
+  amount: number;
+  status: string | null;
+  receiptAbsent: boolean;
+  photoUrls: string[];
+};
+
+export type RequestWorkFinance = {
+  laborCostEur: number | null;
+  expenses: RequestWorkExpense[];
+};
 type AnnouncementRow = {
   id: number;
   title: string | null;
@@ -95,6 +109,7 @@ export function OwnerManagement({
   onTab,
   properties,
   requests,
+  requestWorkFinance = null,
   announcements,
   expenseYears,
   expensesByYear,
@@ -121,6 +136,8 @@ export function OwnerManagement({
   onTab: (tab: ManagementTab) => void;
   properties: Apt[];
   requests: RequestRow[];
+  /** Labor cost + WO expenses for owner request cards (from owner_list_request_work_finance). */
+  requestWorkFinance?: Map<number, RequestWorkFinance> | null;
   announcements: AnnouncementRow[];
   expenseYears: number[];
   expensesByYear: Map<number, { items: ExpenseRow[]; total: number }>;
@@ -291,6 +308,14 @@ export function OwnerManagement({
             shownReqs.map((r) => {
               const apt = properties.find((p) => p.id === r.property_id);
               const open = openReq === r.id;
+              const finance = requestWorkFinance?.get(r.id) ?? null;
+              const labor =
+                finance?.laborCostEur != null && Number.isFinite(Number(finance.laborCostEur))
+                  ? Number(finance.laborCostEur)
+                  : null;
+              const woExpenses = finance?.expenses ?? [];
+              const expenseTotal = woExpenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+              const hasFinance = labor != null || woExpenses.length > 0;
               return (
                 <CompactCard key={r.id}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -309,13 +334,84 @@ export function OwnerManagement({
                   <p className="mt-1 text-xs text-secondary">
                     {t('account.priority')}: {labelPriority(r.priority, t)}
                   </p>
+                  {hasFinance ? (
+                    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-secondary">
+                      {labor != null ? (
+                        <span>
+                          {t('account.reqLaborCost')}:{' '}
+                          <span className="font-semibold tabular-nums text-foreground">
+                            {formatEur(labor)}
+                          </span>
+                        </span>
+                      ) : null}
+                      {woExpenses.length > 0 ? (
+                        <span>
+                          {t('account.reqExpenseTotal')}:{' '}
+                          <span className="font-semibold tabular-nums text-foreground">
+                            {formatEur(expenseTotal)}
+                          </span>
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {open ? (
-                    <div className="mt-3 space-y-2 border-t border-border pt-3 text-sm text-secondary">
+                    <div className="mt-3 space-y-3 border-t border-border pt-3 text-sm text-secondary">
                       <p className="whitespace-pre-wrap">{r.description}</p>
                       {r.photo_url ? (
                         <SignedStorageLink stored={r.photo_url} className="text-accent hover:underline">
                           {t('account.viewPhoto')}
                         </SignedStorageLink>
+                      ) : null}
+                      {hasFinance ? (
+                        <div className="space-y-2 rounded-xl border border-border bg-surface-secondary/40 px-3 py-2.5">
+                          <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
+                            {t('account.reqWorkFinance')}
+                          </p>
+                          {labor != null ? (
+                            <p className="text-sm text-foreground">
+                              {t('account.reqLaborCost')}:{' '}
+                              <span className="font-semibold tabular-nums">{formatEur(labor)}</span>
+                            </p>
+                          ) : null}
+                          {woExpenses.length === 0 ? (
+                            <p className="text-xs text-muted">{t('account.reqNoExpenses')}</p>
+                          ) : (
+                            <ul className="space-y-2">
+                              {woExpenses.map((ex) => {
+                                const photos = expensePhotoUrls({ photo_urls: ex.photoUrls });
+                                return (
+                                  <li
+                                    key={ex.id}
+                                    className="rounded-lg border border-border/70 bg-surface px-2.5 py-2"
+                                  >
+                                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                      <span className="min-w-0 flex-1 text-sm text-foreground">
+                                        {ex.title?.trim() || t('account.reqExpenseItem')}
+                                      </span>
+                                      <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
+                                        {formatEur(Number(ex.amount))}
+                                      </span>
+                                    </div>
+                                    {ex.receiptAbsent ? (
+                                      <p className="mt-1 text-xs text-muted">
+                                        {t('account.reqReceiptAbsent')}
+                                      </p>
+                                    ) : photos.length > 0 ? (
+                                      <div className="mt-2 space-y-1">
+                                        <p className="text-xs text-secondary">
+                                          {photos.some((u) => /\.pdf($|\?)/i.test(u))
+                                            ? t('account.openReceipt')
+                                            : t('account.openPhotos')}
+                                        </p>
+                                        <ExpensePhotoStrip urls={photos} size="sm" />
+                                      </div>
+                                    ) : null}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </div>
                       ) : null}
                     </div>
                   ) : null}

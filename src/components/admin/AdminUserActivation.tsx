@@ -51,6 +51,7 @@ import {
   type UserActivationStatusPresentation,
 } from '@/lib/userActivation';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
+import { AdminOwnerFirstEntryReviews } from '@/components/admin/AdminOwnerFirstEntryReviews';
 
 type PanelTab = 'overview' | 'activation' | 'deactivation';
 
@@ -1262,6 +1263,10 @@ export function AdminUserActivation({
                 renderOverviewDrilldown(overviewMetric)
               ) : (
               <>
+                <AdminOwnerFirstEntryReviews
+                  supabase={supabase}
+                  onOpenBook={onOpenBook}
+                />
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
                   <SummaryMetric
                     icon={Users}

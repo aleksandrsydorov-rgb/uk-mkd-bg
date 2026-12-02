@@ -13,7 +13,8 @@ export type AdminAttentionKind =
   | 'pending_expense'
   | 'support_debt'
   | 'internet_open_task'
-  | 'service_lock_active';
+  | 'service_lock_active'
+  | 'pending_cleaning_order';
 
 export type AdminAttentionTarget = {
   section: AdminNavSection;
@@ -54,6 +55,10 @@ export const ADMIN_ATTENTION_TARGETS: Record<AdminAttentionKind, AdminAttentionT
     section: 'блокировка',
     clearsWhen: 'no active service locks',
   },
+  pending_cleaning_order: {
+    section: 'уборка',
+    clearsWhen: 'cleaning order leaves status pending',
+  },
 };
 
 export type AdminMenuBadgeCounts = {
@@ -62,6 +67,7 @@ export type AdminMenuBadgeCounts = {
   unreadChats: number;
   newRequests: number;
   pendingExpenses: number;
+  pendingCleaningOrders: number;
 };
 
 /** Sidebar leaf badge — polls only on «опросы». */
@@ -80,6 +86,10 @@ export function adminNavBadgeCount(
     [ADMIN_ATTENTION_TARGETS.pending_expense.section]: Math.max(
       0,
       Number(counts.pendingExpenses) || 0,
+    ),
+    [ADMIN_ATTENTION_TARGETS.pending_cleaning_order.section]: Math.max(
+      0,
+      Number(counts.pendingCleaningOrders) || 0,
     ),
   };
   return map[section] ?? 0;

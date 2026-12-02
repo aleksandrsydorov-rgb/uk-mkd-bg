@@ -348,7 +348,12 @@ export default function HomePage() {
         const { loadOwnerFirstLoginLoad, ownerEntryPath } = await import('@/lib/ownerOnboarding');
         const ownerGate = await loadOwnerFirstLoginLoad(supabase, locale);
         if (cancelled) return;
-        if (ownerGate.ok && (ownerGate.status.must_complete_profile || ownerGate.status.must_accept_terms)) {
+        if (
+          ownerGate.ok &&
+          (ownerGate.status.must_complete_profile ||
+            ownerGate.status.must_confirm_book_data ||
+            ownerGate.status.must_accept_terms)
+        ) {
           setCabinetHref(ownerEntryPath(ownerGate.status, '/account'));
           return;
         }
@@ -424,7 +429,12 @@ export default function HomePage() {
       // surface as a login failure.
       const { loadOwnerFirstLoginLoad, ownerEntryPath } = await import('@/lib/ownerOnboarding');
       const ownerGate = await loadOwnerFirstLoginLoad(supabase, locale);
-      if (ownerGate.ok && (ownerGate.status.must_complete_profile || ownerGate.status.must_accept_terms)) {
+      if (
+        ownerGate.ok &&
+        (ownerGate.status.must_complete_profile ||
+          ownerGate.status.must_confirm_book_data ||
+          ownerGate.status.must_accept_terms)
+      ) {
         router.replace(ownerEntryPath(ownerGate.status, '/account'));
         return;
       }

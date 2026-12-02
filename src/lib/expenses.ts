@@ -24,8 +24,28 @@ export function isOpeningExpense(expense: { opening_import?: boolean | null }) {
   return expense.opening_import === true;
 }
 
-export function expensePhotoUrls(expense: { photo_urls?: string[] | null }): string[] {
-  return (expense.photo_urls ?? []).filter(Boolean).slice(0, MAX_EXPENSE_PHOTOS);
+export function expensePhotoUrls(expense: {
+  photo_urls?: string[] | string | null;
+}): string[] {
+  const raw = expense.photo_urls;
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const text = raw.trim();
+    if (text) {
+      try {
+        const parsed = JSON.parse(text) as unknown;
+        list = Array.isArray(parsed) ? parsed : [text];
+      } catch {
+        list = [text];
+      }
+    }
+  }
+  return list
+    .map((u) => String(u ?? '').trim())
+    .filter(Boolean)
+    .slice(0, MAX_EXPENSE_PHOTOS);
 }
 
 /** Images and PDF for operational UK expense receipts. */
@@ -69,8 +89,11 @@ export function validateOperationalExpenseSupportingFiles(args: {
   expense?: { opening_import?: boolean | null } | null;
   existingUrls?: string[] | null;
   newFilesCount?: number;
+  /** Master marked «document missing» — file not required. */
+  receiptAbsent?: boolean;
 }): { ok: true } | { ok: false; errorKey: string } {
   if (!operationalExpenseRequiresSupportingFile(args.expense)) return { ok: true };
+  if (args.receiptAbsent) return { ok: true };
   const n = expenseSupportingFileCount(args);
   if (n < 1) return { ok: false, errorKey: 'admin.expReceiptRequired' };
   if (n > MAX_EXPENSE_PHOTOS) return { ok: false, errorKey: 'admin.expReceiptTooMany' };

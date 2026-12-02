@@ -108,7 +108,7 @@ export function PortalAcceptanceScreen() {
         setError(t('account.gateUnavailable'));
         return;
       }
-      if (ownerGate.status.must_complete_profile) {
+      if (ownerGate.status.must_complete_profile || ownerGate.status.must_confirm_book_data) {
         router.replace(onboardingPath(next));
         return;
       }

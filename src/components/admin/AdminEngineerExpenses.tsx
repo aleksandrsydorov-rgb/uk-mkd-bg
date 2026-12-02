@@ -10,6 +10,8 @@ import {
   EXPENSE_PENDING,
   EXPENSE_RECEIPT_ACCEPT,
   MAX_EXPENSE_PHOTOS,
+  expensePhotoUrls,
+  isExpensePendingReview,
   isExpensePublished,
   isExpenseReturned,
   validateOperationalExpenseSupportingFiles,
@@ -30,11 +32,18 @@ import {
 } from '@/components/admin/AdminUi';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { AppFilePicker } from '@/components/ui/AppFilePicker';
+import { ExpensePhotoStrip } from '@/components/ExpensePhotoStrip';
 import {
   formatPropertyIdentityFromList,
   type PropertyIdentityFields,
 } from '@/lib/propertyIdentity';
-import { isClientExpenseCategory } from '@/lib/budget';
+import {
+  engineerExpenseKindFromCategory,
+  isClientExpenseCategory,
+  isComplexUnassignedCategory,
+  resolveEngineerBudgetCategoryId,
+  type EngineerExpenseKind,
+} from '@/lib/budget';
 
 type UkExpense = Database['public']['Tables']['uk_expenses']['Row'];
 type BudgetCategory = {
@@ -47,7 +56,13 @@ type BudgetCategory = {
   sort_order: number;
   counts_in_complex_budget?: boolean | null;
 };
-type MyWorkOrderOpt = { id: string; title: string; status: string };
+type MyWorkOrderOpt = {
+  id: string;
+  title: string;
+  status: string;
+  target_property_id?: number | null;
+  apartment_number?: string | null;
+};
 
 function statusTone(status: string | null): 'warning' | 'info' | 'success' | 'danger' | 'neutral' {
   if (isExpensePublished({ status })) return 'success';
@@ -93,10 +108,11 @@ export function AdminEngineerExpenses({
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [categoryId, setCategoryId] = useState('');
+  const [expenseKind, setExpenseKind] = useState<EngineerExpenseKind | ''>('');
   const [workOrderId, setWorkOrderId] = useState(initialWorkOrderId ?? '');
   const [propertyId, setPropertyId] = useState('');
   const [commonArea, setCommonArea] = useState(false);
+  const [receiptAbsent, setReceiptAbsent] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [existingUrls, setExistingUrls] = useState<string[]>([]);
 
@@ -177,17 +193,25 @@ export function AdminEngineerExpenses({
     [myOrders, linkedTaskId],
   );
   const canReturnToTask = Boolean(fromTaskHandoff && linkedTaskId && onReturnToTask);
+  /** Request/task always carries the apartment — master must not pick another object. */
+  const taskPropertyId =
+    linkedTask?.target_property_id != null && Number(linkedTask.target_property_id) > 0
+      ? String(linkedTask.target_property_id)
+      : '';
+  const propertyLockedFromTask = Boolean(linkedTaskId && taskPropertyId);
 
-  const selectedCategory = useMemo(
-    () => categories.find((c) => c.id === categoryId) ?? null,
-    [categories, categoryId],
-  );
-  const clientExpenseSelected = isClientExpenseCategory(selectedCategory);
+  const clientExpenseSelected = expenseKind === 'client';
 
   useEffect(() => {
     if (!clientExpenseSelected) return;
     setCommonArea(false);
   }, [clientExpenseSelected]);
+
+  useEffect(() => {
+    if (!propertyLockedFromTask || !taskPropertyId) return;
+    setPropertyId(taskPropertyId);
+    setCommonArea(false);
+  }, [propertyLockedFromTask, taskPropertyId]);
 
   function resetForm() {
     setEditing(null);
@@ -195,10 +219,11 @@ export function AdminEngineerExpenses({
     setDescription('');
     setAmount('');
     setExpenseDate(new Date().toISOString().slice(0, 10));
-    setCategoryId('');
+    setExpenseKind('');
     setWorkOrderId(fromTaskHandoff ? initialWorkOrderId ?? '' : '');
     setPropertyId('');
     setCommonArea(false);
+    setReceiptAbsent(false);
     setFiles([]);
     setExistingUrls([]);
   }
@@ -213,10 +238,11 @@ export function AdminEngineerExpenses({
     setDescription('');
     setAmount('');
     setExpenseDate(new Date().toISOString().slice(0, 10));
-    setCategoryId('');
+    setExpenseKind('');
     setWorkOrderId('');
     setPropertyId('');
     setCommonArea(false);
+    setReceiptAbsent(false);
     setFiles([]);
     setExistingUrls([]);
     setError(null);
@@ -230,10 +256,11 @@ export function AdminEngineerExpenses({
     setDescription('');
     setAmount('');
     setExpenseDate(new Date().toISOString().slice(0, 10));
-    setCategoryId('');
+    setExpenseKind('');
     setWorkOrderId('');
     setPropertyId('');
     setCommonArea(false);
+    setReceiptAbsent(false);
     setFiles([]);
     setExistingUrls([]);
     setShowForm(true);
@@ -241,20 +268,28 @@ export function AdminEngineerExpenses({
     setError(null);
   }
 
-  function startEditReturned(row: UkExpense) {
-    if (!isExpenseReturned(row)) return;
+  function canEngineerEdit(row: UkExpense) {
+    return isExpenseReturned(row) || isExpensePendingReview(row);
+  }
+
+  function startEditExpense(row: UkExpense) {
+    if (!canEngineerEdit(row)) return;
     setEditing(row);
     setTitle(row.title ?? '');
     setDescription(row.description ?? '');
     setAmount(String(row.amount ?? ''));
     setExpenseDate(String(row.expense_date).slice(0, 10));
-    setCategoryId(row.budget_category_id ?? '');
+    const cat = categories.find((c) => c.id === row.budget_category_id) ?? null;
+    setExpenseKind(engineerExpenseKindFromCategory(cat));
     setWorkOrderId(row.work_order_id ?? '');
     setPropertyId(row.property_id != null ? String(row.property_id) : '');
     setCommonArea(row.common_area === true);
+    const absent = Boolean(row.receipt_absent);
+    setReceiptAbsent(absent);
     setFiles([]);
-    setExistingUrls((row.photo_urls ?? []).filter(Boolean));
+    setExistingUrls(absent ? [] : expensePhotoUrls(row));
     setShowForm(true);
+    setFromTaskHandoff(false);
     setOk(null);
     setError(null);
   }
@@ -268,19 +303,25 @@ export function AdminEngineerExpenses({
       setError(t('admin.engExpNeedFields'));
       return;
     }
+    if (expenseKind !== 'client' && expenseKind !== 'complex') {
+      setError(t('admin.engExpNeedKind'));
+      return;
+    }
+    const categoryId = resolveEngineerBudgetCategoryId(expenseKind, categories);
     if (!categoryId) {
       setError(t('admin.engExpNeedArticle'));
       return;
     }
-    const cat = categories.find((c) => c.id === categoryId) ?? null;
-    const isClientExp = isClientExpenseCategory(cat);
-    if (isClientExp && (commonArea || !propertyId)) {
+    const isClientExp = expenseKind === 'client';
+    const lockedProp = propertyLockedFromTask ? taskPropertyId : propertyId;
+    if (isClientExp && (commonArea || !lockedProp)) {
       setError(t('admin.engExpNeedApartmentForClient'));
       return;
     }
     const receiptCheck = validateOperationalExpenseSupportingFiles({
-      existingUrls,
-      newFilesCount: files.length,
+      existingUrls: receiptAbsent ? [] : existingUrls,
+      newFilesCount: receiptAbsent ? 0 : files.length,
+      receiptAbsent,
     });
     if (!receiptCheck.ok) {
       setError(t(receiptCheck.errorKey, { n: String(MAX_EXPENSE_PHOTOS) }));
@@ -289,12 +330,16 @@ export function AdminEngineerExpenses({
     setBusy(true);
     const uploaded: string[] = [];
     try {
-      for (const file of files.slice(0, MAX_EXPENSE_PHOTOS)) {
-        const path = expensePendingReceiptPath(file.name);
-        uploaded.push(await uploadPrivateFile(supabase, EXPENSE_RECEIPTS_BUCKET, path, file));
+      if (!receiptAbsent) {
+        for (const file of files.slice(0, MAX_EXPENSE_PHOTOS)) {
+          const path = expensePendingReceiptPath(file.name);
+          uploaded.push(await uploadPrivateFile(supabase, EXPENSE_RECEIPTS_BUCKET, path, file));
+        }
       }
-      const photoUrls = [...existingUrls, ...uploaded].slice(0, MAX_EXPENSE_PHOTOS);
-      const forceCommon = isClientExp ? false : commonArea;
+      const photoUrls = receiptAbsent
+        ? []
+        : [...existingUrls, ...uploaded].slice(0, MAX_EXPENSE_PHOTOS);
+      const forceCommon = propertyLockedFromTask || isClientExp ? false : commonArea;
       const payload = {
         p_expense_date: expenseDate,
         p_amount: amt,
@@ -303,8 +348,9 @@ export function AdminEngineerExpenses({
         p_photo_urls: photoUrls,
         p_description: description.trim() || null,
         p_work_order_id: workOrderId.trim() || null,
-        p_property_id: forceCommon || !propertyId ? null : Number(propertyId),
+        p_property_id: forceCommon || !lockedProp ? null : Number(lockedProp),
         p_common_area: forceCommon,
+        p_receipt_absent: receiptAbsent,
       };
       if (editing) {
         const { error: rpcErr } = await supabase.rpc('engineer_resubmit_expense', {
@@ -312,7 +358,9 @@ export function AdminEngineerExpenses({
           ...payload,
         });
         if (rpcErr) throw rpcErr;
-        setOk(t('admin.engExpResubmitOk'));
+        setOk(
+          isExpenseReturned(editing) ? t('admin.engExpResubmitOk') : t('admin.engExpEditPendingOk'),
+        );
       } else {
         const { error: rpcErr } = await supabase.rpc('engineer_submit_expense', payload);
         if (rpcErr) throw rpcErr;
@@ -340,7 +388,9 @@ export function AdminEngineerExpenses({
         setError(t('admin.engExpNeedApartmentForClient'));
       } else if (/receipt required/i.test(msg)) {
         setError(t('admin.expReceiptRequired'));
-      } else if (/42501|not allowed|not assigned/i.test(msg)) {
+      } else if (/not editable|not returned|already published/i.test(msg)) {
+        setError(t('admin.engExpNotEditable'));
+      } else if (/42501|not allowed|not assigned|not owner/i.test(msg)) {
         setError(t('admin.errNoAccess'));
       } else {
         setError(ownerVisibleError(err, t('admin.errGeneric')));
@@ -378,7 +428,11 @@ export function AdminEngineerExpenses({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-foreground">
-                {editing ? t('admin.engExpEditReturned') : t('admin.engExpAdd')}
+                {editing
+                  ? isExpenseReturned(editing)
+                    ? t('admin.engExpEditReturned')
+                    : t('admin.engExpEditPending')
+                  : t('admin.engExpAdd')}
               </p>
               {fromTaskHandoff && linkedTask ? (
                 <p className="mt-1 text-sm text-secondary">
@@ -445,26 +499,28 @@ export function AdminEngineerExpenses({
             </label>
           </div>
           <label className="block space-y-1 text-sm">
-            <span className="text-muted">{t('admin.engExpArticle')}</span>
+            <span className="text-muted">{t('admin.engExpKind')}</span>
             <select
               className={adminFieldClass}
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
+              value={expenseKind}
+              onChange={(e) => setExpenseKind(e.target.value as EngineerExpenseKind | '')}
               required
             >
-              <option value="">{t('admin.engExpArticlePick')}</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {categoryLabel(c.id)}
-                  {isClientExpenseCategory(c) ? ` · ${t('admin.engExpOffBudgetMark')}` : ''}
-                </option>
-              ))}
+              <option value="">{t('admin.engExpKindPick')}</option>
+              <option value="client">{t('admin.engExpKindClient')}</option>
+              <option value="complex">{t('admin.engExpKindComplex')}</option>
             </select>
             {clientExpenseSelected ? (
-              <span className="block text-xs text-secondary">{t('admin.engExpClientArticleHint')}</span>
+              <span className="block text-xs text-secondary">
+                {propertyLockedFromTask
+                  ? t('admin.engExpClientArticleHintFromTask')
+                  : t('admin.engExpClientArticleHint')}
+              </span>
+            ) : expenseKind === 'complex' ? (
+              <span className="block text-xs text-secondary">{t('admin.engExpComplexKindHint')}</span>
             ) : null}
           </label>
-          {!clientExpenseSelected ? (
+          {!clientExpenseSelected && !propertyLockedFromTask ? (
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -477,7 +533,15 @@ export function AdminEngineerExpenses({
               <span>{t('admin.engExpCommonArea')}</span>
             </label>
           ) : null}
-          {!commonArea || clientExpenseSelected ? (
+          {propertyLockedFromTask ? (
+            <div className="block space-y-1 text-sm">
+              <span className="text-muted">{t('admin.engExpObject')}</span>
+              <p className={`${adminFieldClass} bg-muted/30 text-foreground`}>
+                {propertyLabel(Number(taskPropertyId))}
+              </p>
+              <span className="block text-xs text-secondary">{t('admin.engExpObjectFromTask')}</span>
+            </div>
+          ) : !commonArea || clientExpenseSelected ? (
             <label className="block space-y-1 text-sm">
               <span className="text-muted">{t('admin.engExpObject')}</span>
               <select
@@ -510,7 +574,15 @@ export function AdminEngineerExpenses({
               <select
                 className={adminFieldClass}
                 value={workOrderId}
-                onChange={(e) => setWorkOrderId(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setWorkOrderId(next);
+                  const wo = myOrders.find((w) => w.id === next);
+                  if (wo?.target_property_id != null && Number(wo.target_property_id) > 0) {
+                    setPropertyId(String(wo.target_property_id));
+                    setCommonArea(false);
+                  }
+                }}
               >
                 <option value="">{t('admin.optional')}</option>
                 {myOrders.map((w) => (
@@ -521,20 +593,49 @@ export function AdminEngineerExpenses({
               </select>
             </label>
           )}
-          <div className="space-y-1 text-sm">
-            {existingUrls.length > 0 ? (
-              <p className="text-xs text-muted">
-                {t('admin.engExpExistingFiles', { n: String(existingUrls.length) })}
-              </p>
-            ) : null}
-            <AppFilePicker
-              label={t('admin.woExpenseReceipt')}
-              files={files}
-              onChange={setFiles}
-              accept={EXPENSE_RECEIPT_ACCEPT}
-              multiple
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={receiptAbsent}
+              onChange={(e) => {
+                setReceiptAbsent(e.target.checked);
+                if (e.target.checked) {
+                  setFiles([]);
+                  setExistingUrls([]);
+                }
+              }}
             />
-          </div>
+            <span>
+              <span className="font-medium text-foreground">{t('admin.engExpReceiptAbsent')}</span>
+              <span className="mt-0.5 block text-xs text-muted">{t('admin.engExpReceiptAbsentHint')}</span>
+            </span>
+          </label>
+          {!receiptAbsent ? (
+            <div className="space-y-2 text-sm">
+              {existingUrls.length > 0 ? (
+                <div className="space-y-1">
+                  <p className="text-xs text-muted">
+                    {t('admin.engExpExistingFiles', { n: String(existingUrls.length) })}
+                  </p>
+                  <ExpensePhotoStrip
+                    urls={existingUrls}
+                    size="md"
+                    onRemoveUrl={(url) =>
+                      setExistingUrls((prev) => prev.filter((u) => u !== url))
+                    }
+                  />
+                </div>
+              ) : null}
+              <AppFilePicker
+                label={t('admin.woExpenseReceipt')}
+                files={files}
+                onChange={setFiles}
+                accept={EXPENSE_RECEIPT_ACCEPT}
+                multiple
+              />
+            </div>
+          ) : null}
           <div className="sticky bottom-0 z-[1] flex flex-wrap justify-end gap-2 border-t border-border bg-surface/95 py-2">
             <AdminSecondaryButton
               type="button"
@@ -546,7 +647,9 @@ export function AdminEngineerExpenses({
               {busy
                 ? t('common.saving')
                 : editing
-                  ? t('admin.engExpResubmit')
+                  ? isExpenseReturned(editing)
+                    ? t('admin.engExpResubmit')
+                    : t('common.save')
                   : canReturnToTask
                     ? t('admin.engExpSaveAndBack')
                     : t('admin.woExpenseSubmit')}
@@ -563,6 +666,8 @@ export function AdminEngineerExpenses({
         <div className="space-y-2">
           {mine.map((row) => {
             const wo = myOrders.find((w) => w.id === row.work_order_id);
+            const photos = row.receipt_absent ? [] : expensePhotoUrls(row);
+            const editable = canEngineerEdit(row);
             return (
               <AdminCard key={row.id} pad className="!p-3 md:!p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -572,8 +677,13 @@ export function AdminEngineerExpenses({
                       <p className="text-sm text-secondary whitespace-pre-wrap">{row.description}</p>
                     ) : null}
                     <p className="text-xs text-muted">
-                      {categoryLabel(row.budget_category_id)} · {formatOwnerDate(row.expense_date, locale)} ·{' '}
-                      {Number(row.amount).toFixed(2)} €
+                      {(() => {
+                        const cat = categories.find((c) => c.id === row.budget_category_id) ?? null;
+                        if (isClientExpenseCategory(cat)) return t('admin.engExpKindClient');
+                        if (isComplexUnassignedCategory(cat)) return t('admin.engExpKindComplex');
+                        return categoryLabel(row.budget_category_id);
+                      })()}{' '}
+                      · {formatOwnerDate(row.expense_date, locale)} · {Number(row.amount).toFixed(2)} €
                     </p>
                     <p className="text-xs text-muted">
                       {isClientExpenseCategory(
@@ -583,12 +693,19 @@ export function AdminEngineerExpenses({
                         : row.common_area
                           ? t('admin.engExpCommonArea')
                           : row.property_id != null
-                            ? `${t('admin.engExpClientBillable')} · ${propertyLabel(row.property_id)}`
+                            ? `${t('admin.engExpObject')} · ${propertyLabel(row.property_id)}`
                             : t('admin.engExpNoObject')}
                       {row.work_order_id
                         ? ` · ${t('admin.engExpLinkedTask')}: ${wo?.title ?? row.work_order_id.slice(0, 8)}`
                         : ''}
                     </p>
+                    {photos.length > 0 ? (
+                      <div className="pt-1">
+                        <ExpensePhotoStrip urls={photos} size="sm" />
+                      </div>
+                    ) : row.receipt_absent ? (
+                      <p className="text-xs text-warning">{t('admin.engExpReceiptAbsent')}</p>
+                    ) : null}
                     {row.review_note && isExpenseReturned(row) ? (
                       <p className="text-sm text-danger">
                         {t('admin.engExpAdminNote')}: {row.review_note}
@@ -597,9 +714,9 @@ export function AdminEngineerExpenses({
                   </div>
                   <div className="flex flex-col items-end gap-2">
                     <StatusBadge label={statusLabel(row.status)} tone={statusTone(row.status)} />
-                    {isExpenseReturned(row) ? (
-                      <AdminSecondaryButton type="button" onClick={() => startEditReturned(row)}>
-                        {t('admin.engExpFix')}
+                    {editable ? (
+                      <AdminSecondaryButton type="button" onClick={() => startEditExpense(row)}>
+                        {isExpenseReturned(row) ? t('admin.engExpFix') : t('common.edit')}
                       </AdminSecondaryButton>
                     ) : null}
                   </div>

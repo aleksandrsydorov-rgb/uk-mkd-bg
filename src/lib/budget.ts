@@ -6,6 +6,14 @@ export type BudgetYearStatus = (typeof BUDGET_YEAR_STATUSES)[number];
 /** Off-budget UK tracking article (client-billable). Not in complex plan/fact. */
 export const CLIENT_EXPENSE_CATEGORY_CODE = 'client_expense';
 
+/**
+ * Placeholder while staff marks «complex expense» and admin assigns a real article on review.
+ * Counts as complex-budget kind for filters; must not be published as-is.
+ */
+export const COMPLEX_UNASSIGNED_CATEGORY_CODE = 'complex_unassigned';
+
+export type EngineerExpenseKind = 'client' | 'complex';
+
 export type BudgetCategory = {
   id: string;
   code: string;
@@ -32,15 +40,55 @@ export function isClientExpenseCategory(
   cat: Pick<BudgetCategory, 'code' | 'counts_in_complex_budget'> | null | undefined,
 ): boolean {
   if (!cat) return false;
+  if (cat.code === COMPLEX_UNASSIGNED_CATEGORY_CODE) return false;
   if (cat.counts_in_complex_budget === false) return true;
   return cat.code === CLIENT_EXPENSE_CATEGORY_CODE;
+}
+
+export function isComplexUnassignedCategory(
+  cat: Pick<BudgetCategory, 'code'> | null | undefined,
+): boolean {
+  return Boolean(cat && cat.code === COMPLEX_UNASSIGNED_CATEGORY_CODE);
+}
+
+/** True when admin still needs to pick a real cost article before publish. */
+export function expenseNeedsAdminArticleAssignment(
+  exp: { budget_category_id?: string | null },
+  categories: Array<Pick<BudgetCategory, 'id' | 'code'>> | null | undefined,
+): boolean {
+  if (!exp.budget_category_id) return true;
+  if (!categories) return false;
+  const cat = categories.find((c) => c.id === exp.budget_category_id);
+  return !cat || isComplexUnassignedCategory(cat);
+}
+
+export function engineerExpenseKindFromCategory(
+  cat: Pick<BudgetCategory, 'code' | 'counts_in_complex_budget'> | null | undefined,
+): EngineerExpenseKind {
+  return isClientExpenseCategory(cat) ? 'client' : 'complex';
+}
+
+export function resolveEngineerBudgetCategoryId(
+  kind: EngineerExpenseKind,
+  categories: Array<Pick<BudgetCategory, 'id' | 'code' | 'active'>>,
+): string | null {
+  const code = kind === 'client' ? CLIENT_EXPENSE_CATEGORY_CODE : COMPLEX_UNASSIGNED_CATEGORY_CODE;
+  const row = categories.find((c) => c.code === code && c.active !== false);
+  return row?.id ?? null;
 }
 
 /** Categories that belong on the complex budget plan / execution screens. */
 export function complexBudgetCategories<T extends Pick<BudgetCategory, 'counts_in_complex_budget' | 'code'>>(
   categories: T[],
 ): T[] {
-  return categories.filter((c) => !isClientExpenseCategory(c));
+  return categories.filter((c) => !isClientExpenseCategory(c) && !isComplexUnassignedCategory(c));
+}
+
+/** Articles an admin may assign on review (excludes engineer placeholders). */
+export function adminAssignableBudgetCategories<
+  T extends Pick<BudgetCategory, 'counts_in_complex_budget' | 'code'>,
+>(categories: T[]): T[] {
+  return categories.filter((c) => !isComplexUnassignedCategory(c));
 }
 
 /** Locale-aware group label from catalog fields (stored names, not auto-translated). */

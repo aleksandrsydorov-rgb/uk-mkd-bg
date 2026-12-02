@@ -84,7 +84,11 @@ import {
   type InternetTariffView,
 } from '@/components/account/OwnerFinanceTariffs';
 import { OwnerOverview } from '@/components/account/OwnerOverview';
-import { OwnerManagement, type ManagementTab } from '@/components/account/OwnerManagement';
+import {
+  OwnerManagement,
+  type ManagementTab,
+  type RequestWorkFinance,
+} from '@/components/account/OwnerManagement';
 import { OwnerBudget } from '@/components/account/OwnerBudget';
 import { OwnerPolls } from '@/components/account/OwnerPolls';
 import { OwnerApartment, type AptTab } from '@/components/account/OwnerApartment';
@@ -272,6 +276,9 @@ function AccountPageInner() {
     [properties, selectedPropertyId]
   );
   const [requests, setRequests] = useState<Request[]>([]);
+  const [requestWorkFinance, setRequestWorkFinance] = useState<Map<number, RequestWorkFinance>>(
+    () => new Map(),
+  );
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [ukExpenses, setUkExpenses] = useState<UkExpense[]>([]);
   const [supportRate, setSupportRate] = useState<number | null>(null);
@@ -606,6 +613,7 @@ function AccountPageInner() {
     setElectricityMode(DEFAULT_ELECTRICITY_MODE);
     setWaterMode(DEFAULT_WATER_MODE);
     setRequests([]);
+    setRequestWorkFinance(new Map());
     setAnnouncements([]);
     setUkExpenses([]);
     setPolls([]);
@@ -703,6 +711,66 @@ function AccountPageInner() {
     redirectAfterVerifiedLogout('/');
   }
 
+  async function refreshRequestWorkFinance(nextRequests: Request[]) {
+    const reqIds = nextRequests.map((r) => r.id).filter((id) => Number.isFinite(id));
+    if (reqIds.length === 0) {
+      setRequestWorkFinance(new Map());
+      return;
+    }
+    const { data: finData, error: finErr } = await supabase.rpc('owner_list_request_work_finance', {
+      p_request_ids: reqIds,
+    });
+    if (finErr) {
+      if (!isMissingRelation(finErr, 'owner_list_request_work_finance')) {
+        console.warn('owner_list_request_work_finance', finErr.message);
+      }
+      setRequestWorkFinance(new Map());
+      return;
+    }
+    const map = new Map<number, RequestWorkFinance>();
+    for (const row of (finData as Array<{
+      request_id: number;
+      labor_cost_eur: number | null;
+      expense_id: number | null;
+      expense_title: string | null;
+      expense_amount: number | null;
+      expense_status: string | null;
+      receipt_absent: boolean | null;
+      photo_urls: string[] | null;
+    }> | null) ?? []) {
+      const rid = Number(row.request_id);
+      if (!Number.isFinite(rid)) continue;
+      let entry = map.get(rid);
+      if (!entry) {
+        entry = {
+          laborCostEur:
+            row.labor_cost_eur != null && Number.isFinite(Number(row.labor_cost_eur))
+              ? Number(row.labor_cost_eur)
+              : null,
+          expenses: [],
+        };
+        map.set(rid, entry);
+      } else if (
+        entry.laborCostEur == null &&
+        row.labor_cost_eur != null &&
+        Number.isFinite(Number(row.labor_cost_eur))
+      ) {
+        entry.laborCostEur = Number(row.labor_cost_eur);
+      }
+      if (row.expense_id != null) {
+        entry.expenses.push({
+          id: Number(row.expense_id),
+          title: row.expense_title,
+          amount: Number(row.expense_amount ?? 0),
+          status: row.expense_status,
+          receiptAbsent: Boolean(row.receipt_absent),
+          photoUrls: Array.isArray(row.photo_urls) ? row.photo_urls.filter(Boolean) : [],
+        });
+      }
+    }
+    setRequestWorkFinance(map);
+  }
+
   // ===================================================================
   // ЗАГРУЗКА ВСЕХ ДАННЫХ
   // ===================================================================
@@ -734,7 +802,11 @@ function AccountPageInner() {
           setLoading(false);
           return;
         }
-        if (ownerGate.status.must_complete_profile || ownerGate.status.must_accept_terms) {
+        if (
+          ownerGate.status.must_complete_profile ||
+          ownerGate.status.must_confirm_book_data ||
+          ownerGate.status.must_accept_terms
+        ) {
           redirecting = true;
           router.replace(ownerEntryPath(ownerGate.status, returnTo));
           return;
@@ -827,7 +899,9 @@ function AccountPageInner() {
           .in('property_id', ids)
           .order('created_at', { ascending: false });
         if (reqErr) throw reqErr;
-        setRequests(reqData ?? []);
+        const nextRequests = (reqData as Request[] | null) ?? [];
+        setRequests(nextRequests);
+        await refreshRequestWorkFinance(nextRequests);
 
         const { data: annData, error: annErr } = await supabase
           .from('announcements')
@@ -2088,7 +2162,9 @@ function AccountPageInner() {
       .in('property_id', properties.map((p) => p.id))
       .order('created_at', { ascending: false });
     if (reqErr) throw reqErr;
-    setRequests(reqData ?? []);
+    const nextRequests = (reqData as Request[] | null) ?? [];
+    setRequests(nextRequests);
+    await refreshRequestWorkFinance(nextRequests);
   }
 
   async function handleSaveOccupantDetails(e: React.FormEvent) {
@@ -2523,7 +2599,9 @@ function AccountPageInner() {
         .in('property_id', properties.map((p) => p.id))
         .order('created_at', { ascending: false });
       if (reqErr) throw reqErr;
-      setRequests(reqData ?? []);
+      const nextRequests = (reqData as Request[] | null) ?? [];
+      setRequests(nextRequests);
+      await refreshRequestWorkFinance(nextRequests);
       setSubject('');
       setDescription('');
       setCategory('другое');
@@ -3434,6 +3512,7 @@ function AccountPageInner() {
                   }}
                   properties={properties}
                   requests={requests}
+                  requestWorkFinance={requestWorkFinance}
                   announcements={announcements}
                   expenseYears={expenseYears}
                   expensesByYear={expensesByYear}
@@ -3490,6 +3569,9 @@ function AccountPageInner() {
                             <option value="отопление">{t('cat.heating')}</option>
                             <option value="другое">{t('cat.other')}</option>
                           </select>
+                          {category === 'уборка' ? (
+                            <p className="mt-1 text-xs text-secondary">{t('account.reqCatCleaningHint')}</p>
+                          ) : null}
                         </div>
                         <div>
                           <label className="mb-1 block text-sm text-secondary">{t('account.priority')}</label>

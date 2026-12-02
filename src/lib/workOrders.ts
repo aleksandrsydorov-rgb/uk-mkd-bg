@@ -61,6 +61,7 @@ export type MyWorkOrderRow = {
   requester_phone: string | null;
   completed_at: string | null;
   completion_note: string | null;
+  labor_cost_eur?: number | null;
   created_at: string;
   internet_action?: string | null;
 };
@@ -150,6 +151,39 @@ export function isAssignableWorkRole(role?: string | null) {
     role === 'инженер' ||
     role === 'садовник'
   );
+}
+
+/**
+ * Default work-claim profile when choosing a field role in the staff form.
+ * Cleaners must self-claim category `уборка` (common-area cleaning requests).
+ */
+export function defaultStaffWorkProfileForRole(role?: string | null): {
+  can_self_claim_requests: boolean;
+  can_receive_work_orders: boolean;
+  categories: RequestWorkCategory[];
+} | null {
+  if (role === 'уборщик') {
+    return {
+      can_self_claim_requests: true,
+      can_receive_work_orders: true,
+      categories: ['уборка'],
+    };
+  }
+  if (role === 'садовник') {
+    return {
+      can_self_claim_requests: true,
+      can_receive_work_orders: true,
+      categories: ['озеленение'],
+    };
+  }
+  if (role === 'инженер') {
+    return {
+      can_self_claim_requests: true,
+      can_receive_work_orders: true,
+      categories: ['сантехника', 'электрика', 'отопление', 'другое'],
+    };
+  }
+  return null;
 }
 
 export function workOrderClaimErrorKey(message: string): string | null {

@@ -109,6 +109,8 @@ type Props = {
   onError: (message: string) => void;
   /** When opening from attention badge, start on «Ожидает». */
   initialStatusFilter?: 'all' | 'pending' | 'confirmed' | 'cancelled' | 'expired';
+  /** Open Property Book card for the apartment (overlay; does not leave this section). */
+  onOpenBook?: (propertyId: number) => void;
 };
 
 function ownerDisplayName(o: OwnerRow, fallbackEmail: string | null): string {
@@ -137,6 +139,7 @@ export function AdminOwnershipTransfers({
   onChanged,
   onError,
   initialStatusFilter = 'all',
+  onOpenBook,
 }: Props) {
   const { t, locale } = useI18n();
   const { confirm: ask, dialog } = useAppConfirm(t('common.close'));
@@ -727,6 +730,35 @@ export function AdminOwnershipTransfers({
     ...(canManage ? [{ id: 'create', label: t('xfer.tabNewTransfer') }] : []),
   ];
 
+  function openBookCard(propertyId: number) {
+    if (!onOpenBook || !Number.isFinite(propertyId) || propertyId <= 0) return;
+    onOpenBook(propertyId);
+  }
+
+  function renderAptCell(propertyId: number, aptLabel: string, secondary?: string | null) {
+    const canOpen = Boolean(onOpenBook) && propertyId > 0;
+    return (
+      <td className={`${adminTableCellClass} font-medium text-foreground`}>
+        {canOpen ? (
+          <button
+            type="button"
+            className="block max-w-full text-left text-accent hover:underline"
+            onClick={(e) => {
+              e.stopPropagation();
+              openBookCard(propertyId);
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            {aptLabel}
+          </button>
+        ) : (
+          <div>{aptLabel}</div>
+        )}
+        {secondary ? <div className="text-xs text-muted">{secondary}</div> : null}
+      </td>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {dialog}
@@ -826,10 +858,7 @@ export function AdminOwnershipTransfers({
                               }
                             }}
                           >
-                            <td className={`${adminTableCellClass} font-medium text-foreground`}>
-                              <div>{aptLabel}</div>
-                              <div className="text-xs text-muted">{applicant}</div>
-                            </td>
+                            {renderAptCell(ch.property_id, aptLabel, applicant)}
                             <td className={adminTableCellClass}>
                               <div className="mb-1">
                                 <StatusBadge tone="info" label={t('xfer.kindOwnership')} />
@@ -882,14 +911,13 @@ export function AdminOwnershipTransfers({
                             }
                           }}
                         >
-                          <td className={`${adminTableCellClass} font-medium text-foreground`}>
-                            <div>{aptLabel}</div>
-                            {owner ? (
-                              <div className="text-xs text-muted">
-                                {ownerDisplayName(owner, ch.old_email || ch.new_email)}
-                              </div>
-                            ) : null}
-                          </td>
+                          {renderAptCell(
+                            ch.property_id,
+                            aptLabel,
+                            owner
+                              ? ownerDisplayName(owner, ch.old_email || ch.new_email)
+                              : null,
+                          )}
                           <td className={adminTableCellClass}>
                             <div className="mb-1">
                               <StatusBadge tone="neutral" label={t('xfer.kindAccessEmail')} />
@@ -1060,9 +1088,19 @@ export function AdminOwnershipTransfers({
               <span className="text-secondary">{t('admin.aptLabel')}: </span>
               {(() => {
                 const prop = properties.find((p) => p.id === detailOwnership.property_id);
-                return prop
+                const label = prop
                   ? formatPropertyIdentity(prop, t)
                   : propertyLabel(detailOwnership.property_id);
+                if (!onOpenBook) return label;
+                return (
+                  <button
+                    type="button"
+                    className="text-accent hover:underline"
+                    onClick={() => openBookCard(detailOwnership.property_id)}
+                  >
+                    {label}
+                  </button>
+                );
               })()}
             </p>
             <p>
@@ -1107,9 +1145,19 @@ export function AdminOwnershipTransfers({
               <span className="text-secondary">{t('admin.aptLabel')}: </span>
               {(() => {
                 const prop = properties.find((p) => p.id === detailAccess.property_id);
-                return prop
+                const label = prop
                   ? formatPropertyIdentity(prop, t)
                   : propertyLabel(detailAccess.property_id);
+                if (!onOpenBook) return label;
+                return (
+                  <button
+                    type="button"
+                    className="text-accent hover:underline"
+                    onClick={() => openBookCard(detailAccess.property_id)}
+                  >
+                    {label}
+                  </button>
+                );
               })()}
             </p>
             <p>

@@ -145,11 +145,33 @@ export function announcementAttachmentPath(announcementId: number, fileName: str
   return `announcements/${announcementId}/${objectFileName(fileName)}`;
 }
 
-export function bucketForStoredPath(stored: string | null | undefined) {
-  const path = stored?.trim() ?? '';
+/** Strip accidental `bucket/` prefix; returns object path used by Storage APIs. */
+export function normalizeStoredObjectPath(stored: string | null | undefined): string {
+  let path = stored?.trim() ?? '';
   if (!path || path.includes('..') || path.startsWith('http://') || path.startsWith('https://')) {
-    return null;
+    return '';
   }
+  for (const bucket of [
+    EXPENSE_RECEIPTS_BUCKET,
+    REQUEST_PHOTOS_BUCKET,
+    CHAT_FILES_BUCKET,
+    POLL_IMAGES_BUCKET,
+    COMPLEX_BRANDING_BUCKET,
+    ANNOUNCEMENT_ATTACHMENTS_BUCKET,
+    INVENTORY_DOCUMENTS_BUCKET,
+  ]) {
+    const prefix = `${bucket}/`;
+    if (path.startsWith(prefix)) {
+      path = path.slice(prefix.length);
+      break;
+    }
+  }
+  return path;
+}
+
+export function bucketForStoredPath(stored: string | null | undefined) {
+  const path = normalizeStoredObjectPath(stored);
+  if (!path) return null;
   const file = path.split('/').pop() ?? '';
   if (!UUID_FILE.test(file)) return null;
   if (/^requests\/[0-9]+\//.test(path)) return REQUEST_PHOTOS_BUCKET;

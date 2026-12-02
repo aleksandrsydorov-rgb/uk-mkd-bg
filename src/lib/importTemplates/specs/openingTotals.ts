@@ -68,7 +68,7 @@ export const OPENING_TOTALS_IMPORT_SPEC: ImportTemplateSpec = {
         bg: 'Име на статията от записания бюджет (вече попълнено). Не го променяйте, освен ако има уточнение в скоби за едноименни статии.',
         en: 'Article name from the saved budget (prefilled). Do not change it unless a parenthetical note disambiguates same-named articles.',
       },
-      example: 'Уборка',
+      example: 'Клининг',
     },
     {
       key: 'amount',

@@ -12,8 +12,10 @@ import {
 import {
   canAccessGuardWorkplace,
   canAccessUkWorkplace,
+  primaryUkStaffRole,
   resolveAccess,
 } from '@/lib/access';
+import { labelStaffCabinet, labelStaffRole } from '@/i18n/labels';
 import { normalizeEmail } from '@/lib/email';
 import { useI18n } from '@/i18n/I18nProvider';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
@@ -64,7 +66,8 @@ function GuardCabinetInner() {
   const [hasOwnerCabinet, setHasOwnerCabinet] = useState(false);
   const [hasUkWorkplace, setHasUkWorkplace] = useState(false);
   const [staffName, setStaffName] = useState('');
-  const [staffRolesLabel, setStaffRolesLabel] = useState('');
+  const [staffRoles, setStaffRoles] = useState<string[]>([]);
+  const [ukWorkplaceRole, setUkWorkplaceRole] = useState<string | null>(null);
   const [posts, setPosts] = useState<SecurityPostOption[]>([]);
   const [shift, setShift] = useState<GuardShiftView | null>(null);
   const [queue, setQueue] = useState<GuardQueueRow[]>([]);
@@ -164,7 +167,8 @@ function GuardCabinetInner() {
         ]
           .map((r) => String(r ?? '').trim())
           .filter(Boolean);
-        setStaffRolesLabel(Array.from(new Set(roles)).join(' · '));
+        setStaffRoles(Array.from(new Set(roles)));
+        setUkWorkplaceRole(primaryUkStaffRole(access.staff));
         setHasOwnerCabinet(access.isOwner || access.isGuest);
         setHasUkWorkplace(canAccessUkWorkplace(access));
         setAllowed(true);
@@ -523,7 +527,9 @@ function GuardCabinetInner() {
               <p className="text-sm font-semibold">{t('guard.title')}</p>
               <p className="text-xs text-muted">
                 {staffName || t('guard.role')}
-                {staffRolesLabel ? ` · ${staffRolesLabel}` : ''}
+                {staffRoles.length
+                  ? ` · ${staffRoles.map((r) => labelStaffRole(r, t)).join(' · ')}`
+                  : ''}
               </p>
             </div>
           </div>
@@ -532,15 +538,15 @@ function GuardCabinetInner() {
             {hasUkWorkplace ? (
               <Link
                 href="/admin"
-                className="min-h-10 rounded-lg border border-accent/25 bg-accent-bg px-3 text-sm text-accent"
+                className="inline-flex min-h-10 items-center justify-center rounded-lg border border-accent/25 bg-accent-bg px-3 text-sm text-accent"
               >
-                {t('admin.navStaffWorkplace')}
+                {labelStaffCabinet(ukWorkplaceRole, t)}
               </Link>
             ) : null}
             {hasOwnerCabinet ? (
               <Link
                 href="/account"
-                className="min-h-10 rounded-lg border border-accent/25 bg-accent-bg px-3 text-sm text-accent"
+                className="inline-flex min-h-10 items-center justify-center rounded-lg border border-accent/25 bg-accent-bg px-3 text-sm text-accent"
               >
                 {t('admin.navOwnerCabinet')}
               </Link>
@@ -548,7 +554,7 @@ function GuardCabinetInner() {
             <button
               type="button"
               onClick={() => setShowSettings((v) => !v)}
-              className="min-h-10 rounded-lg border border-border px-3 text-sm text-secondary"
+              className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-3 text-sm text-secondary"
             >
               {t('guard.settings')}
             </button>
@@ -556,7 +562,7 @@ function GuardCabinetInner() {
               type="button"
               onClick={() => void logout()}
               disabled={logoutBusy}
-              className="min-h-10 rounded-lg border border-border px-3 text-sm text-secondary disabled:opacity-60"
+              className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-3 text-sm text-secondary disabled:opacity-60"
             >
               {logoutBusy ? t('common.loggingOut') : t('common.logout')}
             </button>

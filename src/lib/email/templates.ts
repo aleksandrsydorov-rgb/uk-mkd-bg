@@ -475,14 +475,14 @@ function resolveBuiltinParts(
   if (key.startsWith('cleaning_')) {
     return {
       subject: t(locale, {
-        bg: '{{complex}}: промяна в графика за почистване',
-        ru: '{{complex}}: изменение графика уборки',
+        bg: '{{complex}}: промяна в графика за клининг',
+        ru: '{{complex}}: изменение графика клининга',
         en: '{{complex}}: cleaning schedule change',
       }),
       greeting: greeting(locale),
       body: t(locale, {
-        bg: 'Графикът или назначението на вашата задача за почистване е променено ({{schedule_hint}}). Отворете кабинета за детайли.',
-        ru: 'График или назначение вашей задачи по уборке изменено ({{schedule_hint}}). Подробности — в кабинете.',
+        bg: 'Графикът или назначението на вашата задача за клининг е променено ({{schedule_hint}}). Отворете кабинета за детайли.',
+        ru: 'График или назначение вашей задачи по клинингу изменено ({{schedule_hint}}). Подробности — в кабинете.',
         en: 'Your cleaning task schedule or assignment changed ({{schedule_hint}}). See details in your cabinet.',
       }),
       cta: t(locale, { bg: 'Към задачите', ru: 'К задачам', en: 'Open tasks' }),
@@ -562,9 +562,9 @@ function resolveBuiltinParts(
         en: 'Hello, {{recipient_name}},',
       }),
       body: t(locale, {
-        bg: 'Поканени сте да работите в {{complex}} като {{role_label}}. Натиснете бутона по-долу, задайте парола и отворете работния кабинет.',
-        ru: 'Вас пригласили работать в {{complex}} на должности «{{role_label}}». Нажмите кнопку ниже, задайте пароль и откройте рабочий кабинет.',
-        en: 'You are invited to work at {{complex}} as {{role_label}}. Press the button below, set your password, and open your workplace.',
+        bg: 'Поканени сте да работите в {{complex}} като {{role_label}}. Натиснете бутона по-долу, задайте парола и отворете кабинета на служителя.',
+        ru: 'Вас пригласили работать в {{complex}} на должности «{{role_label}}». Нажмите кнопку ниже, задайте пароль и откройте кабинет сотрудника.',
+        en: 'You are invited to work at {{complex}} as {{role_label}}. Press the button below, set your password, and open your staff cabinet.',
       }),
       cta: t(locale, {
         bg: 'Приеми поканата',

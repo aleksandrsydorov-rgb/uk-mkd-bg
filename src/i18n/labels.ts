@@ -67,6 +67,18 @@ export function labelStaffRole(raw: string | null | undefined, t: Translate) {
   return t('admin.roleUnknown');
 }
 
+/** Role-specific staff cabinet title (Кабинет инженера / охраны / клининга…). */
+export function labelStaffCabinet(raw: string | null | undefined, t: Translate) {
+  const r = (raw ?? '').trim().toLowerCase();
+  if (r === 'администрация') return t('admin.navCabinetAdmin');
+  if (r === 'бухгалтер') return t('admin.navCabinetAccountant');
+  if (r === 'инженер') return t('admin.navCabinetEngineer');
+  if (r === 'уборщик') return t('admin.navCabinetCleaner');
+  if (r === 'садовник') return t('admin.navCabinetGardener');
+  if (r === 'охрана') return t('admin.navCabinetGuard');
+  return t('admin.navStaffWorkplace');
+}
+
 export function labelLedgerKind(kind: string | null | undefined, t: Translate) {
   if (kind === 'charge') return t('admin.kindCharge');
   if (kind === 'payment') return t('admin.kindPayment');

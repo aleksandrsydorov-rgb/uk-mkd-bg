@@ -352,7 +352,9 @@ export function AdminWorkOrders({
       // Cleaning tasks only: notify old/new assignees on real reassignment.
       const isCleaning =
         Boolean(prior?.title?.toLowerCase().includes('уборк')) ||
+        Boolean(prior?.title?.toLowerCase().includes('клининг')) ||
         Boolean(prior?.request_subject?.toLowerCase().includes('уборк')) ||
+        Boolean(prior?.request_subject?.toLowerCase().includes('клининг')) ||
         (await supabase
           .from('cleaning_orders')
           .select('id')

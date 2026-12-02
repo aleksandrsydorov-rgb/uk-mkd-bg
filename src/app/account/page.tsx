@@ -31,6 +31,7 @@ import {
   labelOwnerType,
   labelOccupantKind,
   labelPriority,
+  labelStaffCabinet,
 } from '@/i18n/labels';
 import { OwnerOwnershipPanel } from '@/components/account/OwnerOwnershipPanel';
 import {
@@ -38,6 +39,7 @@ import {
   isGuestOnlyProperty,
   canAccessGuardWorkplace,
   canAccessUkWorkplace,
+  primaryUkStaffRole,
   resolveAccess,
   resolveStaffHome,
   type AccessProfile,
@@ -4040,7 +4042,7 @@ function AccountPageInner() {
                         href="/admin"
                         className="min-w-0 flex-1 text-center text-xs rounded-lg border border-accent/25 bg-accent-bg px-2 py-1.5 text-accent"
                       >
-                        {t('admin.navStaffWorkplace')}
+                        {labelStaffCabinet(primaryUkStaffRole(accessProfile?.staff), t)}
                       </Link>
                     ) : null}
                     {hasGuardWorkplace ? (
@@ -4048,7 +4050,7 @@ function AccountPageInner() {
                         href="/guard"
                         className="min-w-0 flex-1 text-center text-xs rounded-lg border border-accent/25 bg-accent-bg px-2 py-1.5 text-accent"
                       >
-                        {t('admin.navGuardPost')}
+                        {t('admin.navCabinetGuard')}
                       </Link>
                     ) : null}
                   </div>
@@ -4057,7 +4059,9 @@ function AccountPageInner() {
                     href={staffWorkplaceHref}
                     className="text-center text-xs rounded-lg border border-accent/25 bg-accent-bg px-2 py-1.5 text-accent"
                   >
-                    {t('admin.navStaffWorkplace')}
+                    {staffWorkplaceHref === '/guard'
+                      ? t('admin.navCabinetGuard')
+                      : labelStaffCabinet(primaryUkStaffRole(accessProfile?.staff), t)}
                   </Link>
                 ) : null}
                 <button
@@ -4077,7 +4081,7 @@ function AccountPageInner() {
                 <Link
                   href="/admin"
                   className="rounded-lg bg-accent-bg p-1.5 text-accent"
-                  title={t('admin.navStaffWorkplace')}
+                  title={labelStaffCabinet(primaryUkStaffRole(accessProfile?.staff), t)}
                 >
                   {navSectionIcon('настройки')}
                 </Link>
@@ -4086,7 +4090,7 @@ function AccountPageInner() {
                 <Link
                   href="/guard"
                   className="rounded-lg bg-accent-bg p-1.5 text-accent"
-                  title={t('admin.navGuardPost')}
+                  title={t('admin.navCabinetGuard')}
                 >
                   {navSectionIcon('охрана')}
                 </Link>
@@ -4095,7 +4099,11 @@ function AccountPageInner() {
                 <Link
                   href={staffWorkplaceHref}
                   className="rounded-lg bg-accent-bg p-1.5 text-accent"
-                  title={t('admin.navStaffWorkplace')}
+                  title={
+                    staffWorkplaceHref === '/guard'
+                      ? t('admin.navCabinetGuard')
+                      : labelStaffCabinet(primaryUkStaffRole(accessProfile?.staff), t)
+                  }
                 >
                   {navSectionIcon('настройки')}
                 </Link>

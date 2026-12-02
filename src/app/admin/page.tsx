@@ -3244,7 +3244,20 @@ function AdminPortal() {
     return (
       <div className="space-y-1">
         {!official ? (
-          <div className="text-[11px] text-warning leading-snug">{t('admin.aptOwnersDraftHint')}</div>
+          canManageCriticalAccess ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openBookForProperty(p);
+              }}
+              className="block w-full text-left text-[11px] font-medium leading-snug text-warning underline decoration-warning/50 underline-offset-2 hover:text-warning/90"
+            >
+              {t('admin.aptOwnersDraftHint')} →
+            </button>
+          ) : (
+            <div className="text-[11px] text-warning leading-snug">{t('admin.aptOwnersDraftHint')}</div>
+          )
         ) : null}
         {owners.map((o) => {
           const name = apartmentBookOwnerDisplayName(o, t('admin.aptOwnerUnnamed'));
@@ -4650,6 +4663,13 @@ function AdminPortal() {
         canRegisterElectricityPayment={showElectricityFinance}
         onRegisterElectricityPayment={() => {
           void openUtilityPaymentFromApartment(detailProperty.id, 'электроэнергия');
+        }}
+        enabledModules={{
+          support_fee: isBuildingModuleEnabled(buildingModules, 'support_fee'),
+          capital_repair: isBuildingModuleEnabled(buildingModules, 'capital_repair'),
+          water: isBuildingModuleEnabled(buildingModules, 'water'),
+          electricity: isBuildingModuleEnabled(buildingModules, 'electricity'),
+          internet: isBuildingModuleEnabled(buildingModules, 'internet'),
         }}
       />
     );
@@ -9450,7 +9470,7 @@ function AdminPortal() {
               {hasGuardWorkplace ? (
                 <Link href="/guard"
                   className="block text-center text-xs rounded-lg border border-accent/25 bg-accent-bg px-2 py-1.5 text-accent">
-                  {t('admin.navGuardPost')}
+                  {t('admin.navCabinetGuard')}
                 </Link>
               ) : null}
               {hasCabinet && (
@@ -9477,7 +9497,7 @@ function AdminPortal() {
           ) : (
             <div className="flex flex-col items-center gap-2">
               {hasGuardWorkplace ? (
-                <Link href="/guard" className="p-1.5 rounded-lg bg-accent-bg text-xs" title={t('admin.navGuardPost')}>🛡️</Link>
+                <Link href="/guard" className="p-1.5 rounded-lg bg-accent-bg text-xs" title={t('admin.navCabinetGuard')}>🛡️</Link>
               ) : null}
               {hasCabinet && (
                 <Link href="/account" className="p-1.5 rounded-lg bg-accent-bg text-xs" title={t('admin.navOwnerCabinet')}>🏠</Link>
@@ -9728,6 +9748,32 @@ function isPetFormDirty(form: typeof EMPTY_PET_FORM) {
   );
 }
 
+type ApartmentCardEnabledModules = {
+  support_fee: boolean;
+  capital_repair: boolean;
+  water: boolean;
+  electricity: boolean;
+  internet: boolean;
+};
+
+function isApartmentCardTabEnabled(
+  tab: ApartmentCardTab,
+  modules: ApartmentCardEnabledModules,
+): boolean {
+  if (tab === 'вода') return modules.water;
+  if (tab === 'электроэнергия') return modules.electricity;
+  if (tab === 'интернет') return modules.internet;
+  if (tab === 'счётчики') return modules.water || modules.electricity;
+  return true;
+}
+
+function resolveApartmentCardTab(
+  tab: ApartmentCardTab,
+  modules: ApartmentCardEnabledModules,
+): ApartmentCardTab {
+  return isApartmentCardTabEnabled(tab, modules) ? tab : 'инфо';
+}
+
 function ApartmentDetailModal({
   property, bookOwners, bookOwnersLoadState, bookOwnersLoadError,
   requests, meterReadings, guests, pets, chatMessages, chatSeenAt,
@@ -9744,6 +9790,13 @@ function ApartmentDetailModal({
   onRegisterWaterPayment,
   canRegisterElectricityPayment = false,
   onRegisterElectricityPayment,
+  enabledModules = {
+    support_fee: true,
+    capital_repair: true,
+    water: true,
+    electricity: true,
+    internet: true,
+  },
 }: {
   property: Property;
   bookOwners: ApartmentBookOwnerRow[];
@@ -9777,6 +9830,8 @@ function ApartmentDetailModal({
   onRegisterWaterPayment?: () => void;
   canRegisterElectricityPayment?: boolean;
   onRegisterElectricityPayment?: () => void;
+  /** Building modules that may appear on this card (off = hidden, no RPC). */
+  enabledModules?: ApartmentCardEnabledModules;
 }) {
   const { t, locale, dateLocale } = useI18n();
   const { confirm, dialog } = useAppConfirm(t('common.close'));
@@ -9787,7 +9842,24 @@ function ApartmentDetailModal({
     formatDate: (iso) => formatOwnerDate(iso, dateLocale),
     openEndedLabel: t('account.occUntilUnknown'),
   });
-  const [activeTab, setActiveTab] = useState<ApartmentCardTab>(parseApartmentCardTab(initialTab));
+  const modSupportFee = enabledModules.support_fee;
+  const modCapital = enabledModules.capital_repair;
+  const modWater = enabledModules.water;
+  const modElectricity = enabledModules.electricity;
+  const modInternet = enabledModules.internet;
+  const modulesGate = useMemo(
+    () => ({
+      support_fee: modSupportFee,
+      capital_repair: modCapital,
+      water: modWater,
+      electricity: modElectricity,
+      internet: modInternet,
+    }),
+    [modSupportFee, modCapital, modWater, modElectricity, modInternet],
+  );
+  const [activeTab, setActiveTab] = useState<ApartmentCardTab>(() =>
+    resolveApartmentCardTab(parseApartmentCardTab(initialTab), modulesGate),
+  );
   const [petForm, setPetForm] = useState({ ...EMPTY_PET_FORM });
   const [petSaving, setPetSaving] = useState(false);
   const [guestForm, setGuestForm] = useState({ ...EMPTY_GUEST_FORM });
@@ -9861,7 +9933,7 @@ function ApartmentDetailModal({
 
   // Reset forms ONLY when the apartment entity changes — never on cardTab URL sync.
   useEffect(() => {
-    setActiveTab(parseApartmentCardTab(initialTab));
+    setActiveTab(resolveApartmentCardTab(parseApartmentCardTab(initialTab), modulesGate));
     setLocalError(null);
     setPetFormAndDirty({ ...EMPTY_PET_FORM });
     setGuestFormAndDirty({ ...EMPTY_GUEST_FORM });
@@ -9882,9 +9954,14 @@ function ApartmentDetailModal({
 
   // External cardTab changes (deep link / Back-Forward) update the tab without remounting the shell.
   useEffect(() => {
-    const parsed = parseApartmentCardTab(initialTab);
+    const parsed = resolveApartmentCardTab(parseApartmentCardTab(initialTab), modulesGate);
     setActiveTab((prev) => (prev === parsed ? prev : parsed));
-  }, [initialTab]);
+  }, [initialTab, modulesGate]);
+
+  // Module toggled off while the matching tab is open → leave that tab.
+  useEffect(() => {
+    setActiveTab((prev) => resolveApartmentCardTab(prev, modulesGate));
+  }, [modulesGate]);
 
   async function confirmDiscardForms(): Promise<boolean> {
     const dirtyNow =
@@ -9909,7 +9986,8 @@ function ApartmentDetailModal({
   }
 
   async function selectTab(tab: ApartmentCardTab) {
-    if (tab === activeTab) return;
+    const next = resolveApartmentCardTab(tab, modulesGate);
+    if (next === activeTab) return;
     const ok = await confirmDiscardForms();
     if (!ok) return;
     if (contentScrollRef.current) {
@@ -9917,11 +9995,11 @@ function ApartmentDetailModal({
     }
     setGuestFormAndDirty({ ...EMPTY_GUEST_FORM });
     setPetFormAndDirty({ ...EMPTY_PET_FORM });
-    setActiveTab(tab);
-    onTabChange?.(tab);
+    setActiveTab(next);
+    onTabChange?.(next);
     requestAnimationFrame(() => {
       if (contentScrollRef.current) {
-        contentScrollRef.current.scrollTop = tabScrollRef.current[tab] ?? 0;
+        contentScrollRef.current.scrollTop = tabScrollRef.current[next] ?? 0;
       }
     });
   }
@@ -10000,7 +10078,20 @@ function ApartmentDetailModal({
         ) : (
           <div className="min-w-0 space-y-3">
             {!bookOwnersOfficial ? (
-              <p className="text-xs text-warning">{t('admin.aptOwnersDraftHint')}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  void (async () => {
+                    const ok = await confirmDiscardForms();
+                    if (!ok) return;
+                    onDirtyChange?.(false);
+                    onOpenBook();
+                  })();
+                }}
+                className="block w-full text-left text-xs font-medium text-warning underline decoration-warning/50 underline-offset-2 hover:text-warning/90"
+              >
+                {t('admin.aptOwnersDraftHint')} →
+              </button>
             ) : null}
             {bookOwners.map((owner, idx) => {
               const name = apartmentBookOwnerDisplayName(owner, t('admin.aptOwnerUnnamed'));
@@ -10028,7 +10119,7 @@ function ApartmentDetailModal({
     );
   }
 
-  // Finance tab: load per-module apartment balances (existing RPCs only).
+  // Finance tab: load balances only for enabled building modules.
   useEffect(() => {
     if (activeTab !== 'финансы') return;
     let cancelled = false;
@@ -10036,28 +10127,48 @@ function ApartmentDetailModal({
     void (async () => {
       const pid = property.id;
       const [capRes, waterRes, elRes, netRes] = await Promise.all([
-        supabase.rpc('get_capital_repair_balance', { p_property_id: pid }),
-        supabase.rpc('get_water_balance', { p_property_id: pid }),
-        supabase.rpc('get_electricity_balance', { p_property_id: pid }),
-        supabase.rpc('get_internet_balance', { p_property_id: pid }),
+        modulesGate.capital_repair
+          ? supabase.rpc('get_capital_repair_balance', { p_property_id: pid })
+          : Promise.resolve({ data: null, error: null }),
+        modulesGate.water
+          ? supabase.rpc('get_water_balance', { p_property_id: pid })
+          : Promise.resolve({ data: null, error: null }),
+        modulesGate.electricity
+          ? supabase.rpc('get_electricity_balance', { p_property_id: pid })
+          : Promise.resolve({ data: null, error: null }),
+        modulesGate.internet
+          ? supabase.rpc('get_internet_balance', { p_property_id: pid })
+          : Promise.resolve({ data: null, error: null }),
       ]);
       if (cancelled) return;
       setFinanceBalances({
         status: 'ready',
-        capital: capRes.error ? null : parseUtilityBalanceRpcRow(capRes.data),
-        water: waterRes.error ? null : parseUtilityBalanceRpcRow(waterRes.data),
-        electricity: elRes.error ? null : parseUtilityBalanceRpcRow(elRes.data),
-        internet: netRes.error ? null : parseUtilityBalanceRpcRow(netRes.data),
-        capitalOk: !capRes.error,
-        waterOk: !waterRes.error,
-        electricityOk: !elRes.error,
-        internetOk: !netRes.error,
+        capital:
+          modulesGate.capital_repair && !capRes.error
+            ? parseUtilityBalanceRpcRow(capRes.data)
+            : null,
+        water:
+          modulesGate.water && !waterRes.error
+            ? parseUtilityBalanceRpcRow(waterRes.data)
+            : null,
+        electricity:
+          modulesGate.electricity && !elRes.error
+            ? parseUtilityBalanceRpcRow(elRes.data)
+            : null,
+        internet:
+          modulesGate.internet && !netRes.error
+            ? parseUtilityBalanceRpcRow(netRes.data)
+            : null,
+        capitalOk: modulesGate.capital_repair && !capRes.error,
+        waterOk: modulesGate.water && !waterRes.error,
+        electricityOk: modulesGate.electricity && !elRes.error,
+        internetOk: modulesGate.internet && !netRes.error,
       });
     })();
     return () => {
       cancelled = true;
     };
-  }, [activeTab, property.id, supabase]);
+  }, [activeTab, property.id, supabase, modulesGate]);
 
   function formatFinanceMoneyCell(cell: ApartmentFinanceMoneyCell) {
     if (cell.status === 'missing') return '—';
@@ -10274,29 +10385,28 @@ function ApartmentDetailModal({
                 count: guests.length + pets.length || undefined,
               },
               { id: 'финансы', label: t('admin.tabFinance') },
-              // Legacy cardTab=счётчики: keep combined Water+Electricity panel and a matching tab highlight.
-              ...(activeTab === 'счётчики'
+              // Legacy cardTab=счётчики: keep combined panel only while relevant modules are on.
+              ...(activeTab === 'счётчики' && (modulesGate.water || modulesGate.electricity)
                 ? [
                     {
                       id: 'счётчики' as const,
                       label: t('admin.meters'),
                       count:
-                        waterMeterReadings.length + electricityMeterReadings.length || undefined,
+                        (modulesGate.water ? waterMeterReadings.length : 0) +
+                          (modulesGate.electricity ? electricityMeterReadings.length : 0) ||
+                        undefined,
                     },
                   ]
                 : []),
-              {
-                id: 'вода',
-                label: t('admin.tabWater'),
-              },
-              {
-                id: 'электроэнергия',
-                label: t('admin.tabElectricity'),
-              },
-              {
-                id: 'интернет',
-                label: t('admin.tabInternet'),
-              },
+              ...(modulesGate.water
+                ? [{ id: 'вода' as const, label: t('admin.tabWater') }]
+                : []),
+              ...(modulesGate.electricity
+                ? [{ id: 'электроэнергия' as const, label: t('admin.tabElectricity') }]
+                : []),
+              ...(modulesGate.internet
+                ? [{ id: 'интернет' as const, label: t('admin.tabInternet') }]
+                : []),
               {
                 id: 'заявки',
                 label: t('admin.tabRequests'),
@@ -10397,44 +10507,64 @@ function ApartmentDetailModal({
               debt: ApartmentFinanceMoneyCell;
               overpay: ApartmentFinanceMoneyCell;
             }> = [
-              {
-                key: 'support_fee',
-                label: t('admin.supportFee'),
-                debt: sf.debt,
-                overpay: sf.overpay,
-              },
-              {
-                key: 'capital',
-                label: t('account.financeTabCapital'),
-                ...moneyCellsFromUtilityBalance(financeBalances.capital, {
-                  loaded: modulesLoaded && financeBalances.capitalOk,
-                  source: 'get_capital_repair_balance',
-                }),
-              },
-              {
-                key: 'water',
-                label: t('admin.water'),
-                ...moneyCellsFromUtilityBalance(financeBalances.water, {
-                  loaded: modulesLoaded && financeBalances.waterOk,
-                  source: 'get_water_balance',
-                }),
-              },
-              {
-                key: 'electricity',
-                label: t('admin.tabElectricity'),
-                ...moneyCellsFromUtilityBalance(financeBalances.electricity, {
-                  loaded: modulesLoaded && financeBalances.electricityOk,
-                  source: 'get_electricity_balance',
-                }),
-              },
-              {
-                key: 'internet',
-                label: t('admin.tabInternet'),
-                ...moneyCellsFromUtilityBalance(financeBalances.internet, {
-                  loaded: modulesLoaded && financeBalances.internetOk,
-                  source: 'get_internet_balance',
-                }),
-              },
+              ...(modulesGate.support_fee
+                ? [
+                    {
+                      key: 'support_fee' as const,
+                      label: t('admin.supportFee'),
+                      debt: sf.debt,
+                      overpay: sf.overpay,
+                    },
+                  ]
+                : []),
+              ...(modulesGate.capital_repair
+                ? [
+                    {
+                      key: 'capital' as const,
+                      label: t('account.financeTabCapital'),
+                      ...moneyCellsFromUtilityBalance(financeBalances.capital, {
+                        loaded: modulesLoaded && financeBalances.capitalOk,
+                        source: 'get_capital_repair_balance',
+                      }),
+                    },
+                  ]
+                : []),
+              ...(modulesGate.water
+                ? [
+                    {
+                      key: 'water' as const,
+                      label: t('admin.water'),
+                      ...moneyCellsFromUtilityBalance(financeBalances.water, {
+                        loaded: modulesLoaded && financeBalances.waterOk,
+                        source: 'get_water_balance',
+                      }),
+                    },
+                  ]
+                : []),
+              ...(modulesGate.electricity
+                ? [
+                    {
+                      key: 'electricity' as const,
+                      label: t('admin.tabElectricity'),
+                      ...moneyCellsFromUtilityBalance(financeBalances.electricity, {
+                        loaded: modulesLoaded && financeBalances.electricityOk,
+                        source: 'get_electricity_balance',
+                      }),
+                    },
+                  ]
+                : []),
+              ...(modulesGate.internet
+                ? [
+                    {
+                      key: 'internet' as const,
+                      label: t('admin.tabInternet'),
+                      ...moneyCellsFromUtilityBalance(financeBalances.internet, {
+                        loaded: modulesLoaded && financeBalances.internetOk,
+                        source: 'get_internet_balance',
+                      }),
+                    },
+                  ]
+                : []),
             ];
             return (
               <div className={`${adminCardClass} overflow-hidden p-0`}>
@@ -10480,45 +10610,51 @@ function ApartmentDetailModal({
             );
           })()}
 
-          {activeTab === 'вода' && (
+          {activeTab === 'вода' && modulesGate.water ? (
             <AdminWaterApartmentPanel
               supabase={supabase}
               propertyId={property.id}
               canRegisterPayment={canRegisterWaterPayment}
               onRegisterPayment={() => onRegisterWaterPayment?.()}
             />
-          )}
+          ) : null}
 
-          {activeTab === 'электроэнергия' && (
+          {activeTab === 'электроэнергия' && modulesGate.electricity ? (
             <AdminElectricityApartmentPanel
               supabase={supabase}
               propertyId={property.id}
               canRegisterPayment={canRegisterElectricityPayment}
               onRegisterPayment={() => onRegisterElectricityPayment?.()}
             />
-          )}
+          ) : null}
 
-          {activeTab === 'интернет' && (
+          {activeTab === 'интернет' && modulesGate.internet ? (
             <AdminInternetApartmentPanel
               supabase={supabase}
               propertyId={property.id}
               canRegisterPayment={canRegisterInternetPayment}
               onRegisterPayment={() => onRegisterInternetPayment?.()}
             />
-          )}
+          ) : null}
 
-          {activeTab === 'счётчики' && (
+          {activeTab === 'счётчики' && (modulesGate.water || modulesGate.electricity) ? (
             <div className="space-y-6">
-              <section>
-                <h4 className="mb-2 text-sm font-semibold text-foreground">{t('admin.tabWater')}</h4>
-                {renderMeterReadingsTable(waterMeterReadings)}
-              </section>
-              <section>
-                <h4 className="mb-2 text-sm font-semibold text-foreground">{t('admin.tabElectricity')}</h4>
-                {renderMeterReadingsTable(electricityMeterReadings)}
-              </section>
+              {modulesGate.water ? (
+                <section>
+                  <h4 className="mb-2 text-sm font-semibold text-foreground">{t('admin.tabWater')}</h4>
+                  {renderMeterReadingsTable(waterMeterReadings)}
+                </section>
+              ) : null}
+              {modulesGate.electricity ? (
+                <section>
+                  <h4 className="mb-2 text-sm font-semibold text-foreground">
+                    {t('admin.tabElectricity')}
+                  </h4>
+                  {renderMeterReadingsTable(electricityMeterReadings)}
+                </section>
+              ) : null}
             </div>
-          )}
+          ) : null}
 
           {/* ЗАЯВКИ — compact rows → existing request detail */}
           {activeTab === 'заявки' && (

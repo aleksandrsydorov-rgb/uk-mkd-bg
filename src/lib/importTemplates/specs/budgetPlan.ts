@@ -162,7 +162,7 @@ export const BUDGET_PLAN_IMPORT_SPEC: ImportTemplateSpec = {
         bg: 'Име на статията. Собствено или от справочника.',
         en: 'Article name. Your own or from the catalog.',
       },
-      example: 'Уборка',
+      example: 'Клининг',
     },
     {
       key: 'amount',
@@ -204,7 +204,7 @@ export const BUDGET_PLAN_IMPORT_SPEC: ImportTemplateSpec = {
         {
           group: 'Содержание и обслуживание',
           subgroup: '',
-          name: 'Уборка',
+          name: 'Клининг',
           amount: '0',
         },
         {
@@ -216,7 +216,7 @@ export const BUDGET_PLAN_IMPORT_SPEC: ImportTemplateSpec = {
         {
           group: 'Регулярные услуги',
           subgroup: 'Клининг',
-          name: 'Уборка холлов',
+          name: 'Клининг холлов',
           amount: '',
         },
       ],

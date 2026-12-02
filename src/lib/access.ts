@@ -70,6 +70,17 @@ export function canAccessUkWorkplace(access: AccessProfile): boolean {
   );
 }
 
+/** First non-guard staff role used to label the UK workplace cabinet. */
+export function primaryUkStaffRole(
+  staff?: Pick<StaffRecord, 'role' | 'secondary_roles'> | null,
+): string | null {
+  return (
+    staffEffectiveRoles(staff).find(
+      (role) => role !== STAFF_ROLE_GUARD && isAllowedStaffRoleValue(role),
+    ) ?? null
+  );
+}
+
 /** Owner/guest cabinet and/or multiple staff workplaces in one login. */
 export function hasDualCabinetAccess(access: AccessProfile): boolean {
   const ownerSide = access.isOwner || access.isGuest;

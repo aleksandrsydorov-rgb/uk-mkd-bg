@@ -21,6 +21,7 @@ import {
 import { AppFilePicker } from '@/components/ui/AppFilePicker';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { isFinishedRequest } from '@/lib/requests';
+import { CHAT_FILE_ACCEPT } from '@/lib/chatMedia';
 
 export type ManagementTab = 'заявки' | 'объявления' | 'расходы' | 'чат' | 'опросы';
 
@@ -667,10 +668,10 @@ export function OwnerManagement({
             <div className="flex items-end gap-2">
               <AppFilePicker
                 variant="icon"
-                accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+                accept={CHAT_FILE_ACCEPT}
                 disabled={chat.sending}
                 files={chat.file ? [chat.file] : []}
-                aria-label={t('account.attachFile')}
+                aria-label={t('account.chatAttachHint', { size: '25' })}
                 onChange={(picked) => chat.setFile(picked[0] ?? null)}
               />
               <input

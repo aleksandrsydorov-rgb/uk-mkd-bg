@@ -44,6 +44,7 @@ export function AdminElectricityMetersRegister({
   properties,
   canOperate,
   focusMeterId,
+  refreshSignal = 0,
   onOpenMeter,
   listScrollRef,
   hideOwnerSearch = false,
@@ -52,6 +53,7 @@ export function AdminElectricityMetersRegister({
   properties: PropertyOption[];
   canOperate: boolean;
   focusMeterId?: string | null;
+  refreshSignal?: number;
   onOpenMeter: (row: ElectricityMeterRegisterRow, rowEl: HTMLElement | null) => void;
   listScrollRef?: React.MutableRefObject<HTMLDivElement | null>;
   /** Reserved for engineer field workplace — meters search already omits owner. */
@@ -97,7 +99,7 @@ export function AdminElectricityMetersRegister({
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, refreshSignal]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;

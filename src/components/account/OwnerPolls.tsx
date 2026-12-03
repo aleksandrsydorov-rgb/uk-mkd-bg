@@ -6,10 +6,12 @@ import { labelPollCategory, labelPollDecision } from '@/i18n/labels';
 import { PollOptionBars } from '@/components/PollPanel';
 import { PollAttachmentsView } from '@/components/PollAttachments';
 import {
+  findOwnerPollVote,
   isPollAcceptingVotes,
   pollAttachmentList,
   pollDecisionLabel,
   tallyFromAggregates,
+  type OwnerPollBallotParty,
   type Poll,
   type PollOption,
   type PollTallyAggregate,
@@ -37,6 +39,7 @@ export function OwnerPolls({
   pollVotes,
   pollTallies,
   votingPropertyId,
+  votingParty,
   myVoteWeight,
   voteExcluded = false,
   voteExclusionReason = null,
@@ -48,9 +51,14 @@ export function OwnerPolls({
   pollOptions: PollOption[];
   pollVotes: PollVote[];
   pollTallies: PollTallyAggregate[];
-  /** Active apartment in the owner cabinet — votes are per apartment. */
+  /** Active apartment in the owner cabinet. */
   votingPropertyId: number | null;
-  /** Countable ideal-parts weight (% of complex) for this apartment. */
+  /**
+   * Current owner's voting party on that apartment (shared ownership).
+   * Required so «Ваш голос» is this owner's ballot, not a co-owner's.
+   */
+  votingParty: OwnerPollBallotParty | null;
+  /** Countable ideal-parts weight (% of complex) for this owner's share. */
   myVoteWeight: number;
   /** True when this apartment's ballot would not count (missing ideal parts / share). */
   voteExcluded?: boolean;
@@ -111,12 +119,12 @@ export function OwnerPolls({
       ) : (
         sorted.map((poll) => {
           const options = pollOptions.filter((o) => o.poll_id === poll.id).sort((a, b) => a.sort_order - b.sort_order);
-          const myVote =
-            votingPropertyId == null
-              ? undefined
-              : pollVotes.find(
-                  (v) => v.poll_id === poll.id && v.property_id === votingPropertyId,
-                );
+          const party: OwnerPollBallotParty | null =
+            votingParty ??
+            (votingPropertyId != null
+              ? { property_id: votingPropertyId, registry_people_id: null }
+              : null);
+          const myVote = findOwnerPollVote(pollVotes, poll.id, party);
           const open = isPollAcceptingVotes(poll);
           const tally = tallyFromAggregates(options, pollTallies);
           const decision = pollDecisionLabel(poll, tally.accepted);

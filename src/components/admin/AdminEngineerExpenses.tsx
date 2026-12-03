@@ -38,6 +38,7 @@ import {
   type PropertyIdentityFields,
 } from '@/lib/propertyIdentity';
 import {
+  categoryLabel as budgetCategoryLabel,
   engineerExpenseKindFromCategory,
   isClientExpenseCategory,
   isComplexUnassignedCategory,
@@ -121,8 +122,7 @@ export function AdminEngineerExpenses({
       if (!id) return '—';
       const c = categories.find((x) => x.id === id);
       if (!c) return id.slice(0, 8);
-      const loc = locale.startsWith('bg') ? c.name_bg : locale.startsWith('en') ? c.name_en : c.name_ru;
-      return loc || c.name_ru || c.code;
+      return budgetCategoryLabel(c, locale);
     },
     [categories, locale],
   );

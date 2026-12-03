@@ -152,7 +152,7 @@ export function AdminFirstRunInventory({
         setFormError(t('admin.inv6EmptySheet'));
         return;
       }
-      const ctx = await loadInventoryOpeningClassifyContext(supabase);
+      const ctx = await loadInventoryOpeningClassifyContext(supabase, locale);
       const result = classifyInventoryOpeningRows(parsed.rows, ctx);
       setPreview(result);
       setFileName(file.name);

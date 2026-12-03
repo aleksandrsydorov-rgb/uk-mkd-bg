@@ -130,8 +130,8 @@ export function canSetSupportRate(role?: string | null) {
   return isUkAdminRole(role);
 }
 
-/** Only the exact canonical administration role publishes expenses for owners. */
+/** Administration or accountant may publish UK expenses for owners. */
 export function canApproveUkExpenses(role?: string | null) {
-  return canSetSupportRate(role);
+  return isUkAdminRole(role) || isUkAccountantRole(role);
 }
 

@@ -1207,6 +1207,7 @@ export interface Database {
           work_order_id: string | null;
           description: string | null;
           review_note: string | null;
+          approval_note: string | null;
           property_id: number | null;
           common_area: boolean;
           receipt_absent: boolean;
@@ -1235,6 +1236,7 @@ export interface Database {
           work_order_id?: string | null;
           description?: string | null;
           review_note?: string | null;
+          approval_note?: string | null;
           property_id?: number | null;
           common_area?: boolean;
           receipt_absent?: boolean;
@@ -1263,6 +1265,7 @@ export interface Database {
           work_order_id?: string | null;
           description?: string | null;
           review_note?: string | null;
+          approval_note?: string | null;
           property_id?: number | null;
           common_area?: boolean;
           receipt_absent?: boolean;
@@ -6705,6 +6708,30 @@ export interface Database {
           accepted_photo_path: string | null;
           handed_over_photo_path: string | null;
           completion_mode: string | null;
+        }[];
+      };
+      guard_list_shift_history: {
+        Args: Record<string, never>;
+        Returns: {
+          id: string;
+          property_id: number;
+          apartment_number: string;
+          post_id: string;
+          kind: string;
+          status: string;
+          delivery_mode: string | null;
+          guest_name: string | null;
+          expected_at: string | null;
+          courier_name: string | null;
+          delivery_note: string | null;
+          handover_item: string | null;
+          note: string | null;
+          created_at: string;
+          accepted_at: string | null;
+          accepted_photo_path: string | null;
+          handed_over_photo_path: string | null;
+          completion_mode: string | null;
+          handed_over_at: string | null;
         }[];
       };
       guard_mark_seen: {

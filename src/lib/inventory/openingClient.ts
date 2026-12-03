@@ -11,6 +11,7 @@ import type {
   InventoryOpeningClassifyContext,
   InventoryOpeningImportFns,
 } from '@/lib/inventory';
+import { categoryDisplayName } from '@/lib/inventory/admin';
 
 type Untyped = {
   rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{
@@ -33,6 +34,7 @@ function norm(v: string): string {
 
 export async function loadInventoryOpeningClassifyContext(
   client: SupabaseClient<Database>,
+  locale = 'ru',
 ): Promise<InventoryOpeningClassifyContext> {
   const s = sb(client);
   const [cats, locs, units, assets, stock, moves] = await Promise.all([
@@ -66,7 +68,18 @@ export async function loadInventoryOpeningClassifyContext(
     for (const n of [c.name_bg, c.name_ru, c.name_en]) {
       if (n && norm(n)) categoriesByCode.set(norm(n), id);
     }
-    categoryLabelsById.set(id, String(c.name_ru || c.name_bg || c.name_en || c.code || '').trim());
+    categoryLabelsById.set(
+      id,
+      categoryDisplayName(
+        {
+          name_bg: c.name_bg ?? '',
+          name_ru: c.name_ru ?? '',
+          name_en: c.name_en ?? '',
+          code: c.code,
+        },
+        locale,
+      ),
+    );
   }
 
   const locationsByCode = new Map<string, string>();

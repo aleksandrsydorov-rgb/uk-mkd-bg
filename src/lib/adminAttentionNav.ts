@@ -14,7 +14,8 @@ export type AdminAttentionKind =
   | 'support_debt'
   | 'internet_open_task'
   | 'service_lock_active'
-  | 'pending_cleaning_order';
+  | 'pending_cleaning_order'
+  | 'claimable_my_tasks';
 
 export type AdminAttentionTarget = {
   section: AdminNavSection;
@@ -59,6 +60,10 @@ export const ADMIN_ATTENTION_TARGETS: Record<AdminAttentionKind, AdminAttentionT
     section: 'уборка',
     clearsWhen: 'cleaning order leaves status pending',
   },
+  claimable_my_tasks: {
+    section: 'мои_задачи',
+    clearsWhen: 'no claimable requests / system work orders left to accept',
+  },
 };
 
 export type AdminMenuBadgeCounts = {
@@ -68,6 +73,8 @@ export type AdminMenuBadgeCounts = {
   newRequests: number;
   pendingExpenses: number;
   pendingCleaningOrders: number;
+  /** Self-claim pool for «Мои задачи» (requests + system WOs). */
+  claimableMyTasks: number;
 };
 
 /** Sidebar leaf badge — polls only on «опросы». */
@@ -90,6 +97,10 @@ export function adminNavBadgeCount(
     [ADMIN_ATTENTION_TARGETS.pending_cleaning_order.section]: Math.max(
       0,
       Number(counts.pendingCleaningOrders) || 0,
+    ),
+    [ADMIN_ATTENTION_TARGETS.claimable_my_tasks.section]: Math.max(
+      0,
+      Number(counts.claimableMyTasks) || 0,
     ),
   };
   return map[section] ?? 0;

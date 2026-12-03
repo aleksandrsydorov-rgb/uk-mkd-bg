@@ -19,8 +19,6 @@ import {
   adminFormPanelClass,
 } from '@/components/admin/AdminUi';
 import { StatusBadge } from '@/components/account/ownerUi';
-import { WorkOrderThread } from '@/components/admin/AdminMyTasks';
-
 export type EngineerInternetWorkplaceRow = {
   work_order_id: string;
   title: string;
@@ -86,6 +84,7 @@ export function AdminEngineerInternet({
   const [expandedId, setExpandedId] = useState<string | null>(initialExpandedId);
   const [completeId, setCompleteId] = useState<string | null>(null);
   const [completionNote, setCompletionNote] = useState('');
+  const [laborCost, setLaborCost] = useState('');
   const [panel, setPanel] = useState<'queue' | 'mine'>('queue');
 
   const load = useCallback(async () => {
@@ -123,11 +122,17 @@ export function AdminEngineerInternet({
   }, [initialExpandedId]);
 
   const queue = useMemo(
-    () => rows.filter((r) => r.claimable || (r.assigned_to_me && r.wo_status !== 'completed')),
+    () =>
+      rows.filter(
+        (r) =>
+          r.claimable ||
+          (r.wo_status !== 'completed' &&
+            (r.assigned_to_me || r.wo_status === 'open' || r.wo_status === 'in_progress')),
+      ),
     [rows],
   );
   const mine = useMemo(
-    () => rows.filter((r) => r.assigned_to_me),
+    () => rows.filter((r) => r.assigned_to_me && r.wo_status !== 'completed'),
     [rows],
   );
   const visible = panel === 'queue' ? queue : mine;
@@ -167,6 +172,11 @@ export function AdminEngineerInternet({
   async function handleComplete(e: React.FormEvent) {
     e.preventDefault();
     if (!completeId) return;
+    const labor = Number(String(laborCost).replace(',', '.'));
+    if (!Number.isFinite(labor) || labor < 0) {
+      setError(t('admin.woLaborCostRequired'));
+      return;
+    }
     setBusyId(completeId);
     setError(null);
     const woId = completeId;
@@ -175,8 +185,16 @@ export function AdminEngineerInternet({
       const { error: rpcErr } = await supabase.rpc('complete_work_order', {
         p_work_order_id: woId,
         p_completion_note: completionNote.trim() || null,
+        p_labor_cost_eur: labor,
       });
-      if (rpcErr) throw rpcErr;
+      if (rpcErr) {
+        const raw = rpcErr.message || '';
+        if (/labor cost required/i.test(raw)) {
+          setError(t('admin.woLaborCostRequired'));
+          return;
+        }
+        throw rpcErr;
+      }
       const propertyId = Number(row?.property_id ?? 0);
       const internetAction = String(row?.internet_action ?? '').trim();
       if (propertyId > 0 && (internetAction === 'enable' || internetAction === 'disable')) {
@@ -193,6 +211,7 @@ export function AdminEngineerInternet({
       }
       setCompleteId(null);
       setCompletionNote('');
+      setLaborCost('');
       await load();
     } catch (err: unknown) {
       setError(ownerVisibleError(err, t('admin.errGeneric')));
@@ -250,6 +269,18 @@ export function AdminEngineerInternet({
           <p className="mt-1 text-xs text-muted">{t('admin.engineerInternetCompleteHint')}</p>
           <form onSubmit={handleComplete} className="mt-3 space-y-3">
             <label className="grid gap-1 text-sm text-secondary">
+              {t('admin.woLaborCost')}
+              <input
+                className={adminFieldClass}
+                inputMode="decimal"
+                value={laborCost}
+                onChange={(e) => setLaborCost(e.target.value)}
+                placeholder="0"
+                required
+              />
+              <span className="text-xs text-muted">{t('admin.woLaborCostHint')}</span>
+            </label>
+            <label className="grid gap-1 text-sm text-secondary">
               {t('admin.woCompletionNote')}
               <textarea
                 className={adminFieldClass}
@@ -267,6 +298,7 @@ export function AdminEngineerInternet({
                 onClick={() => {
                   setCompleteId(null);
                   setCompletionNote('');
+                  setLaborCost('');
                 }}
               >
                 {t('common.cancel')}
@@ -396,6 +428,7 @@ export function AdminEngineerInternet({
                           onClick={() => {
                             setCompleteId(row.work_order_id);
                             setCompletionNote('');
+                            setLaborCost('');
                           }}
                         >
                           {t('admin.woComplete')}
@@ -413,13 +446,6 @@ export function AdminEngineerInternet({
                       ) : null}
                     </div>
 
-                    {row.assigned_to_me ? (
-                      <WorkOrderThread
-                        supabase={supabase}
-                        workOrderId={row.work_order_id}
-                        locale={locale}
-                      />
-                    ) : null}
                   </div>
                 ) : null}
               </div>

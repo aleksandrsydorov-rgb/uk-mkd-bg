@@ -742,10 +742,19 @@ export function filterPropertyBookListRows(
     if (filters.completeness === 'complete' && !row.book_complete) return false;
     if (filters.completeness === 'incomplete' && row.book_complete) return false;
     if (filters.completeness === 'needs_clarification') {
-      // Amber status only — not “every unapproved card”.
-      if (bookListRowIsFormallyApproved(row)) return false;
-      if (row.book_card_legacy_access === true) return false;
-      if (!bookListRowHasApproveBlockers(row)) return false;
+      const reviewRequired =
+        row.book_review_required === true ||
+        row.clarification?.book_review_required === true ||
+        (row.clarification?.issues ?? []).some(
+          (i) => String((i as { code?: string }).code ?? '') === 'post_transfer_review',
+        );
+      // Post-transfer review counts even if formal approval was still set historically.
+      if (!reviewRequired) {
+        // Amber status only — not “every unapproved card”.
+        if (bookListRowIsFormallyApproved(row)) return false;
+        if (row.book_card_legacy_access === true) return false;
+        if (!bookListRowHasApproveBlockers(row)) return false;
+      }
     }
     if (filters.completeness === 'ready_to_approve') {
       if (row.book_card_legacy_access === true && !bookListRowIsFormallyApproved(row)) {

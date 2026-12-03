@@ -6,6 +6,7 @@
  */
 
 import * as XLSX from 'xlsx';
+import { categoryLabel } from '@/lib/budget';
 import {
   BUDGET_PLAN_IMPORT_SPEC,
   OPENING_TOTALS_IMPORT_SPEC,
@@ -288,11 +289,16 @@ function catalogSubgroupLabel(cat: BudgetCatalogMatch, locale: string): string {
 }
 
 function catalogArticleLabel(cat: BudgetCatalogMatch, locale: string): string {
-  const loc = String(locale || 'ru').toLowerCase();
-  // Never fall back to internal article code in UI.
-  if (loc.startsWith('bg')) return cat.name_bg || cat.name_ru || cat.name_en || '';
-  if (loc.startsWith('en')) return cat.name_en || cat.name_ru || cat.name_bg || '';
-  return cat.name_ru || cat.name_en || cat.name_bg || '';
+  const label = categoryLabel(
+    {
+      name_ru: cat.name_ru,
+      name_en: cat.name_en,
+      name_bg: cat.name_bg,
+      code: cat.code,
+    },
+    locale,
+  );
+  return label === '—' ? '' : label;
 }
 
 function catalogGroupDisplayNames(cat: BudgetCatalogMatch): string[] {

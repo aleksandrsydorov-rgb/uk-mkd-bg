@@ -117,7 +117,11 @@ export type GuardQueueRow = {
   accepted_photo_path?: string | null;
   handed_over_photo_path?: string | null;
   completion_mode?: string | null;
+  handed_over_at?: string | null;
 };
+
+/** Terminal requests during the active shift (same shape as queue + handed_over_at). */
+export type GuardShiftHistoryRow = GuardQueueRow;
 
 /** Parcel sits at the post until the owner collects / is handed it. */
 export function isHoldAtPostFlow(kind: string, deliveryMode?: string | null) {

@@ -4,7 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
-import { isPollAcceptingVotes, type Poll, type PollVote } from '@/lib/polls';
+import {
+  isPollAcceptingVotes,
+  ownerHasVotedOnPoll,
+  type OwnerPollBallotParty,
+  type Poll,
+  type PollVote,
+} from '@/lib/polls';
 import type { FinanceTab, MeterTab } from '@/components/account/OwnerUtilities';
 import type { SupportFeeAssessment } from '@/lib/supportFeeAnnual';
 import { formatEurAmount } from '@/lib/supportFeeAnnual';
@@ -58,6 +64,7 @@ export function OwnerOverview({
   occupancyStatus: _occupancyStatus,
   polls,
   pollVotes,
+  votingParty = null,
   announcements = [],
   openRequestsCount,
   unreadChatCount,
@@ -97,6 +104,8 @@ export function OwnerOverview({
   occupancyStatus: OccupancyStatus;
   polls: Poll[];
   pollVotes: PollVote[];
+  /** Current owner's party on this apartment — shared ownership ballots are per party. */
+  votingParty?: OwnerPollBallotParty | null;
   announcements?: Announcement[];
   openRequestsCount: number;
   unreadChatCount: number;
@@ -285,13 +294,11 @@ export function OwnerOverview({
   }
 
   const activePolls = useMemo(() => polls.filter((p) => isPollAcceptingVotes(p)), [polls]);
-  const unvotedPolls = useMemo(
-    () =>
-      activePolls.filter(
-        (p) => !pollVotes.some((v) => v.poll_id === p.id && v.property_id === property.id),
-      ),
-    [activePolls, pollVotes, property.id],
-  );
+  const unvotedPolls = useMemo(() => {
+    const party: OwnerPollBallotParty =
+      votingParty ?? { property_id: property.id, registry_people_id: null };
+    return activePolls.filter((p) => !ownerHasVotedOnPoll(pollVotes, p.id, party));
+  }, [activePolls, pollVotes, property.id, votingParty]);
 
   const recentAnnouncements = useMemo(() => {
     return [...announcements]

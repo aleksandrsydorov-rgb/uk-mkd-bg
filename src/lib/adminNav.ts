@@ -478,15 +478,26 @@ export function buildRoleNavGroups(
     isAccountant?: boolean;
     /** Primary staff.role is бухгалтер — finance cabinet wins over engineer/cleaner dual. */
     isAccountantPrimary?: boolean;
+    /** Primary staff.role is садовник — gardener workplace wins over engineer secondary. */
+    isGardenerPrimary?: boolean;
+    /** Primary staff.role is инженер. */
+    isEngineerPrimary?: boolean;
+    /** Primary staff.role is уборщик. */
+    isCleanerPrimary?: boolean;
   },
 ): AdminNavGroup[] {
   if (f.isComplexAdmin) return buildAdminNavGroups(f);
-  // Accountant primary: finance is the workplace (even with secondary engineer/cleaner).
-  if (f.isAccountantPrimary || (f.isAccountant && !f.isEngineer && !f.isGardener && !f.isCleaner)) {
+  // Primary role decides the workplace; secondary only fills capability flags elsewhere.
+  if (f.isAccountantPrimary) return buildAccountantNavGroups(f);
+  if (f.isGardenerPrimary) return buildGardenerNavGroups(f);
+  if (f.isEngineerPrimary) return buildEngineerNavGroups(f);
+  if (f.isCleanerPrimary) return buildCleanerNavGroups(f);
+  // Secondary-only UK roles (e.g. primary охрана + secondary садовник via dual entry).
+  if (f.isAccountant && !f.isEngineer && !f.isGardener && !f.isCleaner) {
     return buildAccountantNavGroups(f);
   }
-  if (f.isEngineer) return buildEngineerNavGroups(f);
   if (f.isGardener) return buildGardenerNavGroups(f);
+  if (f.isEngineer) return buildEngineerNavGroups(f);
   if (f.isCleaner) return buildCleanerNavGroups(f);
   if (f.isAccountant) return buildAccountantNavGroups(f);
   return buildStaffNavGroups(f);

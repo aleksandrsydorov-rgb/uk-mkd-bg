@@ -32,6 +32,7 @@ import {
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
+import { AdminModal } from '@/components/admin/AdminModal';
 import { ApartmentCombobox, type ApartmentOption } from '@/components/admin/ApartmentCombobox';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
@@ -39,7 +40,7 @@ import {
   comparePropertyIdentityOrder,
   formatPropertyIdentityFromList,
 } from '@/lib/propertyIdentity';
-import { Shield } from 'lucide-react';
+import { ChevronRight, Shield } from 'lucide-react';
 
 type PropertyOption = ApartmentOption;
 
@@ -81,8 +82,13 @@ export function AdminSecurity({
   const [deliveryMode, setDeliveryMode] = useState<SecurityDeliveryMode>('hold_at_post');
   const [handoverItem, setHandoverItem] = useState<SecurityHandoverItem>('parcel');
   const [note, setNote] = useState('');
+  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
 
   const activePosts = useMemo(() => posts.filter((p) => p.active), [posts]);
+  const selectedRequest = useMemo(
+    () => requests.find((r) => r.id === selectedRequestId) ?? null,
+    [requests, selectedRequestId],
+  );
 
   const kindLabel = useCallback(
     (k: string) => {
@@ -512,7 +518,20 @@ export function AdminSecurity({
                     </thead>
                     <tbody>
                       {requests.map((row) => (
-                        <tr key={row.id} className={adminTableRowClass}>
+                        <tr
+                          key={row.id}
+                          className={`${adminTableRowClass} cursor-pointer focus-visible:bg-hover`}
+                          tabIndex={0}
+                          role="button"
+                          aria-label={t('admin.secOpenRow')}
+                          onClick={() => setSelectedRequestId(row.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedRequestId(row.id);
+                            }
+                          }}
+                        >
                           <td className={adminTableCellClass}>
                             {formatOwnerDateTime(row.created_at, locale)}
                           </td>
@@ -538,7 +557,14 @@ export function AdminSecurity({
                             ) : null}
                           </td>
                           <td className={adminTableCellClass}>
-                            {row.guest_name || row.courier_name || row.note || '—'}
+                            <span className="inline-flex items-center gap-1">
+                              {row.guest_name || row.courier_name || row.note || '—'}
+                              <ChevronRight
+                                className="h-4 w-4 shrink-0 text-muted"
+                                aria-hidden
+                                strokeWidth={1.75}
+                              />
+                            </span>
                           </td>
                         </tr>
                       ))}
@@ -550,6 +576,152 @@ export function AdminSecurity({
           </div>
         )}
       </section>
+
+      <AdminModal
+        open={selectedRequest != null}
+        title={t('admin.secRequestDetail')}
+        onClose={() => setSelectedRequestId(null)}
+        size="lg"
+        footer={
+          <AdminSecondaryButton type="button" onClick={() => setSelectedRequestId(null)}>
+            {t('common.close')}
+          </AdminSecondaryButton>
+        }
+      >
+        {selectedRequest ? (
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-xs text-muted">{t('admin.date')}</dt>
+              <dd className="mt-0.5 font-medium text-foreground">
+                {formatOwnerDateTime(selectedRequest.created_at, locale)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted">{t('admin.status')}</dt>
+              <dd className="mt-0.5">
+                <StatusBadge
+                  label={statusLabel(selectedRequest.status)}
+                  tone={securityStatusTone(selectedRequest.status)}
+                />
+              </dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs text-muted">{t('admin.apartments')}</dt>
+              <dd className="mt-0.5 font-medium text-foreground break-words">
+                {formatPropertyIdentityFromList(
+                  properties,
+                  selectedRequest.property_id,
+                  t,
+                  selectedRequest.apartment_number,
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted">{t('admin.secPost')}</dt>
+              <dd className="mt-0.5 font-medium text-foreground">{selectedRequest.post_name}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted">{t('admin.secKind')}</dt>
+              <dd className="mt-0.5 font-medium text-foreground">
+                {kindLabel(selectedRequest.kind)}
+              </dd>
+            </div>
+            {selectedRequest.kind === 'delivery' && selectedRequest.delivery_mode ? (
+              <div>
+                <dt className="text-xs text-muted">{t('admin.secDeliveryMode')}</dt>
+                <dd className="mt-0.5 font-medium text-foreground">
+                  {t(`admin.secDeliveryMode_${selectedRequest.delivery_mode}`)}
+                </dd>
+              </div>
+            ) : null}
+            {selectedRequest.guest_name ? (
+              <div>
+                <dt className="text-xs text-muted">{t('admin.secGuestName')}</dt>
+                <dd className="mt-0.5 font-medium text-foreground">{selectedRequest.guest_name}</dd>
+              </div>
+            ) : null}
+            {selectedRequest.courier_name ? (
+              <div>
+                <dt className="text-xs text-muted">{t('admin.secCourier')}</dt>
+                <dd className="mt-0.5 font-medium text-foreground">
+                  {selectedRequest.courier_name}
+                </dd>
+              </div>
+            ) : null}
+            {selectedRequest.delivery_note ? (
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-muted">{t('admin.secDeliveryNote')}</dt>
+                <dd className="mt-0.5 whitespace-pre-wrap text-foreground">
+                  {selectedRequest.delivery_note}
+                </dd>
+              </div>
+            ) : null}
+            {selectedRequest.handover_item ? (
+              <div>
+                <dt className="text-xs text-muted">{t('admin.secHandoverItem')}</dt>
+                <dd className="mt-0.5 font-medium text-foreground">
+                  {(() => {
+                    const key = `admin.secHandover_${selectedRequest.handover_item}`;
+                    const label = t(key);
+                    return label === key ? selectedRequest.handover_item : label;
+                  })()}
+                </dd>
+              </div>
+            ) : null}
+            {selectedRequest.expected_at ? (
+              <div>
+                <dt className="text-xs text-muted">{t('admin.secExpectedAt')}</dt>
+                <dd className="mt-0.5 font-medium text-foreground">
+                  {formatOwnerDateTime(selectedRequest.expected_at, locale)}
+                </dd>
+              </div>
+            ) : null}
+            {selectedRequest.note ? (
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-muted">{t('admin.note')}</dt>
+                <dd className="mt-0.5 whitespace-pre-wrap text-foreground">{selectedRequest.note}</dd>
+              </div>
+            ) : null}
+            <div>
+              <dt className="text-xs text-muted">{t('admin.secCreatedBy')}</dt>
+              <dd className="mt-0.5 font-medium text-foreground break-all">
+                {selectedRequest.created_by_role || '—'}
+                {selectedRequest.created_by_email
+                  ? ` · ${selectedRequest.created_by_email}`
+                  : ''}
+              </dd>
+            </div>
+            {selectedRequest.accepted_at ? (
+              <div>
+                <dt className="text-xs text-muted">{t('admin.secAcceptedAt')}</dt>
+                <dd className="mt-0.5 font-medium text-foreground">
+                  {formatOwnerDateTime(selectedRequest.accepted_at, locale)}
+                </dd>
+              </div>
+            ) : null}
+            {selectedRequest.handed_over_at ? (
+              <div>
+                <dt className="text-xs text-muted">{t('admin.secHandedOverAt')}</dt>
+                <dd className="mt-0.5 font-medium text-foreground">
+                  {formatOwnerDateTime(selectedRequest.handed_over_at, locale)}
+                </dd>
+              </div>
+            ) : null}
+            {selectedRequest.completion_mode ? (
+              <div>
+                <dt className="text-xs text-muted">{t('admin.secCompletionMode')}</dt>
+                <dd className="mt-0.5 font-medium text-foreground">
+                  {(() => {
+                    const key = `admin.secCompletion_${selectedRequest.completion_mode}`;
+                    const label = t(key);
+                    return label === key ? selectedRequest.completion_mode : label;
+                  })()}
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+        ) : null}
+      </AdminModal>
     </div>
   );
 }

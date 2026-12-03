@@ -1,7 +1,11 @@
 'use client';
 
-import { isImageAttachment } from '@/lib/chatMedia';
-import { SignedStorageImage, SignedStorageLink } from '@/components/SignedStorageMedia';
+import { isImageAttachment, isVideoAttachment } from '@/lib/chatMedia';
+import {
+  SignedStorageImage,
+  SignedStorageLink,
+  SignedStorageVideo,
+} from '@/components/SignedStorageMedia';
 
 export function ChatMedia({
   url,
@@ -16,6 +20,16 @@ export function ChatMedia({
         stored={url}
         alt={fileName ?? ''}
         className="max-h-56 max-w-full rounded-xl object-cover"
+      />
+    );
+  }
+
+  if (isVideoAttachment(url, fileName)) {
+    return (
+      <SignedStorageVideo
+        stored={url}
+        fileName={fileName}
+        className="max-h-56 max-w-full rounded-xl bg-black"
       />
     );
   }

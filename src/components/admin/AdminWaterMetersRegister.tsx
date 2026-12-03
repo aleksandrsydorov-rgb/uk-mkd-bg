@@ -43,6 +43,8 @@ export function AdminWaterMetersRegister({
   properties,
   canOperate,
   focusMeterId,
+  focusPropertyId,
+  refreshSignal = 0,
   onOpenMeter,
   listScrollRef,
 }: {
@@ -50,6 +52,9 @@ export function AdminWaterMetersRegister({
   properties: PropertyOption[];
   canOperate: boolean;
   focusMeterId?: string | null;
+  /** Highlight apartment row when meter is not yet assigned (meterId null). */
+  focusPropertyId?: number | null;
+  refreshSignal?: number;
   onOpenMeter: (row: WaterMeterRegisterRow, rowEl: HTMLElement | null) => void;
   listScrollRef?: React.MutableRefObject<HTMLDivElement | null>;
 }) {
@@ -90,7 +95,7 @@ export function AdminWaterMetersRegister({
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, refreshSignal]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -206,7 +211,9 @@ export function AdminWaterMetersRegister({
               <tbody>
                 {visible.map((row) => {
                   const rowKey = row.meterId ?? `apt-${row.propertyId}`;
-                  const selected = Boolean(focusMeterId) && focusMeterId === row.meterId;
+                  const selected = row.meterId
+                    ? Boolean(focusMeterId) && focusMeterId === row.meterId
+                    : focusPropertyId != null && focusPropertyId === row.propertyId;
                   return (
                     <tr
                       key={rowKey}
@@ -267,7 +274,9 @@ export function AdminWaterMetersRegister({
           <ul className="space-y-2 md:hidden">
             {visible.map((row) => {
               const rowKey = row.meterId ?? `apt-${row.propertyId}`;
-              const selected = Boolean(focusMeterId) && focusMeterId === row.meterId;
+              const selected = row.meterId
+                ? Boolean(focusMeterId) && focusMeterId === row.meterId
+                : focusPropertyId != null && focusPropertyId === row.propertyId;
               return (
                 <li key={rowKey}>
                   <button

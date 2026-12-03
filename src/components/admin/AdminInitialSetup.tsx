@@ -158,6 +158,7 @@ import { sofiaTodayIsoDate } from '@/lib/tariffs';
 import { FIRST_RUN_LOCKED_MODULES } from '@/lib/firstRun';
 import { presentImportCommitOutcome } from '@/lib/firstRunUserMessage';
 import { useI18n } from '@/i18n/I18nProvider';
+import { categoryDisplayName } from '@/lib/inventory/admin';
 import {
   CAPITAL_REPAIR_IMPORT_SPEC,
   ELECTRICITY_METERS_IMPORT_SPEC,
@@ -1494,7 +1495,15 @@ export function AdminInitialSetup({
       }
       categoryLabelsById.set(
         id,
-        String(c.name_ru || c.name_bg || c.name_en || c.code || '').trim(),
+        categoryDisplayName(
+          {
+            name_bg: c.name_bg ?? '',
+            name_ru: c.name_ru ?? '',
+            name_en: c.name_en ?? '',
+            code: c.code,
+          },
+          locale,
+        ),
       );
     }
     const locationsByCode = new Map<string, string>();

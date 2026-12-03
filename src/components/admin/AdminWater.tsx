@@ -113,6 +113,7 @@ export function AdminWater({
   supabase,
   properties,
   staffRole,
+  staffRoles,
   staffActive = false,
   waterMode = DEFAULT_WATER_MODE,
   canChangeWaterMode = false,
@@ -126,6 +127,8 @@ export function AdminWater({
   supabase: SupabaseClient<Database>;
   properties: PropertyOption[];
   staffRole: string;
+  /** All staff roles (primary + secondary) for capability checks. */
+  staffRoles?: string[];
   staffActive?: boolean;
   waterMode?: WaterMode;
   canChangeWaterMode?: boolean;
@@ -141,15 +144,22 @@ export function AdminWater({
   const pathname = usePathname() || '/admin';
   const { confirm, dialog: confirmDialog } = useAppConfirm(t('common.close'));
   const [showDebtorsSignal, setShowDebtorsSignal] = useState(0);
-  const canSee = canSeeWaterAdmin(staffRole);
-  const canMeter = canAssignWaterMeter(staffRole);
-  const canFinance = canManageWaterFinance(staffRole);
-  const canSubmit = canSubmitWaterStaff(staffRole, staffActive);
+  const rolesForCaps = useMemo(() => {
+    const all = [staffRole, ...(staffRoles ?? [])]
+      .map((r) => String(r ?? '').trim())
+      .filter(Boolean);
+    return Array.from(new Set(all));
+  }, [staffRole, staffRoles]);
+  const canSee = rolesForCaps.some((r) => canSeeWaterAdmin(r));
+  const canMeter = rolesForCaps.some((r) => canAssignWaterMeter(r));
+  const canFinance = rolesForCaps.some((r) => canManageWaterFinance(r));
+  const canSubmit = rolesForCaps.some((r) => canSubmitWaterStaff(r, staffActive));
   const waterTabs = useMemo(() => {
     if (fieldOnly) {
       return [
         { id: 'readings' as AdminUtilityTab, label: t('admin.waterTabReadings') },
         { id: 'meter' as AdminUtilityTab, label: t('admin.waterTabMeters') },
+        { id: 'history' as AdminUtilityTab, label: t('admin.waterTabHistory') },
       ];
     }
     const items: { id: AdminUtilityTab; label: string }[] = [
@@ -266,6 +276,7 @@ export function AdminWater({
   const [submitMeterId, setSubmitMeterId] = useState('');
   const [rowSubmit, setRowSubmit] = useState<WaterReadingRegisterRow | null>(null);
   const [readingsRefreshSignal, setReadingsRefreshSignal] = useState(0);
+  const [metersRefreshSignal, setMetersRefreshSignal] = useState(0);
   const [historyShellPropertyId, setHistoryShellPropertyId] = useState<number | null>(() => {
     if (typeof window === 'undefined') return null;
     const params = new URLSearchParams(window.location.search);
@@ -290,6 +301,16 @@ export function AdminWater({
     ? parseAdminUtilityTab(tab, allowedWaterTabs)
     : parseAdminUtilityTab(localTab, allowedWaterTabs);
 
+  /** Engineer readings workplace uses section=показания; never rewrite to вода (not in engineer nav). */
+  function applyWaterSectionParams(params: URLSearchParams) {
+    if (fieldOnly) {
+      params.set('section', 'показания');
+      params.set('u', 'water');
+    } else {
+      params.set('section', 'вода');
+    }
+  }
+
   const panelTabs = useMemo(
     () =>
       waterTabs
@@ -299,7 +320,7 @@ export function AdminWater({
             typeof window !== 'undefined'
               ? new URLSearchParams(window.location.search)
               : new URLSearchParams();
-          params.set('section', 'вода');
+          applyWaterSectionParams(params);
           params.set('tab', item.id);
           // Ordinary tab links = register screens. Keep filter keys; drop detail/action commands.
           params.delete('property');
@@ -315,7 +336,7 @@ export function AdminWater({
         }),
     // Rebuild when tab/filters change so href keeps register filters, not open details.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- window.search captured per navigation
-    [waterTabs, activeTab, focusPropertyId, propertyId],
+    [waterTabs, activeTab, focusPropertyId, propertyId, fieldOnly],
   );
 
   // Complex card: outstanding debt only (overpayments are never netted into this figure).
@@ -378,7 +399,7 @@ export function AdminWater({
   function writeMeterDetailToUrl(meterId: string | null, property: number | '') {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    params.set('section', 'вода');
+    applyWaterSectionParams(params);
     params.set('tab', 'meter');
     if (meterId) params.set('meter', meterId);
     else params.delete('meter');
@@ -392,13 +413,14 @@ export function AdminWater({
   function openMeterDetail(row: WaterMeterRegisterRow, rowEl: HTMLElement | null) {
     metersListScrollTopRef.current = metersListScrollRef.current?.scrollTop ?? window.scrollY;
     meterReturnFocusRef.current = rowEl;
-    setShowAssign(false);
     setShowReplace(false);
     setSuccess(null);
     setError(null);
     selectProperty(row.propertyId);
     setMeterShellPropertyId(row.propertyId);
     setDetailMeterId(row.meterId);
+    // Apartment without a meter: open assign form immediately (engineer field work).
+    setShowAssign(!row.meterId && canMeter);
     writeMeterDetailToUrl(row.meterId, row.propertyId);
   }
 
@@ -455,7 +477,7 @@ export function AdminWater({
   }) {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    params.set('section', 'вода');
+    applyWaterSectionParams(params);
     params.set('tab', 'readings');
     if (opts.shell === 'submit') params.set('wrForm', '1');
     else params.delete('wrForm');
@@ -595,7 +617,7 @@ export function AdminWater({
   function writeHistoryShellToUrl(property: number | '') {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    params.set('section', 'вода');
+    applyWaterSectionParams(params);
     params.set('tab', 'history');
     if (property === '' || property == null) params.delete('property');
     else params.set('property', String(property));
@@ -957,6 +979,21 @@ export function AdminWater({
     setInstalledAt(todayIsoDate());
     flash(t('admin.okMeterAssigned'));
     await loadPropertyWater();
+    setMetersRefreshSignal((n) => n + 1);
+    setReadingsRefreshSignal((n) => n + 1);
+    const pid = Number(propertyId);
+    const { data: freshMeters } = await supabase
+      .from('water_meters')
+      .select('id')
+      .eq('property_id', pid)
+      .is('retired_at', null)
+      .order('installed_at', { ascending: false })
+      .limit(1);
+    const newId = (freshMeters as Array<{ id: string }> | null)?.[0]?.id ?? null;
+    if (newId) {
+      setDetailMeterId(newId);
+      writeMeterDetailToUrl(newId, pid);
+    }
   }
 
   async function handleReplace(e: React.FormEvent) {
@@ -997,6 +1034,7 @@ export function AdminWater({
     setReplaceDate(todayIsoDate());
     flash(t('admin.okMeterReplaced'));
     await loadPropertyWater();
+    setReadingsRefreshSignal((n) => n + 1);
   }
 
   async function handlePay(e: React.FormEvent) {
@@ -1451,6 +1489,8 @@ export function AdminWater({
           properties={sorted}
           canOperate={canSee}
           focusMeterId={detailMeterId}
+          focusPropertyId={meterShellPropertyId}
+          refreshSignal={metersRefreshSignal}
           listScrollRef={metersListScrollRef}
           onOpenMeter={openMeterDetail}
         />
@@ -1992,12 +2032,16 @@ export function AdminWater({
         subheader={
           <SectionPanelTabs
             aria-label={t('admin.waterHistoryTitle')}
-            value={historyInnerTab}
+            value={fieldOnly ? 'readings' : historyInnerTab}
             onChange={(id) => void switchHistoryInnerTab(id as 'readings' | 'finance')}
-            items={[
-              { id: 'readings', label: t('admin.waterHistoryTabReadings') },
-              { id: 'finance', label: t('admin.waterHistoryTabFinance') },
-            ]}
+            items={
+              fieldOnly
+                ? [{ id: 'readings', label: t('admin.waterHistoryTabReadings') }]
+                : [
+                    { id: 'readings', label: t('admin.waterHistoryTabReadings') },
+                    { id: 'finance', label: t('admin.waterHistoryTabFinance') },
+                  ]
+            }
           />
         }
       >
@@ -2015,10 +2059,10 @@ export function AdminWater({
             clearActive={Boolean(
               historyPeriodFrom ||
                 historyPeriodTo ||
-                (historyInnerTab === 'finance' && historyKindFilter !== 'all'),
+                (!fieldOnly && historyInnerTab === 'finance' && historyKindFilter !== 'all'),
             )}
             extra={
-              historyInnerTab === 'finance' ? (
+              !fieldOnly && historyInnerTab === 'finance' ? (
                 <HistoryJournalKindFilter
                   value={historyKindFilter}
                   onChange={setHistoryKindFilter}
@@ -2026,13 +2070,13 @@ export function AdminWater({
               ) : null
             }
             hint={
-              historyInnerTab === 'finance' ? (
+              !fieldOnly && historyInnerTab === 'finance' ? (
                 <p>{t('admin.waterHistoryFinanceLead')}</p>
               ) : null
             }
           />
 
-          {historyInnerTab === 'readings' ? (
+          {fieldOnly || historyInnerTab === 'readings' ? (
             meterLoading ? (
               <p className="text-sm text-muted">{t('common.loading')}</p>
             ) : error && historyShellPropertyId != null && propertyId === historyShellPropertyId ? (

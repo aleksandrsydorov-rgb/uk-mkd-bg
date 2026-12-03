@@ -38,6 +38,10 @@ function bookStatusBadge(row: PropertyBookListRow, t: (k: string) => string): {
   label: string;
   tone: 'success' | 'warning' | 'danger' | 'neutral' | 'info';
 } {
+  // Post-transfer / owner-change review outranks a stale «утверждена» badge.
+  if (bookRowReviewRequired(row)) {
+    return { label: t('admin.bookNeedsClarification'), tone: 'warning' };
+  }
   // Formal first-approval only (never treat legacy access as approved).
   if (row.book_card_approved === true || row.book_card_approved_at) {
     return { label: t('admin.bookCardApproved'), tone: 'success' };
@@ -177,6 +181,12 @@ import { normalizeFirstRunErrors, type FirstRunErrorRow } from '@/lib/firstRun';
 import { presentImportReason } from '@/lib/firstRunUserMessage';
 import { FirstRunErrorTable } from '@/components/admin/FirstRunSteps';
 import { formatPropertyIdentity, formatPropertyIdentityFromList } from '@/lib/propertyIdentity';
+import {
+  bookCardChangeFieldLabelKey,
+  formatBookCardChangeValue,
+  parseBookCardChangeDiff,
+  type BookCardChangeProposal,
+} from '@/lib/bookCardChange';
 
 type PropertyOption = {
   id: number;
@@ -198,6 +208,8 @@ type OwnerForm = {
   phone_secondary: string;
   ownership_share_percent: string;
   ideal_parts_percent: string;
+  /** Owner attested cabinet data (not edited in Book form). */
+  owner_data_confirmed_at?: string | null;
 };
 
 const approveWarnFieldClass =
@@ -243,6 +255,10 @@ function mapOwnerFromRpc(o: Record<string, unknown>): OwnerForm {
     phone_secondary: String(o.phone_secondary ?? ''),
     ownership_share_percent: formatShareInput(o.ownership_share_percent),
     ideal_parts_percent: formatShareInput(o.ideal_parts_percent),
+    owner_data_confirmed_at:
+      o.owner_data_confirmed_at != null && String(o.owner_data_confirmed_at).trim()
+        ? String(o.owner_data_confirmed_at)
+        : null,
   };
 }
 
@@ -436,6 +452,7 @@ export function AdminPropertyBook({
   );
 
   const [selectedId, setSelectedId] = useState<number | ''>('');
+  const [openCardChange, setOpenCardChange] = useState<BookCardChangeProposal | null>(null);
   const [apartmentNumber, setApartmentNumber] = useState('');
   const [floor, setFloor] = useState('');
   const [sectionCode, setSectionCode] = useState('');
@@ -449,6 +466,7 @@ export function AdminPropertyBook({
   const [ownershipType, setOwnershipType] = useState<OwnershipType | ''>('');
   const [owners, setOwners] = useState<OwnerForm[]>([emptyOwner()]);
   const [cardApproved, setCardApproved] = useState(false);
+  const [cardReviewRequired, setCardReviewRequired] = useState(false);
   const [cardLegacyAccess, setCardLegacyAccess] = useState(false);
   const [cardVersion, setCardVersion] = useState(0);
   const [staleConflict, setStaleConflict] = useState(false);
@@ -764,6 +782,7 @@ export function AdminPropertyBook({
           book_card_approved_at?: string | null;
           book_card_legacy_access?: boolean;
           book_card_version?: number | null;
+          book_review_required?: boolean;
         };
         owners: Array<Record<string, unknown>>;
         validation?: {
@@ -783,6 +802,7 @@ export function AdminPropertyBook({
         payload.property.book_card_approved === true ||
           payload.property.book_card_approved_at != null,
       );
+      setCardReviewRequired(payload.property.book_review_required === true);
       setCardLegacyAccess(payload.property.book_card_legacy_access === true);
       setCardVersion(Number(payload.property.book_card_version ?? 0));
       setCardValidation(payload.validation ?? null);
@@ -1172,12 +1192,85 @@ export function AdminPropertyBook({
     return 'apartment' as CardTab;
   }
 
+  const loadOpenCardChange = useCallback(
+    async (propertyId: number) => {
+      try {
+        const { data, error: rpcErr } = await supabase.rpc(
+          'admin_get_open_book_card_change_for_property' as never,
+          { p_property_id: propertyId } as never,
+        );
+        if (rpcErr) {
+          setOpenCardChange(null);
+          return;
+        }
+        if (data == null || data === 'null') {
+          setOpenCardChange(null);
+          return;
+        }
+        const r = data as Record<string, unknown>;
+        setOpenCardChange({
+          id: Number(r.id),
+          property_id: Number(r.property_id),
+          message_text: r.message_text != null ? String(r.message_text) : null,
+          created_by_email: r.created_by_email != null ? String(r.created_by_email) : null,
+          created_at: r.created_at != null ? String(r.created_at) : null,
+          proposed_patch: parseBookCardChangeDiff(r.proposed_patch),
+          status: r.status != null ? String(r.status) : 'open',
+        });
+      } catch {
+        setOpenCardChange(null);
+      }
+    },
+    [supabase],
+  );
+
+  useEffect(() => {
+    if (typeof selectedId === 'number') {
+      void loadOpenCardChange(selectedId);
+    } else {
+      setOpenCardChange(null);
+    }
+  }, [selectedId, loadOpenCardChange]);
+
+  async function applyOpenCardChange() {
+    if (!openCardChange) return;
+    const ok = await confirm({
+      title: t('admin.uaCardChangeApply'),
+      description: t('admin.uaCardChangeApplied'),
+      confirmLabel: t('admin.uaCardChangeApply'),
+      cancelLabel: t('common.cancel'),
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const { error: rpcErr } = await supabase.rpc(
+        'admin_apply_owner_book_card_change' as never,
+        { p_request_id: openCardChange.id, p_note: null } as never,
+      );
+      if (rpcErr) throw rpcErr;
+      setSuccess(t('admin.uaCardChangeApplied'));
+      setOpenCardChange(null);
+      await load();
+      if (typeof selectedId === 'number') await loadOpenCardChange(selectedId);
+    } catch (err: unknown) {
+      setError(ownerVisibleError(err, t('admin.errGeneric'), t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function clearBookReviewRequired() {
     if (!selectedId) return;
+    if (openCardChange) {
+      setError(t('admin.uaCardChangeApply'));
+      return;
+    }
     const ok = await confirm({
       title: t('admin.bookClearReviewTitle'),
       description: t('admin.bookClearReviewBody'),
-      confirmLabel: t('admin.bookClearReviewConfirm'),
+      confirmLabel: t('admin.uaCardChangeConfirmCard'),
       cancelLabel: t('common.cancel'),
     });
     if (!ok) return;
@@ -1360,6 +1453,7 @@ export function AdminPropertyBook({
       const payload = data as Record<string, unknown>;
       if (payload.ok === false) throw new Error(String(payload.error ?? 'approve failed'));
       setCardApproved(true);
+      setCardReviewRequired(false);
       setCardVersion(Number(payload.book_card_version ?? cardVersion + 1));
       await load();
       // Keep the same open card; switch to Invitations. Approve does not create/send invites.
@@ -1371,6 +1465,12 @@ export function AdminPropertyBook({
       if (/already_approved/i.test(raw)) {
         setError(t('admin.bookCardAlreadyApproved'));
         setCardApproved(true);
+      } else if (/owner_confirm_required/i.test(raw)) {
+        setError(t('admin.bookAwaitOwnerConfirm'));
+        setCardTab('owners');
+      } else if (/open_owner_card_change/i.test(raw)) {
+        setError(t('admin.uaCardChangeApply'));
+        setCardTab('owners');
       } else if (/stale_card_version/i.test(raw)) {
         setError(t('admin.bookCardStaleVersion'));
       } else if (/validation_failed/i.test(raw)) {
@@ -2510,7 +2610,9 @@ export function AdminPropertyBook({
             label: string;
             tone: 'success' | 'warning' | 'danger' | 'neutral' | 'info';
           };
-          if (cardApproved) {
+          if (cardReviewRequired) {
+            badge = { label: t('admin.bookNeedsClarification'), tone: 'warning' };
+          } else if (cardApproved) {
             badge = { label: t('admin.bookCardApproved'), tone: 'success' };
           } else if (cardLegacyAccess) {
             // Same designation as the registry column for pre-scheme access.
@@ -2532,20 +2634,43 @@ export function AdminPropertyBook({
         headerActions={
           <div className="flex flex-wrap items-center gap-2">
             {!cardApproved ? (
-              <AdminPrimaryButton
-                type="button"
-                disabled={busy || cardDirty || approveIssueTotal > 0}
-                title={
-                  approveIssueTotal > 0
-                    ? t('admin.bookApproveCardDisabledHint')
-                    : cardDirty
-                      ? t('admin.bookApproveSaveFirst')
-                      : t('admin.bookApproveCard')
-                }
-                onClick={() => void approveCard()}
-              >
-                {t('admin.bookApproveCard')}
-              </AdminPrimaryButton>
+              (() => {
+                const ownersConfirmed =
+                  owners.length > 0 &&
+                  owners.every(
+                    (o) =>
+                      !o.id ||
+                      (o.owner_data_confirmed_at != null &&
+                        String(o.owner_data_confirmed_at).trim() !== ''),
+                  );
+                const awaitOwner =
+                  cardReviewRequired && (!ownersConfirmed || Boolean(openCardChange));
+                const shortUk = cardReviewRequired;
+                return (
+                  <AdminPrimaryButton
+                    type="button"
+                    disabled={
+                      busy || cardDirty || approveIssueTotal > 0 || awaitOwner
+                    }
+                    title={
+                      awaitOwner
+                        ? openCardChange
+                          ? t('admin.uaCardChangeApply')
+                          : t('admin.bookAwaitOwnerConfirm')
+                        : approveIssueTotal > 0
+                          ? t('admin.bookApproveCardDisabledHint')
+                          : cardDirty
+                            ? t('admin.bookApproveSaveFirst')
+                            : shortUk
+                              ? t('admin.bookApproveUkShort')
+                              : t('admin.bookApproveCard')
+                    }
+                    onClick={() => void approveCard()}
+                  >
+                    {shortUk ? t('admin.bookApproveUkShort') : t('admin.bookApproveCard')}
+                  </AdminPrimaryButton>
+                );
+              })()
             ) : null}
             {!cardEditing ? (
               <button
@@ -2640,10 +2765,28 @@ export function AdminPropertyBook({
           {!cardApproved && cardLegacyAccess ? (
             <AdminInlineAlert tone="info">{t('admin.bookCardLegacyAccessHint')}</AdminInlineAlert>
           ) : null}
-          {!cardApproved && approveIssueTotal === 0 && cardDirty ? (
+          {cardReviewRequired && !cardApproved ? (
+            <AdminInlineAlert tone="warning">
+              {owners.length > 0 &&
+              owners.every(
+                (o) =>
+                  !o.id ||
+                  (o.owner_data_confirmed_at != null &&
+                    String(o.owner_data_confirmed_at).trim() !== ''),
+              ) &&
+              !openCardChange
+                ? t('admin.bookOwnerConfirmedReadyUk')
+                : t('admin.bookAwaitOwnerConfirm')}
+            </AdminInlineAlert>
+          ) : null}
+          {!cardApproved && !cardReviewRequired && approveIssueTotal === 0 && cardDirty ? (
             <AdminInlineAlert tone="warning">{t('admin.bookSaveForApproval')}</AdminInlineAlert>
           ) : null}
-          {!cardApproved && !cardLegacyAccess && approveIssueTotal === 0 && !cardDirty ? (
+          {!cardApproved &&
+          !cardReviewRequired &&
+          !cardLegacyAccess &&
+          approveIssueTotal === 0 &&
+          !cardDirty ? (
             <AdminInlineAlert tone="info">{t('admin.bookReadyToApprove')}</AdminInlineAlert>
           ) : null}
           {!cardApproved && approveIssueTotal > 0 ? (
@@ -2673,8 +2816,8 @@ export function AdminPropertyBook({
             const selectedRow = rows.find((r) => r.property_id === selectedId);
             const issues = (selectedRow?.clarification?.issues ??
               []) as PropertyBookClarificationIssue[];
-            // Field incompleteness is separate from first-approval status.
-            if (!cardApproved || !selectedRow || issues.length === 0) {
+            // Field incompleteness / post-transfer review — show even when not formally approved.
+            if ((!cardApproved && !cardReviewRequired) || !selectedRow || issues.length === 0) {
               return null;
             }
             const tabIssues = issues.filter(
@@ -2714,11 +2857,68 @@ export function AdminPropertyBook({
                     );
                   })}
                 </ul>
-                <div className="flex flex-wrap gap-2">
-                  {bookRowReviewRequired(selectedRow) ? (
+                {openCardChange ? (
+                  <div className="mb-2 space-y-2 rounded-lg border border-warning/40 bg-background px-2 py-2">
+                    <p className="text-xs font-semibold text-foreground">
+                      {t('admin.uaCardChangeTitle')}
+                    </p>
+                    <ul className="space-y-1 text-xs text-secondary">
+                      {Object.entries(openCardChange.proposed_patch).map(([field, diff]) => {
+                        const labelKey = bookCardChangeFieldLabelKey(field);
+                        const label = t(labelKey);
+                        return (
+                          <li key={field}>
+                            <span className="font-medium text-foreground">
+                              {label === labelKey ? field : label}
+                            </span>
+                            {': '}
+                            {t('book.changeWas')} {formatBookCardChangeValue(diff?.from ?? null)}
+                            {' → '}
+                            {t('book.changeBecame')}{' '}
+                            <span className="font-medium text-foreground">
+                              {formatBookCardChangeValue(diff?.to ?? null)}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
                     <AdminPrimaryButton
                       type="button"
                       disabled={busy || cardEditing}
+                      onClick={() => void applyOpenCardChange()}
+                    >
+                      {t('admin.uaCardChangeApply')}
+                    </AdminPrimaryButton>
+                  </div>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  {!cardApproved && cardReviewRequired ? (
+                    <AdminPrimaryButton
+                      type="button"
+                      disabled={
+                        busy ||
+                        cardEditing ||
+                        cardDirty ||
+                        approveIssueTotal > 0 ||
+                        Boolean(openCardChange) ||
+                        owners.some(
+                          (o) =>
+                            o.id != null &&
+                            !(
+                              o.owner_data_confirmed_at != null &&
+                              String(o.owner_data_confirmed_at).trim() !== ''
+                            ),
+                        )
+                      }
+                      onClick={() => void approveCard()}
+                    >
+                      {t('admin.bookApproveUkShort')}
+                    </AdminPrimaryButton>
+                  ) : null}
+                  {cardApproved && bookRowReviewRequired(selectedRow) ? (
+                    <AdminPrimaryButton
+                      type="button"
+                      disabled={busy || cardEditing || Boolean(openCardChange)}
                       onClick={() => void clearBookReviewRequired()}
                     >
                       {t('admin.bookClearReviewConfirm')}
@@ -3313,11 +3513,23 @@ export function AdminPropertyBook({
                             <p className="min-w-0 break-words text-base font-semibold text-foreground [overflow-wrap:anywhere]">
                               {title}
                             </p>
-                            <span className="inline-flex max-w-full rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-secondary">
-                              {owner.entity_kind
-                                ? t(`admin.bookEntity_${owner.entity_kind}`)
-                                : empty}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex max-w-full rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-secondary">
+                                {owner.entity_kind
+                                  ? t(`admin.bookEntity_${owner.entity_kind}`)
+                                  : empty}
+                              </span>
+                              {owner.id != null ? (
+                                <StatusBadge
+                                  label={
+                                    owner.owner_data_confirmed_at
+                                      ? t('admin.bookOwnerDataConfirmed')
+                                      : t('admin.bookOwnerDataPending')
+                                  }
+                                  tone={owner.owner_data_confirmed_at ? 'success' : 'warning'}
+                                />
+                              ) : null}
+                            </div>
                           </div>
                           <div className="shrink-0 space-y-1 text-sm sm:text-right">
                             <p className="text-secondary">

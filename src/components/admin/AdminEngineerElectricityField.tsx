@@ -4,21 +4,29 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
-import { todayIsoDate } from '@/lib/utilities';
+import { todayIsoDate, mapAdminRpcError } from '@/lib/utilities';
 import { toUserFacingMessage } from '@/lib/userFacingError';
 import { mapSubmitElectricityError } from '@/lib/electricity';
 import {
   electricitySubmitMeterAmbiguous,
   type ElectricityReadingRegisterRow,
 } from '@/lib/electricityReadingsRegister';
+import type { ElectricityMeterRegisterRow } from '@/lib/electricityMetersRegister';
 import { AdminElectricity } from '@/components/admin/AdminElectricity';
 import { AdminElectricityMetersRegister } from '@/components/admin/AdminElectricityMetersRegister';
 import { AdminElectricityReadingsRegister } from '@/components/admin/AdminElectricityReadingsRegister';
 import { AdminElectricityReadingSubmitForm } from '@/components/admin/AdminElectricityReadingSubmitForm';
-import { AdminInlineAlert } from '@/components/admin/AdminUi';
+import {
+  AdminEmptyState,
+  AdminInlineAlert,
+  AdminPrimaryButton,
+  AdminSecondaryButton,
+  adminFieldClass,
+} from '@/components/admin/AdminUi';
 import { AdminModal } from '@/components/admin/AdminModal';
 import { WorkplaceCardShell } from '@/components/ui/WorkplaceCardShell';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
+import { formatOwnerDate } from '@/lib/ownerFormat';
 
 type PropertyOption = {
   id: number;
@@ -33,6 +41,9 @@ type MeterRow = {
   property_id: number;
   meter_number: string | null;
   retired_at: string | null;
+  installed_at?: string | null;
+  initial_day_reading?: number | null;
+  initial_night_reading?: number | null;
 };
 
 /**
@@ -44,6 +55,7 @@ export function AdminEngineerElectricityField({
   properties,
   canOperate,
   canSubmit,
+  canAssignMeter = false,
   tab,
   onTabChange,
 }: {
@@ -51,10 +63,11 @@ export function AdminEngineerElectricityField({
   properties: PropertyOption[];
   canOperate: boolean;
   canSubmit: boolean;
+  canAssignMeter?: boolean;
   tab: string;
   onTabChange: (next: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [meters, setMeters] = useState<MeterRow[]>([]);
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [shell, setShell] = useState<'none' | 'submit'>('none');
@@ -69,11 +82,24 @@ export function AdminEngineerElectricityField({
   const [notice, setNotice] = useState<string | null>(null);
   const idempotencyRef = useRef<string | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const meterReturnFocusRef = useRef<HTMLElement | null>(null);
+  const [meterShellPropertyId, setMeterShellPropertyId] = useState<number | null>(null);
+  const [detailMeterId, setDetailMeterId] = useState<string | null>(null);
+  const [showAssign, setShowAssign] = useState(false);
+  const [assignNumber, setAssignNumber] = useState('');
+  const [assignDay, setAssignDay] = useState('0');
+  const [assignNight, setAssignNight] = useState('0');
+  const [assignDate, setAssignDate] = useState(todayIsoDate());
+  const [meterBusy, setMeterBusy] = useState(false);
+  const [meterError, setMeterError] = useState<string | null>(null);
+  const [meterNotice, setMeterNotice] = useState<string | null>(null);
 
   const loadMeters = useCallback(async () => {
     const { data } = await supabase
       .from('electricity_meters')
-      .select('id,property_id,meter_number,retired_at')
+      .select(
+        'id,property_id,meter_number,retired_at,installed_at,initial_day_reading,initial_night_reading',
+      )
       .is('retired_at', null)
       .order('property_id', { ascending: true });
     setMeters(((data as MeterRow[] | null) ?? []).map((m) => ({
@@ -231,6 +257,101 @@ export function AdminEngineerElectricityField({
     [properties],
   );
 
+  const detailMeter = useMemo(() => {
+    if (detailMeterId) return meters.find((m) => m.id === detailMeterId) ?? null;
+    // Explicit apartment without selected meter — do not invent one.
+    return null;
+  }, [detailMeterId, meters]);
+
+  const meterShellProperty = useMemo(
+    () =>
+      meterShellPropertyId != null
+        ? propertiesField.find((p) => p.id === meterShellPropertyId) ?? null
+        : null,
+    [meterShellPropertyId, propertiesField],
+  );
+
+  function closeMeterShell() {
+    setMeterShellPropertyId(null);
+    setDetailMeterId(null);
+    setShowAssign(false);
+    setMeterError(null);
+    setAssignNumber('');
+    setAssignDay('0');
+    setAssignNight('0');
+    setAssignDate(todayIsoDate());
+  }
+
+  function openMeterDetail(row: ElectricityMeterRegisterRow, rowEl: HTMLElement | null) {
+    meterReturnFocusRef.current = rowEl;
+    setMeterError(null);
+    setMeterNotice(null);
+    setMeterShellPropertyId(row.propertyId);
+    setDetailMeterId(row.meterId);
+    setShowAssign(!row.meterId && canAssignMeter);
+    setAssignNumber('');
+    setAssignDay('0');
+    setAssignNight('0');
+    setAssignDate(todayIsoDate());
+  }
+
+  async function handleAssignMeter(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canAssignMeter || meterShellPropertyId == null) return;
+    const number = assignNumber.trim();
+    const dayN = Number(String(assignDay).replace(',', '.'));
+    const nightN = Number(String(assignNight).replace(',', '.'));
+    if (!number) {
+      setMeterError(t('admin.errMeterNumber'));
+      return;
+    }
+    if (!Number.isFinite(dayN) || !Number.isFinite(nightN) || dayN < 0 || nightN < 0) {
+      setMeterError(t('admin.errInitial'));
+      return;
+    }
+    if (assignDate > todayIsoDate()) {
+      setMeterError(t('admin.errFutureDate'));
+      return;
+    }
+    setMeterBusy(true);
+    setMeterError(null);
+    try {
+      const { error } = await supabase.rpc('admin_confirm_electricity_opening' as never, {
+        p_property_id: meterShellPropertyId,
+        p_meter_number: number,
+        p_initial_day_reading: Number(dayN.toFixed(3)),
+        p_initial_night_reading: Number(nightN.toFixed(3)),
+        p_installed_at: assignDate,
+      } as never);
+      if (error) throw new Error(t(mapAdminRpcError(error.message)));
+      setShowAssign(false);
+      setAssignNumber('');
+      setAssignDay('0');
+      setAssignNight('0');
+      setAssignDate(todayIsoDate());
+      setMeterNotice(t('admin.okMeterAssigned'));
+      setRefreshSignal((n) => n + 1);
+      await loadMeters();
+      const { data: fresh } = await supabase
+        .from('electricity_meters')
+        .select('id')
+        .eq('property_id', meterShellPropertyId)
+        .is('retired_at', null)
+        .order('installed_at', { ascending: false })
+        .limit(1);
+      const newId = (fresh as Array<{ id: string }> | null)?.[0]?.id ?? null;
+      if (newId) setDetailMeterId(newId);
+    } catch (err: unknown) {
+      setMeterError(
+        err instanceof Error
+          ? err.message
+          : toUserFacingMessage(err, t, { fallback: t('admin.errGeneric') }),
+      );
+    } finally {
+      setMeterBusy(false);
+    }
+  }
+
   return (
     <AdminElectricity
       supabase={supabase}
@@ -240,13 +361,140 @@ export function AdminEngineerElectricityField({
       tab={tab}
       onTabChange={onTabChange}
       meterPanel={
-        <AdminElectricityMetersRegister
-          supabase={supabase}
-          properties={propertiesField}
-          canOperate={canOperate}
-          hideOwnerSearch
-          onOpenMeter={() => undefined}
-        />
+        <div className="space-y-3">
+          {meterNotice ? <p className="text-sm text-accent">{meterNotice}</p> : null}
+          <AdminElectricityMetersRegister
+            supabase={supabase}
+            properties={propertiesField}
+            canOperate={canOperate}
+            hideOwnerSearch
+            focusMeterId={detailMeterId}
+            refreshSignal={refreshSignal}
+            onOpenMeter={openMeterDetail}
+          />
+          <WorkplaceCardShell
+            open={meterShellPropertyId != null}
+            entityKey={
+              detailMeterId
+                ? `eng-el-meter-${detailMeterId}`
+                : `eng-el-apt-${meterShellPropertyId ?? 'none'}`
+            }
+            title={
+              detailMeter
+                ? `${t('admin.meterNumber')}: ${detailMeter.meter_number?.trim() || '—'}`
+                : t('admin.noElectricityMeter')
+            }
+            titleMeta={
+              meterShellProperty
+                ? formatPropertyIdentity(
+                    {
+                      apartment_number: meterShellProperty.apartment_number,
+                      section_code: meterShellProperty.section_code,
+                      block_code: meterShellProperty.block_code,
+                    },
+                    t,
+                  )
+                : null
+            }
+            closeLabel={t('admin.waterMetersDetailClose')}
+            onClose={() => closeMeterShell()}
+            onRequestClose={() => closeMeterShell()}
+            returnFocusRef={meterReturnFocusRef}
+          >
+            <div className="space-y-4">
+              {meterError ? <AdminInlineAlert tone="danger">{meterError}</AdminInlineAlert> : null}
+              {!detailMeter ? (
+                <AdminEmptyState title={t('admin.noElectricityMeter')} />
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <div className="text-[11px] text-muted">{t('admin.meterNumber')}</div>
+                    <div className="mt-0.5 font-semibold">
+                      {detailMeter.meter_number?.trim() || '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-muted">{t('admin.installedAt')}</div>
+                    <div className="mt-0.5 tabular-nums">
+                      {detailMeter.installed_at
+                        ? formatOwnerDate(detailMeter.installed_at, locale)
+                        : '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-muted">{t('account.elInitialDay')}</div>
+                    <div className="mt-0.5 tabular-nums">
+                      {detailMeter.initial_day_reading ?? '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-muted">{t('account.elInitialNight')}</div>
+                    <div className="mt-0.5 tabular-nums">
+                      {detailMeter.initial_night_reading ?? '—'}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {canAssignMeter && !detailMeter ? (
+                <div className="flex flex-wrap gap-2">
+                  <AdminPrimaryButton
+                    type="button"
+                    onClick={() => setShowAssign((v) => !v)}
+                  >
+                    {t('account.elAssignMeter')}
+                  </AdminPrimaryButton>
+                </div>
+              ) : null}
+              {canAssignMeter && showAssign && !detailMeter ? (
+                <form onSubmit={(ev) => void handleAssignMeter(ev)} className="grid gap-3 sm:grid-cols-2">
+                  <input
+                    className={adminFieldClass}
+                    placeholder={t('admin.meterNumber')}
+                    value={assignNumber}
+                    onChange={(ev) => setAssignNumber(ev.target.value)}
+                    required
+                  />
+                  <input
+                    className={adminFieldClass}
+                    type="date"
+                    max={todayIsoDate()}
+                    value={assignDate}
+                    onChange={(ev) => setAssignDate(ev.target.value)}
+                    required
+                  />
+                  <input
+                    className={adminFieldClass}
+                    type="number"
+                    min="0"
+                    step="0.001"
+                    placeholder={t('account.elInitialDay')}
+                    value={assignDay}
+                    onChange={(ev) => setAssignDay(ev.target.value)}
+                    required
+                  />
+                  <input
+                    className={adminFieldClass}
+                    type="number"
+                    min="0"
+                    step="0.001"
+                    placeholder={t('account.elInitialNight')}
+                    value={assignNight}
+                    onChange={(ev) => setAssignNight(ev.target.value)}
+                    required
+                  />
+                  <div className="flex gap-2 sm:col-span-2">
+                    <AdminPrimaryButton type="submit" disabled={meterBusy}>
+                      {meterBusy ? t('common.saving') : t('common.save')}
+                    </AdminPrimaryButton>
+                    <AdminSecondaryButton type="button" onClick={() => setShowAssign(false)}>
+                      {t('common.cancel')}
+                    </AdminSecondaryButton>
+                  </div>
+                </form>
+              ) : null}
+            </div>
+          </WorkplaceCardShell>
+        </div>
       }
       readingsPanel={
         <div className="space-y-3">

@@ -188,12 +188,22 @@ export function inventorySessionStatusTone(
 }
 
 export function categoryDisplayName(
-  cat: Pick<InventoryCategoryRow, 'name_bg' | 'name_ru' | 'name_en'>,
+  cat: Pick<InventoryCategoryRow, 'name_bg' | 'name_ru' | 'name_en'> & { code?: string | null },
   locale: string,
 ): string {
-  if (locale === 'bg') return cat.name_bg;
-  if (locale === 'en') return cat.name_en;
-  return cat.name_ru;
+  const loc = String(locale || 'ru').toLowerCase();
+  const bg = String(cat.name_bg ?? '').trim();
+  const en = String(cat.name_en ?? '').trim();
+  const ru = String(cat.name_ru ?? '').trim();
+  const code = String(cat.code ?? '').trim();
+  const cyr = (s: string) => /[\u0400-\u04FF]/.test(s);
+  if (loc.startsWith('bg')) return bg || ru || en || code || '—';
+  if (loc.startsWith('en')) {
+    if (en && !cyr(en)) return en;
+    if (bg && !cyr(bg)) return bg;
+    return code || en || bg || ru || '—';
+  }
+  return ru || en || bg || code || '—';
 }
 
 export function computeInventoryOverview(args: {

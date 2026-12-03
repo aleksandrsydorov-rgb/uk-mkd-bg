@@ -13,8 +13,11 @@ import Link from 'next/link';
 import { navLogoutIcon, navSectionIcon } from '@/components/nav/NavIcons';
 import {
   accountPollVoteWeight,
+  findOwnerPollVote,
   isMissingRelation,
   isPollAcceptingVotes,
+  ownerHasVotedOnPoll,
+  type OwnerPollBallotParty,
   type Poll,
   type PollOption,
   type PollTallyAggregate,
@@ -440,7 +443,12 @@ function AccountPageInner() {
   const [pollVotes, setPollVotes] = useState<PollVote[]>([]);
   const [pollTallies, setPollTallies] = useState<PollTallyAggregate[]>([]);
   const [pollBallotPreview, setPollBallotPreview] = useState<
-    Array<{ property_id: number; vote_weight: number; exclusion_reason: string | null }>
+    Array<{
+      property_id: number;
+      registry_people_id: number | null;
+      vote_weight: number;
+      exclusion_reason: string | null;
+    }>
   >([]);
   const [error, setError] = useState<string | null>(null);
   const [serviceLockScopes, setServiceLockScopes] = useState<string[]>([]);
@@ -463,6 +471,7 @@ function AccountPageInner() {
     ownerCanComplete: boolean;
     ownerIssues: Array<{ code?: string; field?: string }>;
   } | null>(null);
+  const [bookCardChangePending, setBookCardChangePending] = useState(false);
   const [absences, setAbsences] = useState<PropertyAbsencePeriod[]>([]);
   const [guestForm, setGuestForm] = useState({
     first_name: '',
@@ -974,10 +983,15 @@ function AccountPageInner() {
             setPollBallotPreview(
               ((ballotData as Array<{
                 property_id: number;
+                registry_people_id: number | null;
                 vote_weight: number;
                 exclusion_reason: string | null;
               }> | null) ?? []).map((row) => ({
                 property_id: Number(row.property_id),
+                registry_people_id:
+                  row.registry_people_id == null || row.registry_people_id === undefined
+                    ? null
+                    : Number(row.registry_people_id),
                 vote_weight: Number(row.vote_weight ?? 0),
                 exclusion_reason: row.exclusion_reason ?? null,
               })),
@@ -1551,6 +1565,25 @@ function AccountPageInner() {
           }
         } else {
           setBookClarification(null);
+        }
+
+        if (!guestContext) {
+          const openChangeRes = (await supabase.rpc(
+            'owner_get_open_book_card_change' as never,
+            { p_property_id: property.id } as never,
+          )) as unknown as { data: unknown; error: { message?: string } | null };
+          if (openChangeRes.error) {
+            if (!isMissingRelation(openChangeRes.error, 'owner_get_open_book_card_change')) {
+              console.warn('owner_get_open_book_card_change:', openChangeRes.error.message);
+            }
+            setBookCardChangePending(false);
+          } else {
+            setBookCardChangePending(
+              openChangeRes.data != null && openChangeRes.data !== 'null',
+            );
+          }
+        } else {
+          setBookCardChangePending(false);
         }
 
         const absenceRes = await supabase
@@ -2131,30 +2164,56 @@ function AccountPageInner() {
     }
   }
 
-  async function handleReportBookChange(message: string) {
+  async function handleReportBookChange(
+    patchOrMessage: Record<string, string> | string,
+    message = '',
+  ) {
     if (!property) throw new Error(t('err.save'));
     if (scopeLocked('occupancy')) throw new Error(t('account.serviceLockBanner'));
-    const { error } = await supabase.rpc('submit_property_book_change', {
-      p_property_id: property.id,
-      p_message: message,
-      p_payload: { source: 'owner_apartment' },
-    });
-    if (error) {
-      if (isMissingRelation(error, 'submit_property_book_change')) {
-        const { error: insertErr } = await supabase.from('requests').insert({
-          property_id: property.id,
-          subject: t('book.aptTitle', { n: String(property.apartment_number ?? '') }),
-          description: message,
-          status: 'новая',
-          priority: 'средний',
-          category: 'книга',
-          owner_name: property.owner_name,
-          owner_phone: property.owner_phone,
-        });
-        if (insertErr) throw insertErr;
-      } else {
-        throw error;
+    const patch =
+      typeof patchOrMessage === 'string' ? ({} as Record<string, string>) : patchOrMessage;
+    const note = typeof patchOrMessage === 'string' ? patchOrMessage : message;
+
+    const { data: cardData, error: cardErr } = await supabase.rpc(
+      'owner_submit_book_card_changes' as never,
+      {
+        p_property_id: property.id,
+        p_patch: patch,
+        p_message: note || null,
+      } as never,
+    );
+    if (cardErr) {
+      if (!isMissingRelation(cardErr, 'owner_submit_book_card_changes')) {
+        const msg = String(cardErr.message ?? '');
+        if (/no changes/i.test(msg)) throw new Error(t('book.changeNoDiff'));
+        throw cardErr;
       }
+      // Fallback for stands without the new RPC: legacy free-text request.
+      if (note.trim().length < 8) throw new Error(t('book.changeTooShort'));
+      const { error } = await supabase.rpc('submit_property_book_change', {
+        p_property_id: property.id,
+        p_message: note,
+        p_payload: { source: 'owner_apartment', patch },
+      });
+      if (error) {
+        if (isMissingRelation(error, 'submit_property_book_change')) {
+          const { error: insertErr } = await supabase.from('requests').insert({
+            property_id: property.id,
+            subject: t('book.aptTitle', { n: String(property.apartment_number ?? '') }),
+            description: note,
+            status: 'новая',
+            priority: 'средний',
+            category: 'книга',
+            owner_name: property.owner_name,
+            owner_phone: property.owner_phone,
+          });
+          if (insertErr) throw insertErr;
+        } else {
+          throw error;
+        }
+      }
+    } else {
+      setBookCardChangePending(true);
     }
     const { data: reqData, error: reqErr } = await supabase
       .from('requests')
@@ -2907,8 +2966,12 @@ function AccountPageInner() {
       return;
     }
     if (!isPollAcceptingVotes(poll)) return;
-    // One apartment = one ballot. Other owned apartments vote separately.
-    if (pollVotes.some((v) => v.poll_id === poll.id && v.property_id === property.id)) return;
+    const party: OwnerPollBallotParty = {
+      property_id: property.id,
+      registry_people_id: selectedPollBallot?.registry_people_id ?? null,
+    };
+    // One ballot per co-owner party on this apartment (not “first vote wins”).
+    if (ownerHasVotedOnPoll(pollVotes, poll.id, party)) return;
     setVotingPollId(poll.id);
     setError(null);
     try {
@@ -2922,7 +2985,7 @@ function AccountPageInner() {
       // Owner SELECT on poll_votes is required; also merge locally if the round-trip lags.
       await refreshPolls();
       setPollVotes((prev) => {
-        if (prev.some((v) => v.poll_id === poll.id && v.property_id === property.id)) return prev;
+        if (findOwnerPollVote(prev, poll.id, party)) return prev;
         const now = new Date().toISOString();
         return [
           ...prev,
@@ -2932,6 +2995,7 @@ function AccountPageInner() {
             poll_id: poll.id,
             option_id: optionId,
             property_id: property.id,
+            registry_people_id: party.registry_people_id,
             weight: null,
           },
         ];
@@ -2970,6 +3034,13 @@ function AccountPageInner() {
     if (!property?.id) return null;
     return pollBallotPreview.find((row) => row.property_id === property.id) ?? null;
   }, [pollBallotPreview, property?.id]);
+  const votingParty = useMemo((): OwnerPollBallotParty | null => {
+    if (!property?.id) return null;
+    return {
+      property_id: property.id,
+      registry_people_id: selectedPollBallot?.registry_people_id ?? null,
+    };
+  }, [property?.id, selectedPollBallot?.registry_people_id]);
   const myPollVoteWeight = useMemo(
     () => accountPollVoteWeight(selectedPollBallot ? [selectedPollBallot.vote_weight] : []),
     [selectedPollBallot],
@@ -2995,13 +3066,13 @@ function AccountPageInner() {
   );
 
   const unansweredPollsCount = useMemo(() => {
-    // Count polls where the currently selected apartment still needs to vote.
-    if (!property?.id) return 0;
+    // Count polls where this owner (party) still needs to vote on the selected apartment.
+    if (!votingParty) return 0;
     return polls.filter((p) => {
       if (!isPollAcceptingVotes(p)) return false;
-      return !pollVotes.some((v) => v.poll_id === p.id && v.property_id === property.id);
+      return !ownerHasVotedOnPoll(pollVotes, p.id, votingParty);
     }).length;
-  }, [polls, pollVotes, property?.id]);
+  }, [polls, pollVotes, votingParty]);
 
   const currentCalendarYear = new Date().getFullYear();
   /** Years from complex launch through the current calendar year (no future years). */
@@ -3148,6 +3219,7 @@ function AccountPageInner() {
             occupancyStatus={occupancyStatus}
             polls={polls}
             pollVotes={pollVotes}
+            votingParty={votingParty}
             announcements={announcements}
             openRequestsCount={openRequestsCount}
             unreadChatCount={unreadChatCount}
@@ -3167,13 +3239,15 @@ function AccountPageInner() {
       // КВАРТИРА
       // ===========================================================
       case 'квартира': {
-        const bookRequestOpen = requests.some(
-          (r) =>
-            r.property_id === property?.id &&
-            r.category === 'книга' &&
-            r.status !== 'выполнена' &&
-            r.status !== 'отклонена',
-        );
+        const bookRequestOpen =
+          bookCardChangePending ||
+          requests.some(
+            (r) =>
+              r.property_id === property?.id &&
+              r.category === 'книга' &&
+              r.status !== 'выполнена' &&
+              r.status !== 'отклонена',
+          );
         const occupancyShared = {
           apartmentNumber: String(property?.apartment_number ?? ''),
           propertyId: property?.id ?? null,
@@ -3482,6 +3556,7 @@ function AccountPageInner() {
                   pollVotes={pollVotes}
                   pollTallies={pollTallies}
                   votingPropertyId={property?.id ?? null}
+                  votingParty={votingParty}
                   myVoteWeight={myPollVoteWeight}
                   voteExcluded={pollVoteExclusion.excluded}
                   voteExclusionReason={pollVoteExclusion.reason}

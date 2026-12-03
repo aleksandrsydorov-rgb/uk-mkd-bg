@@ -156,7 +156,10 @@ export function OwnerOccupancy({
   onRemoveGuest: (id: number) => Promise<void>;
   onAddPet: (payload: PetInsertPayload) => Promise<void>;
   onRemovePet: (id: number) => Promise<void>;
-  onReportChange: (message: string) => Promise<void>;
+  onReportChange: (
+    patchOrMessage: Record<string, string> | string,
+    message?: string,
+  ) => Promise<void>;
   /** Split into apartment tabs: residency vs animals. */
   mode?: 'full' | 'residency' | 'pets';
 }) {

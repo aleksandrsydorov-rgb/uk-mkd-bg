@@ -56,6 +56,8 @@ type ConnRow = {
   status: string;
   periodStart: string | null;
   periodEnd: string | null;
+  /** Linked enable/disable WO still open or in progress. */
+  openTaskStatus: string | null;
 };
 
 function firstRow<T>(data: T[] | T | null | undefined): T | null {
@@ -120,20 +122,58 @@ export function AdminInternetConnectionsWorkplace({
     setError(null);
     const { data, error: qErr } = await supabase
       .from('internet_subscriptions')
-      .select('property_id, status, period_start, period_end')
+      .select(
+        'property_id, status, period_start, period_end, enable_work_order_id, disable_work_order_id',
+      )
       .limit(8000);
-    setLoading(false);
     if (qErr && !isMissingRelation(qErr, 'internet_subscriptions')) {
+      setLoading(false);
       setError(toUserFacingMessage(qErr, t, { context: 'load', fallback: t('common.errLoad') }));
       setRows([]);
       return;
     }
-    const byProp = new Map<number, { status: string; period_start: string | null; period_end: string | null }>();
+    const woIds = new Set<string>();
     for (const s of data ?? []) {
+      const enableId = s.enable_work_order_id != null ? String(s.enable_work_order_id) : '';
+      const disableId = s.disable_work_order_id != null ? String(s.disable_work_order_id) : '';
+      if (enableId) woIds.add(enableId);
+      if (disableId) woIds.add(disableId);
+    }
+    const openByWoId = new Map<string, string>();
+    if (woIds.size > 0) {
+      const { data: woData, error: woErr } = await supabase
+        .from('work_orders')
+        .select('id, status')
+        .in('id', [...woIds])
+        .in('status', ['open', 'in_progress']);
+      if (!woErr) {
+        for (const wo of woData ?? []) {
+          openByWoId.set(String(wo.id), String(wo.status ?? ''));
+        }
+      }
+    }
+    setLoading(false);
+    const byProp = new Map<
+      number,
+      {
+        status: string;
+        period_start: string | null;
+        period_end: string | null;
+        openTaskStatus: string | null;
+      }
+    >();
+    for (const s of data ?? []) {
+      const enableId = s.enable_work_order_id != null ? String(s.enable_work_order_id) : '';
+      const disableId = s.disable_work_order_id != null ? String(s.disable_work_order_id) : '';
+      const openTaskStatus =
+        (enableId && openByWoId.get(enableId)) ||
+        (disableId && openByWoId.get(disableId)) ||
+        null;
       byProp.set(Number(s.property_id), {
         status: String(s.status ?? 'inactive'),
         period_start: s.period_start ?? null,
         period_end: s.period_end ?? null,
+        openTaskStatus,
       });
     }
     const next: ConnRow[] = properties.map((p) => {
@@ -147,6 +187,7 @@ export function AdminInternetConnectionsWorkplace({
         status: sub?.status ?? 'none',
         periodStart: sub?.period_start ?? null,
         periodEnd: sub?.period_end ?? null,
+        openTaskStatus: sub?.openTaskStatus ?? null,
       };
     });
     next.sort((a, b) => {
@@ -420,14 +461,26 @@ export function AdminInternetConnectionsWorkplace({
                       {row.ownerName?.trim() || '—'}
                     </td>
                     <td className={`${adminTableCellClass} text-center`}>
-                      <StatusBadge
-                        label={
-                          row.status === 'none'
-                            ? t('admin.internetStatusNone')
-                            : t(internetStatusMessageKey(row.status))
-                        }
-                        tone={statusTone(row.status)}
-                      />
+                      <div className="inline-flex flex-col items-center gap-1">
+                        <StatusBadge
+                          label={
+                            row.status === 'none'
+                              ? t('admin.internetStatusNone')
+                              : t(internetStatusMessageKey(row.status))
+                          }
+                          tone={statusTone(row.status)}
+                        />
+                        {row.openTaskStatus ? (
+                          <StatusBadge
+                            label={
+                              row.openTaskStatus === 'in_progress'
+                                ? t('admin.woStatusInProgress')
+                                : t('admin.woStatusOpen')
+                            }
+                            tone={row.openTaskStatus === 'in_progress' ? 'info' : 'warning'}
+                          />
+                        ) : null}
+                      </div>
                     </td>
                     <td className={`${adminTableCellClass} text-center tabular-nums`}>
                       {row.periodStart ? formatOwnerDate(row.periodStart, locale) : '—'}
@@ -471,6 +524,13 @@ export function AdminInternetConnectionsWorkplace({
                     {row.status === 'none'
                       ? t('admin.internetStatusNone')
                       : t(internetStatusMessageKey(row.status))}
+                    {row.openTaskStatus
+                      ? ` · ${
+                          row.openTaskStatus === 'in_progress'
+                            ? t('admin.woStatusInProgress')
+                            : t('admin.woStatusOpen')
+                        }`
+                      : ''}
                   </p>
                 </button>
               </li>

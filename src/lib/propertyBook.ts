@@ -20,6 +20,8 @@ export interface PropertyRegistryPerson {
   entity_name: string | null;
   eik_bulstat: string | null;
   email: string | null;
+  phone?: string | null;
+  phone_secondary?: string | null;
   registered_at: string | null;
   deregistered_at: string | null;
   lives_on_property: boolean | null;

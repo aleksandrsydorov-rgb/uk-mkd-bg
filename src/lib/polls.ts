@@ -140,6 +140,42 @@ export interface PollVote {
   registry_people_id?: number | null;
 }
 
+/** Owner ballot identity for shared ownership (долевое участие): one vote per party. */
+export type OwnerPollBallotParty = {
+  property_id: number;
+  registry_people_id: number | null;
+};
+
+/** Match cast_poll_vote / owner_voting_parties identity for one ballot row. */
+export function isOwnerPollVoteForParty(
+  vote: Pick<PollVote, 'property_id' | 'registry_people_id'>,
+  party: OwnerPollBallotParty,
+): boolean {
+  if (vote.property_id !== party.property_id) return false;
+  if (party.registry_people_id != null) {
+    return vote.registry_people_id === party.registry_people_id;
+  }
+  // Legacy sole-owner ballot (no party id on either side).
+  return vote.registry_people_id == null;
+}
+
+export function findOwnerPollVote(
+  votes: PollVote[],
+  pollId: number,
+  party: OwnerPollBallotParty | null | undefined,
+): PollVote | undefined {
+  if (!party) return undefined;
+  return votes.find((v) => v.poll_id === pollId && isOwnerPollVoteForParty(v, party));
+}
+
+export function ownerHasVotedOnPoll(
+  votes: PollVote[],
+  pollId: number,
+  party: OwnerPollBallotParty | null | undefined,
+): boolean {
+  return Boolean(findOwnerPollVote(votes, pollId, party));
+}
+
 export interface PollVoteHistory {
   id: number;
   created_at: string;

@@ -127,7 +127,13 @@ export function AdminElectricity({
             typeof window !== 'undefined'
               ? new URLSearchParams(window.location.search)
               : new URLSearchParams();
-          params.set('section', 'электроэнергия');
+          // Engineer readings workplace: keep показания (электроэнергия is not in engineer nav).
+          if (fieldOnly) {
+            params.set('section', 'показания');
+            params.set('u', 'electricity');
+          } else {
+            params.set('section', 'электроэнергия');
+          }
           params.set('tab', item.id);
           // Register list only — drop module shells and apartment-card overlay params.
           params.delete('property');
@@ -142,7 +148,7 @@ export function AdminElectricity({
           };
         }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuild when tab changes
-    [elTabs, activeTab],
+    [elTabs, activeTab, fieldOnly],
   );
 
   const loadTariffs = useCallback(async () => {

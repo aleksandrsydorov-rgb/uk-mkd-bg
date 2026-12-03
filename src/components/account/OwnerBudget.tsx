@@ -6,7 +6,7 @@ import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { ownerVisibleError } from '@/lib/ownerError';
 import { isMissingRelation } from '@/lib/polls';
-import { moneyEur, type OwnerBudgetPayload } from '@/lib/budget';
+import { categoryLabel, moneyEur, type OwnerBudgetPayload } from '@/lib/budget';
 import { EmptyState, TextLinkButton } from '@/components/account/ownerUi';
 
 export type OwnerBudgetMode = 'plan' | 'execution';
@@ -157,14 +157,20 @@ export function OwnerBudget({
 
   const catName = useCallback(
     (row: {
+      category_code?: string;
       category_name_ru: string;
       category_name_en?: string;
       category_name_bg?: string;
-    }) => {
-      if (locale.startsWith('en')) return row.category_name_en || row.category_name_ru;
-      if (locale.startsWith('bg')) return row.category_name_bg || row.category_name_ru;
-      return row.category_name_ru;
-    },
+    }) =>
+      categoryLabel(
+        {
+          code: row.category_code ?? '',
+          name_ru: row.category_name_ru,
+          name_en: row.category_name_en ?? '',
+          name_bg: row.category_name_bg ?? '',
+        },
+        locale,
+      ),
     [locale],
   );
 

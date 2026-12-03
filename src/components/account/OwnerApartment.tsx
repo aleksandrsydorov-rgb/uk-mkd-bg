@@ -106,7 +106,11 @@ export function OwnerApartment({
   } | null;
   /** Active apartment sub-tab; controlled by the parent shell. */
   tab?: AptTab;
-  onReportChange: (message: string) => Promise<void>;
+  /** Structured card edits → UK review (было/стало). */
+  onReportChange: (
+    patch: Record<string, string>,
+    message: string,
+  ) => Promise<void>;
   onUpdateListing: (next: 'в собственности' | 'на продаже') => void;
   onClarifyContact?: (patch: {
     email?: string;
@@ -124,6 +128,17 @@ export function OwnerApartment({
   const [changeText, setChangeText] = useState('');
   const [changeSaving, setChangeSaving] = useState(false);
   const [changeError, setChangeError] = useState<string | null>(null);
+  const [changeArea, setChangeArea] = useState('');
+  const [changeFloor, setChangeFloor] = useState('');
+  const [changePurpose, setChangePurpose] = useState('');
+  const [changeIdeal, setChangeIdeal] = useState('');
+  const [changeShare, setChangeShare] = useState('');
+  const [changeFirst, setChangeFirst] = useState('');
+  const [changeMiddle, setChangeMiddle] = useState('');
+  const [changeLast, setChangeLast] = useState('');
+  const [changePhone, setChangePhone] = useState('');
+  const [changePhone2, setChangePhone2] = useState('');
+  const [changeEmail, setChangeEmail] = useState('');
   const [clarifyOpen, setClarifyOpen] = useState(false);
   const [clarifySaving, setClarifySaving] = useState(false);
   const [clarifyError, setClarifyError] = useState<string | null>(null);
@@ -143,6 +158,25 @@ export function OwnerApartment({
 
   useEffect(() => {
     setChangeOpen(false);
+    setChangeText('');
+    setChangeError(null);
+    setChangeArea(property.area_sqm != null ? String(property.area_sqm) : '');
+    setChangeFloor(property.floor != null ? String(property.floor) : '');
+    setChangePurpose((property.purpose ?? '').trim());
+    setChangeIdeal(
+      property.ideal_parts_percent != null ? String(property.ideal_parts_percent) : '',
+    );
+    setChangeShare(
+      myBookOwner?.ownership_share_percent != null
+        ? String(myBookOwner.ownership_share_percent)
+        : '',
+    );
+    setChangeFirst(myBookOwner?.first_name ?? '');
+    setChangeMiddle(myBookOwner?.middle_name ?? '');
+    setChangeLast(myBookOwner?.last_name ?? '');
+    setChangePhone(myBookOwner?.phone ?? '');
+    setChangePhone2(myBookOwner?.phone_secondary ?? '');
+    setChangeEmail(myBookOwner?.email ?? sessionEmail ?? '');
     setClarifyOpen(false);
     setClarifyError(null);
     setClarifyEmail(myBookOwner?.email ?? sessionEmail ?? '');
@@ -151,10 +185,17 @@ export function OwnerApartment({
     setClarifyLast(myBookOwner?.last_name ?? '');
   }, [
     property.id,
+    property.area_sqm,
+    property.floor,
+    property.purpose,
+    property.ideal_parts_percent,
     myBookOwner?.email,
     myBookOwner?.first_name,
     myBookOwner?.middle_name,
     myBookOwner?.last_name,
+    myBookOwner?.phone,
+    myBookOwner?.phone_secondary,
+    myBookOwner?.ownership_share_percent,
     sessionEmail,
   ]);
 
@@ -332,15 +373,29 @@ export function OwnerApartment({
 
   async function submitChange(e: React.FormEvent) {
     e.preventDefault();
+    const patch: Record<string, string> = {
+      area_sqm: changeArea.trim(),
+      floor: changeFloor.trim(),
+      purpose: changePurpose.trim(),
+      ideal_parts_percent: changeIdeal.trim(),
+      ownership_share_percent: changeShare.trim(),
+      first_name: changeFirst.trim(),
+      middle_name: changeMiddle.trim(),
+      last_name: changeLast.trim(),
+      phone: changePhone.trim(),
+      phone_secondary: changePhone2.trim(),
+      email: changeEmail.trim(),
+    };
     const msg = changeText.trim();
-    if (msg.length < 8) {
+    const hasAnyField = Object.values(patch).some((v) => v.length > 0) || msg.length > 0;
+    if (!hasAnyField) {
       setChangeError(t('book.changeTooShort'));
       return;
     }
     setChangeSaving(true);
     setChangeError(null);
     try {
-      await onReportChange(msg);
+      await onReportChange(patch, msg);
       setChangeText('');
       setChangeOpen(false);
     } catch (err: unknown) {
@@ -449,17 +504,102 @@ export function OwnerApartment({
                   {t('book.reportChange')}
                 </button>
               </div>
-              {bookRequestOpen ? <p className="mt-2 text-xs text-warning">{t('book.changePending')}</p> : null}
+              {bookRequestOpen ? (
+                <p className="mt-2 text-xs text-warning">{t('book.changePending')}</p>
+              ) : null}
               {changeOpen ? (
-                <form onSubmit={submitChange} className="mt-3 space-y-2">
+                <form onSubmit={submitChange} className="mt-3 space-y-3">
                   <p className="text-xs text-muted">{t('book.changeHint')}</p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <OwnerField label={t('book.changeField_area_sqm')}>
+                      <input
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                        value={changeArea}
+                        onChange={(e) => setChangeArea(e.target.value)}
+                        inputMode="decimal"
+                      />
+                    </OwnerField>
+                    <OwnerField label={t('book.changeField_floor')}>
+                      <input
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                        value={changeFloor}
+                        onChange={(e) => setChangeFloor(e.target.value)}
+                        inputMode="numeric"
+                      />
+                    </OwnerField>
+                    <OwnerField label={t('book.changeField_purpose')}>
+                      <input
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                        value={changePurpose}
+                        onChange={(e) => setChangePurpose(e.target.value)}
+                      />
+                    </OwnerField>
+                    <OwnerField label={t('book.changeField_ideal_parts_percent')}>
+                      <input
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                        value={changeIdeal}
+                        onChange={(e) => setChangeIdeal(e.target.value)}
+                        inputMode="decimal"
+                      />
+                    </OwnerField>
+                    <OwnerField label={t('book.changeField_ownership_share_percent')}>
+                      <input
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                        value={changeShare}
+                        onChange={(e) => setChangeShare(e.target.value)}
+                        inputMode="decimal"
+                      />
+                    </OwnerField>
+                    <OwnerField label={t('book.changeField_first_name')}>
+                      <input
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                        value={changeFirst}
+                        onChange={(e) => setChangeFirst(e.target.value)}
+                      />
+                    </OwnerField>
+                    <OwnerField label={t('book.changeField_middle_name')}>
+                      <input
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                        value={changeMiddle}
+                        onChange={(e) => setChangeMiddle(e.target.value)}
+                      />
+                    </OwnerField>
+                    <OwnerField label={t('book.changeField_last_name')}>
+                      <input
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                        value={changeLast}
+                        onChange={(e) => setChangeLast(e.target.value)}
+                      />
+                    </OwnerField>
+                    <OwnerField label={t('book.changeField_phone')}>
+                      <input
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                        value={changePhone}
+                        onChange={(e) => setChangePhone(e.target.value)}
+                      />
+                    </OwnerField>
+                    <OwnerField label={t('book.changeField_phone_secondary')}>
+                      <input
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                        value={changePhone2}
+                        onChange={(e) => setChangePhone2(e.target.value)}
+                      />
+                    </OwnerField>
+                    <OwnerField label={t('book.changeField_email')}>
+                      <input
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                        value={changeEmail}
+                        onChange={(e) => setChangeEmail(e.target.value)}
+                        type="email"
+                      />
+                    </OwnerField>
+                  </div>
                   <textarea
                     className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
-                    rows={3}
+                    rows={2}
                     value={changeText}
                     onChange={(e) => setChangeText(e.target.value)}
                     placeholder={t('book.changePlaceholder')}
-                    required
                   />
                   {changeError ? <p className="text-xs text-danger">{changeError}</p> : null}
                   <button

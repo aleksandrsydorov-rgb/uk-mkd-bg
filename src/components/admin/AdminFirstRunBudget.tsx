@@ -73,7 +73,15 @@ function savedLinesToPreviewRows(
     return {
       row: index + 1,
       code: line.category_code,
-      name: cat ? categoryLabel(cat, locale) : line.category_name_ru,
+      name: categoryLabel(
+        cat ?? {
+          name_ru: line.category_name_ru,
+          name_en: '',
+          name_bg: '',
+          code: line.category_code,
+        },
+        locale,
+      ),
       group: cat ? budgetGroupLabel(cat, locale) : '—',
       subgroup: cat ? budgetSubgroupLabel(cat, locale) : '',
       amount: Number(line.planned_amount_eur) || 0,
@@ -604,7 +612,15 @@ export function AdminFirstRunBudget({
       const cat = cats.find((c) => c.id === line.category_id);
       const group = cat ? budgetGroupLabel(cat, locale) : '';
       const subgroup = cat ? budgetSubgroupLabel(cat, locale) : '';
-      const name = cat ? categoryLabel(cat, locale) : line.category_name_ru;
+      const name = categoryLabel(
+        cat ?? {
+          name_ru: line.category_name_ru,
+          name_en: '',
+          name_bg: '',
+          code: line.category_code,
+        },
+        locale,
+      );
       if (group && name) {
         existingByPath.set(budgetArticlePathKey(group, subgroup, name), amount);
       }

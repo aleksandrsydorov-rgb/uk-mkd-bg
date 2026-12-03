@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { CheckCircle2, ChevronDown, ChevronUp, CircleDot, Clock } from 'lucide-react';
 import type { Database } from '@/lib/database.types';
@@ -13,7 +13,6 @@ import {
   workOrderClaimErrorKey,
   type ClaimableRequestRow,
   type MyWorkOrderRow,
-  type WorkOrderMessageRow,
 } from '@/lib/workOrders';
 import type { ClaimableSystemWorkOrder } from '@/lib/internet';
 import {
@@ -112,6 +111,7 @@ export function AdminMyTasks({
   const [statusTab, setStatusTab] = useState<StatusTab>('active');
   const [listFilter, setListFilter] = useState<string | null>(initialFilter ?? null);
   const [expandedId, setExpandedId] = useState<string | null>(initialExpandedId);
+  const autoPanelDone = useRef(false);
 
   useEffect(() => {
     if (initialPanel === 'requests') setPanelTab('requests');
@@ -203,6 +203,30 @@ export function AdminMyTasks({
     setExpandedId(initialExpandedId);
   }, [initialExpandedId]);
 
+  // Open «Доступные заявки» when there is claimable work and no deep-link override.
+  useEffect(() => {
+    if (loading || autoPanelDone.current) return;
+    if (initialPanel === 'tasks' || initialPanel === 'requests') {
+      autoPanelDone.current = true;
+      return;
+    }
+    if (initialFilter === 'in_progress' || initialFilter === 'attention' || initialExpandedId) {
+      autoPanelDone.current = true;
+      return;
+    }
+    if (canSelfClaim && claimable.length > 0) {
+      setPanelTab('requests');
+    }
+    autoPanelDone.current = true;
+  }, [
+    loading,
+    canSelfClaim,
+    claimable.length,
+    initialPanel,
+    initialFilter,
+    initialExpandedId,
+  ]);
+
   function statusLabel(status: string) {
     if (status === 'open') return t('admin.woStatusOpen');
     if (status === 'in_progress') return t('admin.woStatusInProgress');
@@ -258,14 +282,18 @@ export function AdminMyTasks({
 
   const panelTabs = useMemo(
     () => [
-      { id: 'tasks', label: t('admin.myTasks') },
+      {
+        id: 'tasks',
+        label: t('admin.myTasks'),
+        count: systemPool.length > 0 ? systemPool.length : undefined,
+      },
       {
         id: 'requests',
         label: t('admin.availableRequests'),
         count: canSelfClaim && claimable.length > 0 ? claimable.length : undefined,
       },
     ],
-    [t, canSelfClaim, claimable.length],
+    [t, canSelfClaim, claimable.length, systemPool.length],
   );
 
   async function handleClaim(requestId: number) {
@@ -466,6 +494,20 @@ export function AdminMyTasks({
 
         {panelTab === 'tasks' ? (
           <div className="space-y-4">
+            {canSelfClaim && claimable.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setPanelTab('requests')}
+                className="flex w-full items-center justify-between gap-2 rounded-[12px] border border-warning/40 bg-warning/10 px-3 py-2.5 text-left text-sm text-foreground hover:bg-warning/15"
+              >
+                <span>
+                  {t('admin.overviewAvailableClaim')}: {claimable.length}
+                </span>
+                <span className="text-xs font-semibold text-accent">
+                  {t('admin.availableRequests')} →
+                </span>
+              </button>
+            ) : null}
             {systemPool.length > 0 ? (
               <div className="space-y-2">
                 <h3 className="text-sm font-semibold text-foreground">
@@ -698,11 +740,6 @@ export function AdminMyTasks({
                             </div>
                           ) : null}
 
-                          <WorkOrderThread
-                            supabase={supabase}
-                            workOrderId={row.id}
-                            locale={locale}
-                          />
                           {row.status === 'open' || row.status === 'in_progress' ? (
                             onAddExpense ? (
                               <div className={`${adminFormPanelClass} space-y-2`}>
@@ -798,111 +835,6 @@ export function AdminMyTasks({
           </div>
         )}
       </section>
-    </div>
-  );
-}
-
-export function WorkOrderThread({
-  supabase,
-  workOrderId,
-  locale,
-}: {
-  supabase: SupabaseClient<Database>;
-  workOrderId: string;
-  locale: string;
-}) {
-  const { t } = useI18n();
-  const [messages, setMessages] = useState<WorkOrderMessageRow[]>([]);
-  const [body, setBody] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const { data, error: rpcErr } = await supabase.rpc('list_work_order_messages', {
-        p_work_order_id: workOrderId,
-      });
-      if (rpcErr) throw rpcErr;
-      setMessages((data as WorkOrderMessageRow[] | null) ?? []);
-    } catch (e: unknown) {
-      setError(ownerVisibleError(e, t('admin.errGeneric')));
-      setMessages([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [supabase, workOrderId, t]);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
-
-  async function handleSend(e: React.FormEvent) {
-    e.preventDefault();
-    const text = body.trim();
-    if (!text) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const { error: rpcErr } = await supabase.rpc('post_work_order_message', {
-        p_work_order_id: workOrderId,
-        p_body: text,
-      });
-      if (rpcErr) throw rpcErr;
-      setBody('');
-      await reload();
-    } catch (err: unknown) {
-      setError(ownerVisibleError(err, t('admin.errGeneric')));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className={`${adminFormPanelClass} space-y-3`}>
-      <p className="text-sm font-semibold text-foreground">{t('admin.woThread')}</p>
-      {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
-      {loading ? (
-        <p className="text-sm text-muted">{t('common.loading')}</p>
-      ) : messages.length === 0 ? (
-        <p className="text-sm text-muted">{t('admin.woThreadEmpty')}</p>
-      ) : (
-        <ul className="max-h-56 space-y-2 overflow-y-auto pr-1">
-          {messages.map((m) => (
-            <li
-              key={m.id}
-              className={`rounded-[10px] border border-border px-3 py-2 text-sm ${
-                m.is_mine ? 'bg-accent-bg/40' : 'bg-surface-secondary/60'
-              }`}
-            >
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="font-medium text-foreground">{m.author_name}</span>
-                <span className="text-xs text-muted">
-                  {formatOwnerDateTime(m.created_at, locale)}
-                </span>
-              </div>
-              <p className="mt-1 whitespace-pre-wrap text-secondary">{m.body}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-      <form onSubmit={(e) => void handleSend(e)} className="space-y-2">
-        <textarea
-          className={adminFieldClass}
-          rows={2}
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          placeholder={t('admin.woThreadPlaceholder')}
-          maxLength={4000}
-        />
-        <div className="sticky bottom-0 flex justify-end bg-surface/95 py-1">
-          <AdminPrimaryButton type="submit" disabled={busy || !body.trim()}>
-            {busy ? t('common.saving') : t('admin.woThreadSend')}
-          </AdminPrimaryButton>
-        </div>
-      </form>
     </div>
   );
 }

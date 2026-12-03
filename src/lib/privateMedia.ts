@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
+import { MAX_CHAT_FILE_BYTES } from '@/lib/chatMedia';
 
 export const REQUEST_PHOTOS_BUCKET = 'request-photos';
 export const CHAT_FILES_BUCKET = 'chat-files';
@@ -32,6 +33,11 @@ const CHAT_MIMES = new Set([
   'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'text/plain',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'video/x-msvideo',
+  'video/3gpp',
 ]);
 
 export class PrivateUploadValidationError extends Error {
@@ -83,11 +89,12 @@ export function privateUploadRejectReason(bucket: string, file: File): 'type' | 
     if (file.size > MAX_ANNOUNCEMENT_ATTACHMENT_BYTES) return 'size';
     return ANNOUNCEMENT_ATTACHMENT_MIMES.has(normalizedMime(file)) ? null : 'type';
   }
+  if (bucket === CHAT_FILES_BUCKET) {
+    if (file.size > MAX_CHAT_FILE_BYTES) return 'size';
+    return CHAT_MIMES.has(normalizedMime(file)) ? null : 'type';
+  }
   if (file.size > MAX_PRIVATE_UPLOAD_BYTES) return 'size';
   const mime = normalizedMime(file);
-  if (bucket === CHAT_FILES_BUCKET) {
-    return CHAT_MIMES.has(mime) ? null : 'type';
-  }
   if (bucket === EXPENSE_RECEIPTS_BUCKET) {
     if (IMAGE_MIMES.has(mime) || mime === 'application/pdf') return null;
     return 'type';
@@ -103,7 +110,7 @@ export function privateUploadRejectReason(bucket: string, file: File): 'type' | 
 }
 
 const UUID_FILE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[a-z0-9]{1,8}$/;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[a-z0-9]{1,8}$/i;
 
 export function storageExtension(fileName: string) {
   const dot = fileName.lastIndexOf('.');
@@ -145,21 +152,37 @@ export function announcementAttachmentPath(announcementId: number, fileName: str
   return `announcements/${announcementId}/${objectFileName(fileName)}`;
 }
 
-/** Strip accidental `bucket/` prefix; returns object path used by Storage APIs. */
+const BUCKET_PREFIXES = [
+  EXPENSE_RECEIPTS_BUCKET,
+  REQUEST_PHOTOS_BUCKET,
+  CHAT_FILES_BUCKET,
+  POLL_IMAGES_BUCKET,
+  COMPLEX_BRANDING_BUCKET,
+  ANNOUNCEMENT_ATTACHMENTS_BUCKET,
+  INVENTORY_DOCUMENTS_BUCKET,
+] as const;
+
+/** Strip bucket prefix / legacy public URL; returns object path used by Storage APIs. */
 export function normalizeStoredObjectPath(stored: string | null | undefined): string {
   let path = stored?.trim() ?? '';
-  if (!path || path.includes('..') || path.startsWith('http://') || path.startsWith('https://')) {
-    return '';
+  if (!path || path.includes('..')) return '';
+
+  if (/^https?:\/\//i.test(path)) {
+    try {
+      const u = new URL(path);
+      const m = u.pathname.match(
+        /\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/(.+)$/i,
+      );
+      if (!m?.[2]) return '';
+      path = decodeURIComponent(m[2]);
+    } catch {
+      return '';
+    }
   }
-  for (const bucket of [
-    EXPENSE_RECEIPTS_BUCKET,
-    REQUEST_PHOTOS_BUCKET,
-    CHAT_FILES_BUCKET,
-    POLL_IMAGES_BUCKET,
-    COMPLEX_BRANDING_BUCKET,
-    ANNOUNCEMENT_ATTACHMENTS_BUCKET,
-    INVENTORY_DOCUMENTS_BUCKET,
-  ]) {
+
+  while (path.startsWith('/')) path = path.slice(1);
+
+  for (const bucket of BUCKET_PREFIXES) {
     const prefix = `${bucket}/`;
     if (path.startsWith(prefix)) {
       path = path.slice(prefix.length);
@@ -174,14 +197,14 @@ export function bucketForStoredPath(stored: string | null | undefined) {
   if (!path) return null;
   const file = path.split('/').pop() ?? '';
   if (!UUID_FILE.test(file)) return null;
-  if (/^requests\/[0-9]+\//.test(path)) return REQUEST_PHOTOS_BUCKET;
-  if (/^security\/[0-9]+\//.test(path)) return REQUEST_PHOTOS_BUCKET;
-  if (/^properties\/[0-9]+\//.test(path)) return CHAT_FILES_BUCKET;
-  if (/^expenses\/(?:pending|[0-9]+)\//.test(path)) return EXPENSE_RECEIPTS_BUCKET;
-  if (/^polls\/[0-9]+\//.test(path)) return POLL_IMAGES_BUCKET;
-  if (/^logo\//.test(path)) return COMPLEX_BRANDING_BUCKET;
-  if (/^announcements\/[0-9]+\//.test(path)) return ANNOUNCEMENT_ATTACHMENTS_BUCKET;
-  if (/^inventory\/[a-z0-9_-]+\/(asset|stock|session-item|maintenance)\//.test(path)) {
+  if (/^requests\/[0-9]+\//i.test(path)) return REQUEST_PHOTOS_BUCKET;
+  if (/^security\/[0-9]+\//i.test(path)) return REQUEST_PHOTOS_BUCKET;
+  if (/^properties\/[0-9]+\//i.test(path)) return CHAT_FILES_BUCKET;
+  if (/^expenses\/(?:pending|[0-9]+)\//i.test(path)) return EXPENSE_RECEIPTS_BUCKET;
+  if (/^polls\/[0-9]+\//i.test(path)) return POLL_IMAGES_BUCKET;
+  if (/^logo\//i.test(path)) return COMPLEX_BRANDING_BUCKET;
+  if (/^announcements\/[0-9]+\//i.test(path)) return ANNOUNCEMENT_ATTACHMENTS_BUCKET;
+  if (/^inventory\/[a-z0-9_-]+\/(asset|stock|session-item|maintenance)\//i.test(path)) {
     return INVENTORY_DOCUMENTS_BUCKET;
   }
   return null;

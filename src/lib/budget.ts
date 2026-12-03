@@ -91,6 +91,30 @@ export function adminAssignableBudgetCategories<
   return categories.filter((c) => !isComplexUnassignedCategory(c));
 }
 
+/** True when the string contains Cyrillic letters (RU/BG script). */
+export function looksCyrillic(value: string | null | undefined): boolean {
+  return /[\u0400-\u04FF]/.test(String(value ?? ''));
+}
+
+function pickCatalogName(
+  preferred: Array<string | null | undefined>,
+  opts?: { avoidCyrillic?: boolean; code?: string | null },
+): string {
+  for (const raw of preferred) {
+    const v = String(raw ?? '').trim();
+    if (!v) continue;
+    if (opts?.avoidCyrillic && looksCyrillic(v)) continue;
+    return v;
+  }
+  const code = String(opts?.code ?? '').trim();
+  if (code) return code;
+  for (const raw of preferred) {
+    const v = String(raw ?? '').trim();
+    if (v) return v;
+  }
+  return '';
+}
+
 /** Locale-aware group label from catalog fields (stored names, not auto-translated). */
 export function budgetGroupLabel(
   cat: Pick<
@@ -101,14 +125,17 @@ export function budgetGroupLabel(
 ): string {
   if (!cat) return '';
   const loc = String(locale || 'ru').toLowerCase();
-  // Prefer localized catalog names; never surface internal group_code to users.
+  // Prefer localized catalog names; never surface internal group_code to users on RU/BG.
   if (loc.startsWith('bg')) {
-    return cat.group_name_bg?.trim() || cat.group_name_ru?.trim() || cat.group_name_en?.trim() || '';
+    return pickCatalogName([cat.group_name_bg, cat.group_name_ru, cat.group_name_en]);
   }
   if (loc.startsWith('en')) {
-    return cat.group_name_en?.trim() || cat.group_name_ru?.trim() || cat.group_name_bg?.trim() || '';
+    return pickCatalogName([cat.group_name_en, cat.group_name_bg, cat.group_name_ru], {
+      avoidCyrillic: true,
+      code: cat.group_code,
+    });
   }
-  return cat.group_name_ru?.trim() || cat.group_name_en?.trim() || cat.group_name_bg?.trim() || '';
+  return pickCatalogName([cat.group_name_ru, cat.group_name_en, cat.group_name_bg]);
 }
 
 /** Locale-aware subgroup label (empty when the article has no subgroup). */
@@ -122,12 +149,15 @@ export function budgetSubgroupLabel(
   if (!cat) return '';
   const loc = String(locale || 'ru').toLowerCase();
   if (loc.startsWith('bg')) {
-    return cat.subgroup_name_bg?.trim() || cat.subgroup_name_ru?.trim() || cat.subgroup_name_en?.trim() || '';
+    return pickCatalogName([cat.subgroup_name_bg, cat.subgroup_name_ru, cat.subgroup_name_en]);
   }
   if (loc.startsWith('en')) {
-    return cat.subgroup_name_en?.trim() || cat.subgroup_name_ru?.trim() || cat.subgroup_name_bg?.trim() || '';
+    return pickCatalogName([cat.subgroup_name_en, cat.subgroup_name_bg, cat.subgroup_name_ru], {
+      avoidCyrillic: true,
+      code: cat.subgroup_code,
+    });
   }
-  return cat.subgroup_name_ru?.trim() || cat.subgroup_name_en?.trim() || cat.subgroup_name_bg?.trim() || '';
+  return pickCatalogName([cat.subgroup_name_ru, cat.subgroup_name_en, cat.subgroup_name_bg]);
 }
 
 export type BudgetYear = {
@@ -229,13 +259,24 @@ export function budgetStatusTone(
 }
 
 export function categoryLabel(
-  cat: Pick<BudgetCategory, 'name_ru' | 'name_en' | 'name_bg'> | null | undefined,
+  cat: Pick<BudgetCategory, 'name_ru' | 'name_en' | 'name_bg' | 'code'> | null | undefined,
   locale: string,
 ) {
   if (!cat) return '—';
-  if (locale.startsWith('en')) return cat.name_en || cat.name_ru;
-  if (locale.startsWith('bg')) return cat.name_bg || cat.name_ru;
-  return cat.name_ru;
+  const loc = String(locale || 'ru').toLowerCase();
+  // EN must not silently fall back to Cyrillic name_en/name_ru copied from RU imports.
+  if (loc.startsWith('en')) {
+    return (
+      pickCatalogName([cat.name_en, cat.name_bg, cat.name_ru], {
+        avoidCyrillic: true,
+        code: cat.code,
+      }) || '—'
+    );
+  }
+  if (loc.startsWith('bg')) {
+    return pickCatalogName([cat.name_bg, cat.name_ru, cat.name_en], { code: cat.code }) || '—';
+  }
+  return pickCatalogName([cat.name_ru, cat.name_en, cat.name_bg], { code: cat.code }) || '—';
 }
 
 export function moneyEur(n: number | null | undefined) {

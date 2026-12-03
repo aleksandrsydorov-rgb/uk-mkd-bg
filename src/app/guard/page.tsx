@@ -31,6 +31,7 @@ import {
   isParcelGuardFlow,
   securityStatusTone,
   type GuardQueueRow,
+  type GuardShiftHistoryRow,
   type GuardShiftView,
   type SecurityCompletionMode,
   type SecurityPostOption,
@@ -71,6 +72,7 @@ function GuardCabinetInner() {
   const [posts, setPosts] = useState<SecurityPostOption[]>([]);
   const [shift, setShift] = useState<GuardShiftView | null>(null);
   const [queue, setQueue] = useState<GuardQueueRow[]>([]);
+  const [shiftHistory, setShiftHistory] = useState<GuardShiftHistoryRow[]>([]);
   const [properties, setProperties] = useState<PropertyIdentityFields[]>([]);
   const [selectedPostId, setSelectedPostId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -226,11 +228,29 @@ function GuardCabinetInner() {
       setShift(shiftRow as GuardShiftView | null);
 
       if (shiftRow) {
-        const qRes = await supabase.rpc('guard_list_post_queue');
+        const [qRes, histRes] = await Promise.all([
+          supabase.rpc('guard_list_post_queue'),
+          supabase.rpc('guard_list_shift_history'),
+        ]);
         if (qRes.error) throw qRes.error;
         const nextQueue = (qRes.data as GuardQueueRow[] | null) ?? [];
         setQueue(nextQueue);
-        const ids = [...new Set(nextQueue.map((r) => r.property_id).filter(Boolean))];
+        if (histRes.error) {
+          if (!isMissingRelation(histRes.error, 'guard_list_shift_history')) {
+            throw histRes.error;
+          }
+          setShiftHistory([]);
+        } else {
+          setShiftHistory((histRes.data as GuardShiftHistoryRow[] | null) ?? []);
+        }
+        const histRows = histRes.error
+          ? []
+          : ((histRes.data as GuardShiftHistoryRow[] | null) ?? []);
+        const ids = [
+          ...new Set(
+            [...nextQueue, ...histRows].map((r) => r.property_id).filter(Boolean),
+          ),
+        ];
         if (ids.length > 0) {
           const propsRes = await supabase
             .from('properties')
@@ -244,6 +264,7 @@ function GuardCabinetInner() {
         }
       } else {
         setQueue([]);
+        setShiftHistory([]);
         setProperties([]);
       }
     } catch (e: unknown) {
@@ -744,6 +765,57 @@ function GuardCabinetInner() {
                     </div>
                   );
                 })
+              )}
+            </section>
+
+            <section className="space-y-3">
+              <div>
+                <h2 className="text-base font-semibold">
+                  {t('guard.shiftHistory')}
+                  {shiftHistory.length > 0 ? (
+                    <span className="ml-2 text-sm font-normal text-muted">
+                      ({shiftHistory.length})
+                    </span>
+                  ) : null}
+                </h2>
+                <p className="mt-1 text-xs text-muted">{t('guard.shiftHistoryLead')}</p>
+              </div>
+              {loading ? null : shiftHistory.length === 0 ? (
+                <div className={`${adminCardClass} p-5 text-sm text-muted`}>
+                  {t('guard.shiftHistoryEmpty')}
+                </div>
+              ) : (
+                <ul className="space-y-2">
+                  {shiftHistory.map((row) => (
+                    <li key={row.id} className={`${adminCardClass} space-y-2 p-4`}>
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-semibold text-foreground break-words">
+                            {formatPropertyIdentityFromList(
+                              properties,
+                              row.property_id,
+                              t,
+                              row.apartment_number,
+                            )}
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted">
+                            {kindLabel(row.kind)}
+                            {' · '}
+                            {formatOwnerDateTime(
+                              row.handed_over_at || row.accepted_at || row.created_at,
+                              locale,
+                            )}
+                          </p>
+                        </div>
+                        <StatusBadge
+                          label={statusLabel(row)}
+                          tone={securityStatusTone(row.status)}
+                        />
+                      </div>
+                      <p className="text-sm text-secondary">{rowDetail(row)}</p>
+                    </li>
+                  ))}
+                </ul>
               )}
             </section>
           </>

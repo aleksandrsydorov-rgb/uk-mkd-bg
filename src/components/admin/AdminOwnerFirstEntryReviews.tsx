@@ -6,7 +6,13 @@ import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { ownerVisibleError } from '@/lib/ownerError';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
-import { AdminInlineAlert, adminCardClass } from '@/components/admin/AdminUi';
+import { AdminInlineAlert, AdminPrimaryButton, adminCardClass } from '@/components/admin/AdminUi';
+import {
+  bookCardChangeFieldLabelKey,
+  formatBookCardChangeValue,
+  parseBookCardChangeDiff,
+  type BookCardChangeProposal,
+} from '@/lib/bookCardChange';
 
 type ChangeRequest = {
   id: number;
@@ -40,27 +46,54 @@ export function AdminOwnerFirstEntryReviews({
   const { t } = useI18n();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingConfirm[]>([]);
   const [changes, setChanges] = useState<ChangeRequest[]>([]);
+  const [cardChanges, setCardChanges] = useState<BookCardChangeProposal[]>([]);
+  const [busyId, setBusyId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const { data, error: rpcErr } = await supabase.rpc(
-        'admin_list_owner_first_entry_reviews' as never,
-        { p_limit: 50 } as never,
-      );
-      if (rpcErr) throw rpcErr;
-      const row = (data ?? {}) as {
+      const [reviewsRes, cardRes] = await Promise.all([
+        supabase.rpc('admin_list_owner_first_entry_reviews' as never, { p_limit: 50 } as never),
+        supabase.rpc('admin_list_open_book_card_changes' as never, { p_limit: 50 } as never),
+      ]);
+      if (reviewsRes.error) throw reviewsRes.error;
+      const row = (reviewsRes.data ?? {}) as {
         pending_confirm?: PendingConfirm[];
         change_requests?: ChangeRequest[];
       };
       setPending(Array.isArray(row.pending_confirm) ? row.pending_confirm : []);
       setChanges(Array.isArray(row.change_requests) ? row.change_requests : []);
+
+      if (cardRes.error) {
+        setCardChanges([]);
+      } else {
+        const cardRow = (cardRes.data ?? {}) as { items?: unknown };
+        const items = Array.isArray(cardRow.items) ? cardRow.items : [];
+        setCardChanges(
+          items.map((raw) => {
+            const r = raw as Record<string, unknown>;
+            return {
+              id: Number(r.id),
+              property_id: Number(r.property_id),
+              apartment_number: r.apartment_number != null ? String(r.apartment_number) : null,
+              section_code: r.section_code != null ? String(r.section_code) : null,
+              created_by_email: r.created_by_email != null ? String(r.created_by_email) : null,
+              created_at: r.created_at != null ? String(r.created_at) : null,
+              message_text: r.message_text != null ? String(r.message_text) : null,
+              proposed_patch: parseBookCardChangeDiff(r.proposed_patch),
+              book_review_required: r.book_review_required === true,
+            };
+          }),
+        );
+      }
     } catch (e: unknown) {
       setPending([]);
       setChanges([]);
+      setCardChanges([]);
       setError(ownerVisibleError(e, t('admin.errGeneric')));
     } finally {
       setLoading(false);
@@ -71,13 +104,32 @@ export function AdminOwnerFirstEntryReviews({
     void load();
   }, [load]);
 
+  async function applyCardChange(id: number) {
+    setBusyId(id);
+    setError(null);
+    setSuccess(null);
+    try {
+      const { error: rpcErr } = await supabase.rpc(
+        'admin_apply_owner_book_card_change' as never,
+        { p_request_id: id, p_note: null } as never,
+      );
+      if (rpcErr) throw rpcErr;
+      setSuccess(t('admin.uaCardChangeApplied'));
+      await load();
+    } catch (e: unknown) {
+      setError(ownerVisibleError(e, t('admin.errGeneric')));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   if (loading) {
     return <p className="text-sm text-muted">{t('common.loading')}</p>;
   }
-  if (error) {
+  if (error && pending.length === 0 && changes.length === 0 && cardChanges.length === 0) {
     return <AdminInlineAlert tone="danger">{error}</AdminInlineAlert>;
   }
-  if (pending.length === 0 && changes.length === 0) {
+  if (pending.length === 0 && changes.length === 0 && cardChanges.length === 0) {
     return null;
   }
 
@@ -87,6 +139,84 @@ export function AdminOwnerFirstEntryReviews({
         <p className="text-sm font-semibold text-foreground">{t('admin.uaFirstEntryTitle')}</p>
         <p className="mt-0.5 text-xs text-secondary">{t('admin.uaFirstEntryLead')}</p>
       </div>
+      {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
+      {success ? <AdminInlineAlert tone="success">{success}</AdminInlineAlert> : null}
+
+      {cardChanges.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted">
+            {t('admin.uaCardChangeTitle')} · {cardChanges.length}
+          </p>
+          <ul className="space-y-2">
+            {cardChanges.slice(0, 8).map((c) => {
+              const entries = Object.entries(c.proposed_patch);
+              return (
+                <li key={c.id} className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-sm">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium text-foreground">
+                        {formatPropertyIdentity(
+                          {
+                            apartment_number: c.apartment_number,
+                            section_code: c.section_code,
+                          },
+                          t,
+                        )}
+                      </p>
+                      <p className="text-xs text-muted">{c.created_by_email || '—'}</p>
+                      <ul className="mt-2 space-y-1 text-xs text-secondary">
+                        {entries.map(([field, diff]) => {
+                          const labelKey = bookCardChangeFieldLabelKey(field);
+                          const label = t(labelKey);
+                          return (
+                            <li key={field} className="rounded-md bg-background/80 px-2 py-1">
+                              <span className="font-medium text-foreground">
+                                {label === labelKey ? field : label}
+                              </span>
+                              {': '}
+                              <span className="text-muted">{t('book.changeWas')}</span>{' '}
+                              {formatBookCardChangeValue(diff?.from ?? null)}
+                              {' → '}
+                              <span className="text-muted">{t('book.changeBecame')}</span>{' '}
+                              <span className="font-medium text-foreground">
+                                {formatBookCardChangeValue(diff?.to ?? null)}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {c.message_text ? (
+                        <p className="mt-1 whitespace-pre-wrap text-xs text-secondary">
+                          {c.message_text}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 flex-col gap-1.5">
+                      <AdminPrimaryButton
+                        type="button"
+                        disabled={busyId === c.id}
+                        onClick={() => void applyCardChange(c.id)}
+                      >
+                        {t('admin.uaCardChangeApply')}
+                      </AdminPrimaryButton>
+                      {onOpenBook ? (
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-accent hover:underline"
+                          onClick={() => onOpenBook(c.property_id)}
+                        >
+                          {t('admin.uaOpenBook')}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+
       {changes.length > 0 ? (
         <div className="space-y-2">
           <p className="text-xs font-medium uppercase tracking-wide text-muted">

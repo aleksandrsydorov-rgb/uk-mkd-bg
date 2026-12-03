@@ -529,7 +529,17 @@ export function AdminBudget({
                         const spent = Number(row.total_expenses_eur ?? row.actual_amount_eur ?? 0);
                         return (
                           <tr key={row.category_id} className={adminTableRowClass}>
-                            <td className={adminTableCellClass}>{row.category_name_ru}</td>
+                            <td className={adminTableCellClass}>
+                              {categoryLabel(
+                                categories.find((c) => c.id === row.category_id) ?? {
+                                  name_ru: row.category_name_ru,
+                                  name_en: '',
+                                  name_bg: '',
+                                  code: row.category_code,
+                                },
+                                locale,
+                              )}
+                            </td>
                             <td className={`${adminTableCellClass} tabular-nums`}>
                               {moneyEur(row.planned_amount_eur)}
                             </td>
@@ -569,6 +579,15 @@ export function AdminBudget({
                       <BudgetLineEditor
                         key={line.id}
                         line={line}
+                        categoryName={categoryLabel(
+                          categories.find((c) => c.id === line.category_id) ?? {
+                            name_ru: line.category_name_ru,
+                            name_en: '',
+                            name_bg: '',
+                            code: line.category_code,
+                          },
+                          locale,
+                        )}
                         editable={selectedYear.status === 'draft'}
                         busy={busy}
                         onSave={(amount, note) => void saveLine(line.category_id, amount, note)}
@@ -611,7 +630,17 @@ export function AdminBudget({
                     const over = isBudgetOverspent(remainder);
                     return (
                       <tr key={row.category_id} className={adminTableRowClass}>
-                        <td className={adminTableCellClass}>{row.category_name_ru}</td>
+                        <td className={adminTableCellClass}>
+                          {categoryLabel(
+                            categories.find((c) => c.id === row.category_id) ?? {
+                              name_ru: row.category_name_ru,
+                              name_en: '',
+                              name_bg: '',
+                              code: row.category_code,
+                            },
+                            locale,
+                          )}
+                        </td>
                         <td className={`${adminTableCellClass} tabular-nums`}>
                           {moneyEur(row.planned_amount_eur)}
                         </td>
@@ -738,12 +767,14 @@ function OverviewKpi({
 
 function BudgetLineEditor({
   line,
+  categoryName,
   editable,
   busy,
   onSave,
   saveLabel,
 }: {
   line: BudgetLineRow;
+  categoryName: string;
   editable: boolean;
   busy: boolean;
   onSave: (amount: string, note: string | null) => void;
@@ -759,7 +790,7 @@ function BudgetLineEditor({
 
   return (
     <tr className={adminTableRowClass}>
-      <td className={adminTableCellClass}>{line.category_name_ru}</td>
+      <td className={adminTableCellClass}>{categoryName}</td>
       <td className={adminTableCellClass}>
         {editable ? (
           <input

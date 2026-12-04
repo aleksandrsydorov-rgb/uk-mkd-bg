@@ -64,7 +64,18 @@ Dockerfile*
 docker-compose*.yml
 .dockerignore
 
-# Root throwaway probes
+# Root throwaway probes / local verify artifacts
 tmp-*.mjs
 tmp-*.ts
 tmp-*.js
+tmp-*.log
+tmp-*.txt
+tmp-*.json
+tmp-*.sql
+tmp-*
+.tmp*
+.pdf-inspect
+.pdf-pages
+SMOKE_*
+agent-tools
+assets

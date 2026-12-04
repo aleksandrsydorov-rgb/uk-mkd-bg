@@ -398,9 +398,11 @@ export function AdminTariffs({
   const [policyEditorOpen, setPolicyEditorOpen] = useState(
     () => parseTariffTab(tabRaw) === 'annual_policy',
   );
-  useEffect(() => {
+  const [policyTabRawSeen, setPolicyTabRawSeen] = useState(tabRaw);
+  if (tabRaw !== policyTabRawSeen) {
+    setPolicyTabRawSeen(tabRaw);
     if (parseTariffTab(tabRaw) === 'annual_policy') setPolicyEditorOpen(true);
-  }, [tabRaw]);
+  }
   function selectTab(next: TariffPanelTab | TariffTab) {
     if (next !== 'support_fee' && next !== 'annual_policy') setPolicyEditorOpen(false);
     if (onTabChange) onTabChange(next as TariffTab);
@@ -591,7 +593,14 @@ export function AdminTariffs({
   }, [supabase, t]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    void (async () => {
+      if (cancelled) return;
+      await load();
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [load]);
 
   useEffect(() => {
@@ -613,12 +622,19 @@ export function AdminTariffs({
 
   useEffect(() => {
     if (panelTab !== 'history' || !historyTariffId) return;
-    const tariffKey = rows.find((r) => r.tariff_id === historyTariffId)?.tariff_key;
-    if (tariffKey === 'electricity' && historySubject === 'legal') {
-      void loadElLegalHistory();
-      return;
-    }
-    void loadHistory(historyTariffId);
+    let cancelled = false;
+    void (async () => {
+      if (cancelled) return;
+      const tariffKey = rows.find((r) => r.tariff_id === historyTariffId)?.tariff_key;
+      if (tariffKey === 'electricity' && historySubject === 'legal') {
+        await loadElLegalHistory();
+        return;
+      }
+      await loadHistory(historyTariffId);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [panelTab, historyTariffId, historySubject, loadHistory, loadElLegalHistory, rows]);
 
   const allowedTariffKeys = useMemo(() => {

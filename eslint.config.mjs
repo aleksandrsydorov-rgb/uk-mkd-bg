@@ -12,6 +12,19 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Local diagnostic / stand build artifacts (must not enter lint scope):
+    ".next-*/**",
+    ".pdf-inspect/**",
+    ".pdf-pages/**",
+    "tmp/**",
+    "tmp-*/**",
+    "tmp-*.log",
+    "tmp-*.json",
+    "tmp-*.mjs",
+    "tmp-*.sql",
+    "tmp-*.txt",
+    "scripts/_*/**",
+    "scripts/_*.mjs",
   ]),
 ]);
 

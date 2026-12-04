@@ -48,11 +48,11 @@ describe('first-run budget wizard without manual form', () => {
     expect(src).not.toMatch(/commitPlanFromAmounts/);
     expect(src).not.toMatch(/onSaveAmounts/);
     expect(src).not.toMatch(/setAmounts/);
-    expect(src).toMatch(/SavedBudgetStructureTable/);
+    expect(src).toMatch(/BudgetHierarchyList/);
     expect(src).toMatch(/onConfirmImport/);
-    expect(src).toMatch(/onGoToReview/);
-    // Publish must not rewrite plan from a form
-    expect(src).toMatch(/Publish already-imported lines only/);
+    expect(src).toMatch(/onPublishAndContinue/);
+    // Publish flips year status; amounts come from the imported plan only.
+    expect(src).toMatch(/admin_set_budget_year_status/);
   });
 
   it.runIf(dockerUp())('import → saved structure → reimport does not zero other lines; cleanup', () => {

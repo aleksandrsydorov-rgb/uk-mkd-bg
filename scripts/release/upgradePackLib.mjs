@@ -93,6 +93,13 @@ export function readPostcheckAssertions(repoRoot) {
   );
 }
 
+export function readPrecheckAssertions(repoRoot) {
+  return fs.readFileSync(
+    path.join(repoRoot, 'scripts', 'release', 'upgrade-precheck-assertions.sql'),
+    'utf8',
+  );
+}
+
 export function buildUpgradePostcheckSql({
   versions,
   countAfter,
@@ -140,13 +147,20 @@ export function renderSafeApplyScript({
       return `  '${ver}:${name}'`;
     })
     .join('\n');
-  return template
+  const rendered = template
     .replaceAll('__EXPECTED_REF__', expectedRef)
     .replaceAll('__EXPECTED_COUNT_BEFORE__', String(countBefore))
     .replaceAll('__EXPECTED_COUNT_AFTER__', String(countAfter))
     .replaceAll('__EXPECTED_PROPS__', String(props))
     .replaceAll('__BASE_VERSION__', baseVersion)
-    .replace('__MIG_LINES__', migLines);
+    .replaceAll('__MIG_LINES__', migLines);
+  if (rendered.includes('__MIG_LINES__') || rendered.includes('__EXPECTED_')) {
+    throw new Error('apply script still contains unsubstituted packer placeholders');
+  }
+  if (!migFiles.every((name) => rendered.includes(name))) {
+    throw new Error('apply script missing one or more migration file names');
+  }
+  return rendered;
 }
 
 export function assertNoOwnerDepositWallets(sqlText) {

@@ -27,13 +27,17 @@ import { buildSupportFeeIs4TemplateBuffer } from '@/lib/moduleCore/adapters/supp
 
 const LOCALES: ImportTemplateLocale[] = ['ru', 'bg', 'en'];
 
+function templateColumns(spec: ImportTemplateSpec) {
+  return spec.columns.filter((c) => c.includeInTemplate !== false);
+}
+
 function assertHumanHeaders(spec: ImportTemplateSpec, locale: ImportTemplateLocale, headers: string[]) {
   for (const h of headers) {
     expect(h.includes('_'), `snake_case header "${h}"`).toBe(false);
     expect(h.includes('*'), `star in header "${h}"`).toBe(false);
     expect(h).toBe(spec.columns.find((c) => c.label[locale] === h)?.label[locale]);
   }
-  expect(headers).toEqual(spec.columns.map((c) => c.label[locale]));
+  expect(headers).toEqual(templateColumns(spec).map((c) => c.label[locale]));
 }
 
 function fillExampleRow(spec: ImportTemplateSpec): Record<string, string> {
@@ -183,22 +187,22 @@ describe('localized import templates matrix', () => {
     expect(objects.ok).toBe(true);
   });
 
-  it('budget plan builder keeps codes as text and parses RU amount header', () => {
+  it('budget plan builder omits internal code column and still parses legacy code headers', () => {
     const buf = buildBudgetPlanTemplateBuffer('ru');
     const book = XLSX.read(buf, { type: 'array' });
     const sheet = book.Sheets[BUDGET_PLAN_IMPORT_SPEC.dataSheetName.ru];
     const headers = (XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, raw: false })[0] ?? []).map(
       String,
     );
-    expect(headers.some((h) => h.toLowerCase().includes('код'))).toBe(true);
+    expect(headers).toEqual(templateColumns(BUDGET_PLAN_IMPORT_SPEC).map((c) => c.label.ru));
     expect(headers.every((h) => !h.includes('_'))).toBe(true);
 
-    const filled = XLSX.utils.aoa_to_sheet([
-      headers,
-      ['1.1', 'Охрана', '100.5'],
-      ['01', 'Лифт', '20'],
+    const legacy = XLSX.utils.aoa_to_sheet([
+      ['Код статьи', 'Группа', 'Подгруппа', 'Статья бюджета', 'Сумма'],
+      ['1.1', 'Содержание', '', 'Охрана', '100.5'],
+      ['01', 'Содержание', '', 'Лифт', '20'],
     ]);
-    book.Sheets[BUDGET_PLAN_IMPORT_SPEC.dataSheetName.ru] = filled;
+    book.Sheets[BUDGET_PLAN_IMPORT_SPEC.dataSheetName.ru] = legacy;
     const round = XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
     const parsed = parseLocalizedImportBuffer(round, BUDGET_PLAN_IMPORT_SPEC);
     expect(parsed.ok).toBe(true);

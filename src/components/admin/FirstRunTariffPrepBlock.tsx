@@ -314,7 +314,7 @@ export const FirstRunTariffPrepBlock = forwardRef<
   const prepared = isFirstRunTariffPrepared(tariffKey, prep);
 
   const [row, setRow] = useState<TariffListRow | null>(null);
-  const [decisions, setDecisions] = useState<DecisionOption[]>([]);
+  const [, setDecisions] = useState<DecisionOption[]>([]);
   const [annual, setAnnual] = useState<AnnualForm>(() => emptyAnnual(today, tariffKey));
   const [utility, setUtility] = useState<UtilityForm>(() => emptyUtility(today, tariffKey));
   const [waterSupplier, setWaterSupplier] = useState<InstallationWaterSupplier>(DEFAULT_WATER_SUPPLIER);
@@ -403,6 +403,7 @@ export const FirstRunTariffPrepBlock = forwardRef<
 
   const save = useCallback(
     async (opts?: { quiet?: boolean }): Promise<boolean> => {
+      void opts;
       setFormError(null);
       try {
         if (!row) {

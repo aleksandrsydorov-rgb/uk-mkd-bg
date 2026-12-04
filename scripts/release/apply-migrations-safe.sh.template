@@ -6,9 +6,8 @@
 # - Stops on first error with a clear STOPPED_AT marker
 # - Skips already-applied versions (safe resume)
 #
-# Placeholders replaced by the packer:
-#   __EXPECTED_REF__  __EXPECTED_COUNT_BEFORE__  __EXPECTED_COUNT_AFTER__
-#   __EXPECTED_PROPS__  __BASE_VERSION__  __MIG_LINES__
+# Placeholders replaced by the packer (see upgradePackLib.renderSafeApplyScript):
+#   EXPECTED_REF / COUNT_BEFORE / COUNT_AFTER / PROPS / BASE_VERSION / MIGS array body
 set -euo pipefail
 
 EXPECTED_REF=__EXPECTED_REF__

@@ -47,7 +47,7 @@ describe('MTR-4 · final meter packaging', () => {
         'public.get_electricity_balance(bigint)',
         'public.record_electricity_payment(bigint,numeric,text,uuid)',
         'public.submit_water_reading(bigint,numeric,date,uuid)',
-        'public.submit_electricity_reading(bigint,numeric,numeric,date,uuid)',
+        'public.submit_electricity_reading(bigint,numeric,numeric,date,uuid,uuid)',
       ]),
     );
     expect(manifest.explicitRemainingGaps).toEqual(

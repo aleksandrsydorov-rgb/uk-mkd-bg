@@ -174,8 +174,8 @@ const upgradeMd = `# DOM CONTROL V1.0.0 — ручное обновление «
 | Previous tag | \`${prevTag}\` |
 | Previous Image ID | \`${prevId}\` |
 | Platform | \`linux/amd64\` |
-| ZIP (локально) | см. IMAGE_META / отчёт релиза; на VPS: \`/opt/dom-control/upgrades/${zipFileName}\` |
-| ZIP SHA256 | **заполнить после сборки из отчёта релиза** (сверить с \`sha256sum\` файла) |
+| ZIP (локально / VPS) | \`tmp/${zipFileName}\` → \`/opt/dom-control/upgrades/${zipFileName}\` |
+| ZIP SHA256 | сверить \`sha256sum\`/\`Get-FileHash\` с значением из финального отчёта релиза (не из чужого пакета) |
 | Supabase project ref | \`qxtvybxcctqplhxjtyhh\` |
 | Сайт | \`https://check.amadeus11.online\` |
 | Новые миграции | \`20261130355000\` … \`20261130355300\` (4 шт.) |
@@ -449,56 +449,12 @@ if (zipShaExpected && zipShaExpected !== zipHash) {
   throw new Error(`ZIP sha mismatch expected=${zipShaExpected} got=${zipHash}`);
 }
 
-// Patch UPGRADE.md with concrete ZIP sha (rewrite + refresh SHA256SUMS entry for UPGRADE.md).
-const upgradeFinal = fs
-  .readFileSync(path.join(pkgDir, 'UPGRADE.md'), 'utf8')
-  .replace(
-    /\*\*заполнить после сборки из отчёта релиза\*\* \(сверить с `sha256sum` файла\)/,
-    `\`${zipHash}\``,
-  );
-writeLf('UPGRADE.md', upgradeFinal);
-const sums2 = [];
-function walk2(dir, prefix = '') {
-  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-    const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
-    const abs = path.join(dir, ent.name);
-    if (ent.isDirectory()) walk2(abs, rel);
-    else if (ent.name !== 'SHA256SUMS') {
-      const h = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
-      sums2.push(`${h}  ${rel.replace(/\\/g, '/')}`);
-    }
-  }
-}
-walk2(pkgDir);
-sums2.sort((a, b) => a.split('  ')[1].localeCompare(b.split('  ')[1]));
-writeLf('SHA256SUMS', `${sums2.join('\n')}\n`);
-fs.rmSync(zipPath, { force: true });
-execFileSync(
-  'docker',
-  [
-    'run',
-    '--rm',
-    '-v',
-    `${pkgDir}:/pkg:ro`,
-    '-v',
-    `${path.dirname(zipPath)}:/out`,
-    'python:3.12-slim',
-    'python',
-    '-c',
-    `import os,zipfile
-root='/pkg'
-out='/out/${path.basename(zipPath)}'
-with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
-  for dp,_,fns in os.walk(root):
-    for fn in fns:
-      p=os.path.join(dp,fn)
-      z.write(p, os.path.relpath(p, root).replace('\\\\','/'))
-print('ZIP_OK', out, os.path.getsize(out))
-`,
-  ],
-  { stdio: 'inherit' },
+// Publish digest beside the package (outside ZIP) so UPGRADE.md need not self-reference a moving hash.
+fs.writeFileSync(
+  `${zipPath}.sha256`,
+  `${zipHash}  ${path.basename(zipPath)}\n`,
+  'utf8',
 );
-const zipHash2 = crypto.createHash('sha256').update(fs.readFileSync(zipPath)).digest('hex');
 
 console.log(
   JSON.stringify(
@@ -506,8 +462,9 @@ console.log(
       pkgDir,
       zipPath,
       zipBytes: fs.statSync(zipPath).size,
-      zipSha256: zipHash2,
-      files: sums2.length,
+      zipSha256: zipHash,
+      zipSha256File: `${zipPath}.sha256`,
+      files: sums.length,
       migrations: MIGS.length,
       applyHasMigLinesPlaceholder: applySh.includes('__MIG_LINES__'),
     },

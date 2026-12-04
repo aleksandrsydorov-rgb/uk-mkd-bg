@@ -110,6 +110,9 @@ export type TariffListRow = {
   nearest_future_basis_note: string | null;
   nearest_future_basis_date: string | null;
   nearest_future_published_at: string | null;
+  /** support_fee only; null for other tariffs / legacy rows. */
+  current_quantity_basis?: string | null;
+  nearest_future_quantity_basis?: string | null;
 };
 
 export type TariffHistoryRow = {
@@ -128,6 +131,8 @@ export type TariffHistoryRow = {
   legacy_author: string | null;
   cancelled_at: string | null;
   cancellation_reason: string | null;
+  /** support_fee only. */
+  quantity_basis?: string | null;
 };
 
 export function canViewTariffCore(role?: string | null, active?: boolean | null) {

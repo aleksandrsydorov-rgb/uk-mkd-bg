@@ -1,4 +1,4 @@
-﻿-- Legacy pre-approve: keep composition/email/access guards, but allow correcting
+-- Legacy pre-approve: keep composition/email/access guards, but allow correcting
 -- ownership_share_percent / ideal_parts_percent on existing owners before first
 -- formal approval. After book_card_approved_at is set, share/ideal stay transfer-only.
 

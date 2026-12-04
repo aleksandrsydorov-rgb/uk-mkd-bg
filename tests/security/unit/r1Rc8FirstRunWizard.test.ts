@@ -569,7 +569,7 @@ describe('R1-RC8 first-run · meters selection (optional)', () => {
     expect(messagesSrc).toMatch(/firstRunSfContinue:\s*'Далее'/);
     // Budget/tariffs continue may name the next stage (em dash), but never use a colon suffix.
     expect(messagesSrc).toMatch(/firstRunBudgetContinue:\s*'Далее(?: — [^']+)?'/);
-    expect(messagesSrc).toMatch(/firstRunOpeningContinue:\s*'Далее'/);
+    expect(messagesSrc).toMatch(/firstRunOpeningContinue:\s*'Продолжить'/);
     expect(messagesSrc).not.toMatch(
       /firstRun(?:Sf|Cr|Tariffs|Budget|Opening)Continue:\s*'(?:Далее|Next|Напред):/,
     );
@@ -936,9 +936,8 @@ describe('R1-RC8 first-run · packaging', () => {
       'utf8',
     );
     expect(budgetUi).toContain('admin_commit_budget_plan');
-    // Amounts + publish go through one atomic commit (all active categories),
-    // not per-line upserts that could leave a partial draft.
-    expect(budgetUi).toContain('commitPlanFromAmounts');
+    // Import confirm commits the plan; publish flips year status separately.
+    expect(budgetUi).toContain('onConfirmImport');
     expect(budgetUi).not.toContain('admin_upsert_budget_line');
     expect(budgetUi).toContain('admin_set_budget_year_status');
     expect(budgetUi).toContain("p_status: 'published'");

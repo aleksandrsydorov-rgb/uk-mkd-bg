@@ -699,7 +699,7 @@ $fn$;
 revoke all on function public.admin_import_property_book(jsonb, jsonb, boolean) from public, anon;
 grant execute on function public.admin_import_property_book(jsonb, jsonb, boolean) to authenticated;
 
--- apartment_number column is text; upsert historically took bigint — cast for coalesce.
+-- apartment_number column is text; upsert historically took bigint â€” cast for coalesce.
 do $fix_upsert$
 declare
   def text;

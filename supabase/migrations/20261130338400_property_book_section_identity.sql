@@ -1,4 +1,4 @@
-﻿-- Property Book identity: apartment + section (entrance) + block.
+-- Property Book identity: apartment + section (entrance) + block.
 -- Fixes wizard count for complexes where numbering restarts per entrance,
 -- and accepts European decimal commas in area fields.
 

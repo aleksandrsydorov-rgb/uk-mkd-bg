@@ -1,4 +1,4 @@
-﻿-- Electricity meter billing subject (natural|legal) independent of Book owner entity_kind.
+-- Electricity meter billing subject (natural|legal) independent of Book owner entity_kind.
 -- Staff (admin/engineer) set it on the meter card with a required reason; history is retained.
 -- Natural path: auto-charge from published natural tariff (unchanged).
 -- Legal path: reading stored, then staff confirm rates (unchanged).

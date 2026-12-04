@@ -58,6 +58,8 @@ type AnnualForm = {
   basis_reference: string;
   basis_date: string;
   basis_note: string;
+  /** support_fee only */
+  quantity_basis: 'gross_area' | 'ideal_parts_area';
 };
 
 type UtilityForm = {
@@ -96,6 +98,7 @@ function emptyAnnual(today: string, tariffKey?: FirstRunTariffKey): AnnualForm {
     basis_reference: '',
     basis_date: fixedGmBasis ? '' : today,
     basis_note: '',
+    quantity_basis: 'gross_area',
   };
 }
 
@@ -154,6 +157,7 @@ function buildPrepItem(
       basis_date: null,
       basis_note: '',
       decision_id: null,
+      quantity_basis: annual.quantity_basis === 'ideal_parts_area' ? 'ideal_parts_area' : 'gross_area',
     };
   }
   if (key === 'capital_repair') {
@@ -242,6 +246,10 @@ function applyPrepToForms(
       basis_reference: item.basis_reference ?? '',
       basis_date: item.basis_date ?? '',
       basis_note: item.basis_note ?? '',
+      quantity_basis:
+        tariffKey === 'support_fee' && item.quantity_basis === 'ideal_parts_area'
+          ? 'ideal_parts_area'
+          : 'gross_area',
     });
     return;
   }
@@ -449,9 +457,13 @@ export const FirstRunTariffPrepBlock = forwardRef<
       ? `€/${t('admin.tcUnitM3')}`
       : tariffKey === 'electricity'
         ? `€/${t('admin.tcUnitKwh')}`
-        : tariffKey === 'support_fee' || tariffKey === 'capital_repair'
-          ? t('admin.perSqmYear')
-          : tariffKey === 'internet'
+        : tariffKey === 'support_fee'
+          ? annual.quantity_basis === 'ideal_parts_area'
+            ? t('admin.perIdealPartsSqmYear')
+            : t('admin.perSqmYear')
+          : tariffKey === 'capital_repair'
+            ? t('admin.perSqmYear')
+            : tariffKey === 'internet'
               ? '€'
               : null;
   const unitHint = unitLabel ? t('admin.firstRunTariffUnitHint').replace('{unit}', unitLabel) : null;
@@ -501,6 +513,43 @@ export const FirstRunTariffPrepBlock = forwardRef<
         >
           {tariffKey === 'support_fee' ? (
             <>
+              <fieldset className={`${styles.field} ${styles.span2}`}>
+                <legend className={styles.importLabel}>{t('admin.tcQuantityBasis')}</legend>
+                <label className={styles.hint} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 8 }}>
+                  <input
+                    type="radio"
+                    name="sf_quantity_basis"
+                    checked={annual.quantity_basis === 'gross_area'}
+                    disabled={busy}
+                    onChange={() => {
+                      markDirty();
+                      setAnnual({ ...annual, quantity_basis: 'gross_area' });
+                    }}
+                  />
+                  <span>
+                    <strong>{t('admin.tcQuantityBasisGross')}</strong>
+                    <br />
+                    {t('admin.tcQuantityBasisGrossHint')}
+                  </span>
+                </label>
+                <label className={styles.hint} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 8 }}>
+                  <input
+                    type="radio"
+                    name="sf_quantity_basis"
+                    checked={annual.quantity_basis === 'ideal_parts_area'}
+                    disabled={busy}
+                    onChange={() => {
+                      markDirty();
+                      setAnnual({ ...annual, quantity_basis: 'ideal_parts_area' });
+                    }}
+                  />
+                  <span>
+                    <strong>{t('admin.tcQuantityBasisIdeal')}</strong>
+                    <br />
+                    {t('admin.tcQuantityBasisIdealHint')}
+                  </span>
+                </label>
+              </fieldset>
               <label className={styles.field}>
                 {t('admin.tcSupportRateNatural')}
                 <input
@@ -516,7 +565,11 @@ export const FirstRunTariffPrepBlock = forwardRef<
                   }}
                   required
                 />
-                <span className={styles.hint}>{t('admin.tcSupportRateUnitHint')}</span>
+                <span className={styles.hint}>
+                  {annual.quantity_basis === 'ideal_parts_area'
+                    ? t('admin.tcSupportRateUnitHintIdeal')
+                    : t('admin.tcSupportRateUnitHint')}
+                </span>
               </label>
               <label className={styles.field}>
                 {t('admin.tcSupportRateLegal')}

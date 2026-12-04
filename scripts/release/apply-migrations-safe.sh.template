@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# Safe sequential apply for an existing-complex upgrade package.
+# - Pre-validates UTF-8 (via host node gate when available)
+# - Applies each migration file only if its version is not yet recorded
+# - Records each version immediately after a successful apply
+# - Stops on first error with a clear STOPPED_AT marker
+# - Skips already-applied versions (safe resume)
+#
+# Placeholders replaced by the packer:
+#   __EXPECTED_REF__  __EXPECTED_COUNT_BEFORE__  __EXPECTED_COUNT_AFTER__
+#   __EXPECTED_PROPS__  __BASE_VERSION__  __MIG_LINES__
+set -euo pipefail
+
+EXPECTED_REF=__EXPECTED_REF__
+EXPECTED_COUNT_BEFORE=__EXPECTED_COUNT_BEFORE__
+EXPECTED_COUNT_AFTER=__EXPECTED_COUNT_AFTER__
+EXPECTED_PROPS=__EXPECTED_PROPS__
+BASE_VERSION=__BASE_VERSION__
+PKG_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+test "${PGUSER:?}" = "postgres.${EXPECTED_REF}"
+case "${PGHOST:?}" in *.pooler.supabase.com) ;; *)
+  echo "REFUSAL_BAD_PGHOST" >&2
+  exit 1
+  ;;
+esac
+test "${PGPORT:?}" = '5432'
+test "${PGDATABASE:?}" = 'postgres'
+test -n "${PGPASSWORD:-}"
+
+require_pg_client_17() {
+  local bin="$1" ver maj
+  command -v "$bin" >/dev/null 2>&1 || return 1
+  ver="$("$bin" --version 2>/dev/null || true)"
+  maj="$(printf '%s' "$ver" | sed -n 's/.* \([0-9][0-9]*\)\..*/\1/p')"
+  test -n "$maj" && test "$maj" -ge 17
+}
+
+psql_prod() {
+  if require_pg_client_17 psql; then
+    psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -v ON_ERROR_STOP=1 "$@"
+  else
+    local -a mapped=()
+    local i=0
+    local args=("$@")
+    while [[ $i -lt ${#args[@]} ]]; do
+      if [[ "${args[$i]}" == "-f" ]]; then
+        mapped+=("-f")
+        i=$((i + 1))
+        local f="${args[$i]}"
+        if [[ "$f" == "$PKG_ROOT"/* ]]; then
+          mapped+=("/pkg/${f#"$PKG_ROOT"/}")
+        elif [[ "$f" == /* ]]; then
+          echo "REFUSAL_ABS_SQL_PATH_OUTSIDE_PKG: $f" >&2
+          exit 1
+        else
+          mapped+=("/pkg/${f#./}")
+        fi
+      else
+        mapped+=("${args[$i]}")
+      fi
+      i=$((i + 1))
+    done
+    docker run --rm \
+      -e PGPASSWORD \
+      -e PGSSLMODE \
+      -v "${PKG_ROOT}:/pkg:ro" \
+      postgres:17 \
+      psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -v ON_ERROR_STOP=1 "${mapped[@]}"
+  fi
+}
+
+version_applied() {
+  local ver="$1"
+  psql_prod -Atc "select exists(select 1 from supabase_migrations.schema_migrations where version='${ver}')"
+}
+
+record_version() {
+  local ver="$1"
+  psql_prod -v ON_ERROR_STOP=1 -c "insert into supabase_migrations.schema_migrations(version) values ('${ver}') on conflict do nothing;"
+}
+
+echo "VALIDATE_PACKAGE"
+test -f "${PKG_ROOT}/sql/upgrade_precheck.sql"
+test -f "${PKG_ROOT}/sql/upgrade_postcheck.sql"
+test -d "${PKG_ROOT}/migrations"
+
+# Optional host-side UTF-8 gate when node + gate script are present in package.
+if command -v node >/dev/null 2>&1 && test -f "${PKG_ROOT}/scripts/check-migrations-utf8.mjs"; then
+  echo "UTF8_GATE"
+  node "${PKG_ROOT}/scripts/check-migrations-utf8.mjs" || {
+    echo "STOPPED_AT=utf8_gate" >&2
+    exit 1
+  }
+fi
+
+echo "PRECHECK"
+psql_prod -f "${PKG_ROOT}/sql/upgrade_precheck.sql"
+
+COUNT="$(psql_prod -Atc 'select count(*) from supabase_migrations.schema_migrations')"
+PROPS="$(psql_prod -Atc 'select count(*) from public.properties where archived_at is null')"
+# Resume-friendly: allow count in [BEFORE, AFTER] when a prefix of package versions is already recorded.
+if [[ "$COUNT" -lt "${EXPECTED_COUNT_BEFORE}" || "$COUNT" -gt "${EXPECTED_COUNT_AFTER}" ]]; then
+  echo "STOPPED_AT=precheck_migration_count have=${COUNT} allowed=${EXPECTED_COUNT_BEFORE}..${EXPECTED_COUNT_AFTER}" >&2
+  exit 1
+fi
+test "$PROPS" = "${EXPECTED_PROPS}" || {
+  echo "STOPPED_AT=precheck_properties have=${PROPS} want=${EXPECTED_PROPS}" >&2
+  exit 1
+}
+HAS_BASE="$(version_applied "${BASE_VERSION}")"
+test "$HAS_BASE" = 't' || {
+  echo "STOPPED_AT=precheck_missing_base_version ${BASE_VERSION}" >&2
+  exit 1
+}
+
+MIGS=(
+__MIG_LINES__
+)
+
+for entry in "${MIGS[@]}"; do
+  ver="${entry%%:*}"
+  name="${entry#*:}"
+  file="${PKG_ROOT}/migrations/${name}"
+  test -f "$file" || {
+    echo "STOPPED_AT=${ver} missing_file=${name}" >&2
+    exit 1
+  }
+
+  # Detect bare COMMIT/BEGIN that break outer atomic wrappers; still apply file as-is.
+  if grep -Eqi '^[[:space:]]*(begin|commit|rollback)[[:space:]]*;' "$file"; then
+    echo "NOTE ${ver} contains explicit transaction control; apply is statement-level stop-on-error only"
+  fi
+
+  if test "$(version_applied "$ver")" = 't'; then
+    echo "SKIP_ALREADY_APPLIED ${ver}"
+    continue
+  fi
+
+  echo "APPLY ${ver}"
+  if ! psql_prod -f "$file"; then
+    echo "STOPPED_AT=${ver} file=${name} phase=apply" >&2
+    echo "RESUME: fix SQL, then re-run this script; applied versions stay recorded and are skipped." >&2
+    exit 1
+  fi
+
+  echo "RECORD ${ver}"
+  if ! record_version "$ver"; then
+    echo "STOPPED_AT=${ver} file=${name} phase=record" >&2
+    echo "Schema for ${ver} may already be applied; record manually after verification, then resume." >&2
+    exit 1
+  fi
+done
+
+echo "POSTCHECK"
+psql_prod -f "${PKG_ROOT}/sql/upgrade_postcheck.sql"
+
+COUNT2="$(psql_prod -Atc 'select count(*) from supabase_migrations.schema_migrations')"
+PROPS2="$(psql_prod -Atc 'select count(*) from public.properties where archived_at is null')"
+test "$COUNT2" = "${EXPECTED_COUNT_AFTER}" || {
+  echo "STOPPED_AT=postcheck_migration_count have=${COUNT2} want=${EXPECTED_COUNT_AFTER}" >&2
+  exit 1
+}
+test "$PROPS2" = "${EXPECTED_PROPS}" || {
+  echo "STOPPED_AT=postcheck_properties have=${PROPS2} want=${EXPECTED_PROPS}" >&2
+  exit 1
+}
+echo "APPLY_OK migration_count=${COUNT2} properties_active=${PROPS2}"

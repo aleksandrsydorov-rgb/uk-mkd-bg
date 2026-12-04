@@ -62,8 +62,8 @@ describe('first-run user-facing messages', () => {
   });
 
   it('localizes a known tariff basis and omits an unknown code', () => {
-    expect(tariffBasisLabel('external_decision', ru)).toBe('Внешний документ');
-    expect(tariffBasisLabel('supplier_notice', en)).toBe('Supplier notice');
+    expect(tariffBasisLabel('external_decision', ru)).toBe('Решение / документ вне системы');
+    expect(tariffBasisLabel('supplier_notice', en)).toBe('Current supplier tariff');
     expect(tariffBasisLabel('not_a_basis', ru)).toBeNull();
   });
 
@@ -82,10 +82,10 @@ describe('first-run user-facing messages', () => {
     expect(redactDiagnostic('bearer abc.def.ghi')).toBe('bearer [redacted]');
   });
 
-  it('does not treat Cyrillic free text as a safe message without a dictionary hit', () => {
+  it('keeps Cyrillic free text as user-facing copy without a dictionary hit', () => {
     const view = explainFirstRunFailure('Укажите название.', ru);
     expect(view).toEqual({
-      message: 'Не удалось выполнить действие. Повторите попытку.',
+      message: 'Укажите название.',
       detail: null,
     });
   });

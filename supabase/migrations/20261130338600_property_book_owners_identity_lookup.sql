@@ -1,4 +1,4 @@
-﻿-- Fix admin_import_property_book: resolve owners by apartment+section+block identity key
+-- Fix admin_import_property_book: resolve owners by apartment+section+block identity key
 -- (384 stored owners under identity keys but still validated via bare apartment_number).
 CREATE OR REPLACE FUNCTION public.admin_import_property_book(p_objects jsonb, p_owners jsonb, p_dry_run boolean DEFAULT true, p_allow_create_missing boolean DEFAULT false, p_allow_overwrite boolean DEFAULT false)
  RETURNS jsonb

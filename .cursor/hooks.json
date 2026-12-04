@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": ".cursor/hooks/gate-migrations-utf8.mjs",
+        "matcher": "git commit|npm run build|npm run pretest|node tmp/build-upgrade-pack|node scripts/release|docker build|docker buildx"
+      }
+    ]
+  }
+}

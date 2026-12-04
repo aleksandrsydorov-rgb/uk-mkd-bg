@@ -5211,6 +5211,8 @@ export interface Database {
           p_basis_reference?: string | null;
           p_basis_date?: string | null;
           p_decision_id?: string | null;
+          /** support_fee only: gross_area | ideal_parts_area */
+          p_quantity_basis?: string | null;
         };
         Returns: {
           version_id: string;

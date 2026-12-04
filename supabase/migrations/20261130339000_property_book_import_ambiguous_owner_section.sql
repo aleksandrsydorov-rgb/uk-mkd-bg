@@ -1,4 +1,4 @@
-﻿-- Property Book import: orphan owners without section must not bind silently when the
+-- Property Book import: orphan owners without section must not bind silently when the
 -- same apartment number appears under multiple sections in the file or in the book.
 -- Emit section_code_required_for_disambiguation with candidate_sections + source_rows.
 CREATE OR REPLACE FUNCTION public.admin_import_property_book(p_objects jsonb, p_owners jsonb, p_dry_run boolean DEFAULT true, p_allow_create_missing boolean DEFAULT false, p_allow_overwrite boolean DEFAULT false)

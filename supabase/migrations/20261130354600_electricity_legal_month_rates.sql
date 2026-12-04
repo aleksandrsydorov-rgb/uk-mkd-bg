@@ -601,8 +601,8 @@ begin
 
   v_is_owner := public.owns_property(p_property_id);
   v_is_el_staff :=
-    public.has_staff_role('администрация')
-    or public.has_staff_role('инженер');
+    public.has_staff_role('Р°РґРјРёРЅРёСЃС‚СЂР°С†РёСЏ')
+    or public.has_staff_role('РёРЅР¶РµРЅРµСЂ');
 
   if v_mode = 'disabled' then
     raise exception 'Electricity readings are disabled.';

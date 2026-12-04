@@ -12,6 +12,10 @@ import {
   normalizeInternetOpeningRow,
   resolveMeterOpeningBalance,
 } from '@/lib/moduleCore';
+import {
+  normalizeSupportFeeQuantityBasis,
+  type SupportFeeQuantityBasis,
+} from '@/lib/supportFeeQuantity';
 
 /** Section id reserved for the forced wizard (not part of the normal admin nav). */
 export const FIRST_RUN_SECTION = 'first_run';
@@ -864,6 +868,12 @@ export type FirstRunAnnualTariffPrep = {
   /** May be empty for support_fee / capital_repair first-run prep. */
   basis_note: string;
   decision_id: string | null;
+  /**
+   * Support fee only: which apartment area the €/m²·year rate multiplies.
+   * `gross_area` = properties.area_sqm; `ideal_parts_area` = area − living.
+   * Ignored for capital_repair.
+   */
+  quantity_basis?: SupportFeeQuantityBasis;
 };
 
 export type FirstRunWaterTariffPrep = {
@@ -938,7 +948,7 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** Support fee first-run: rates + basis type only (no document number/date/note). */
+/** Support fee first-run: rates + basis type (+ optional quantity_basis). */
 export function isSupportFeeTariffPrep(value: unknown): value is FirstRunAnnualTariffPrep {
   const row = asRecord(value);
   if (!row) return false;
@@ -946,7 +956,12 @@ export function isSupportFeeTariffPrep(value: unknown): value is FirstRunAnnualT
   const legal = positive(row.rate_legal ?? row.rate_natural);
   const basis = text(row.basis_type);
   if (natural == null || legal == null) return false;
-  return basis === 'external_decision' || basis === 'general_meeting';
+  if (!(basis === 'external_decision' || basis === 'general_meeting')) return false;
+  const qb = row.quantity_basis;
+  if (qb != null && qb !== '' && qb !== 'gross_area' && qb !== 'ideal_parts_area') {
+    return false;
+  }
+  return true;
 }
 
 /** Capital repair first-run: rates + basis type only (no document number/date/note). */
@@ -976,6 +991,13 @@ function normalizeAnnualPrep(row: Record<string, unknown>): FirstRunAnnualTariff
     basis_date: text(row.basis_date) || null,
     basis_note: text(row.basis_note),
     decision_id: text(row.decision_id) || null,
+  };
+}
+
+function normalizeSupportFeePrep(row: Record<string, unknown>): FirstRunAnnualTariffPrep {
+  return {
+    ...normalizeAnnualPrep(row),
+    quantity_basis: normalizeSupportFeeQuantityBasis(row.quantity_basis),
   };
 }
 
@@ -1057,7 +1079,7 @@ export function readTariffPrep(draft: Record<string, unknown> | null | undefined
   if (!raw) return {};
   const prep: FirstRunTariffPrepMap = {};
   if (isSupportFeeTariffPrep(raw.support_fee)) {
-    prep.support_fee = normalizeAnnualPrep(asRecord(raw.support_fee)!);
+    prep.support_fee = normalizeSupportFeePrep(asRecord(raw.support_fee)!);
   }
   if (isCapitalRepairTariffPrep(raw.capital_repair)) {
     prep.capital_repair = normalizeAnnualPrep(asRecord(raw.capital_repair)!);
@@ -1156,15 +1178,25 @@ export function formatFirstRunTariffPrepSummary(
   }
   if ((key === 'support_fee' || key === 'capital_repair') && prep[key]) {
     const item = prep[key]!;
-    // Catalog: support_fee and capital_repair = €/m²·year × properties.area_sqm.
-    const unit = t('admin.perSqmYear');
+    const unit =
+      key === 'support_fee' && item.quantity_basis === 'ideal_parts_area'
+        ? t('admin.perIdealPartsSqmYear')
+        : t('admin.perSqmYear');
     const basis =
       item.basis_type === 'general_meeting'
         ? t('admin.tcBasisGm')
         : item.basis_type === 'external_decision'
           ? t('admin.tcBasisExternal')
           : item.basis_type;
-    return `${t('admin.tcSubjectNatural')}: ${amt(item.rate_natural)} ${unit}\n${t('admin.tcSubjectLegal')}: ${amt(item.rate_legal)} ${unit}\n${t('admin.tcBasis')}: ${basis}`;
+    const qtyLine =
+      key === 'support_fee'
+        ? `\n${t('admin.tcQuantityBasis')}: ${
+            item.quantity_basis === 'ideal_parts_area'
+              ? t('admin.tcQuantityBasisIdeal')
+              : t('admin.tcQuantityBasisGross')
+          }`
+        : '';
+    return `${t('admin.tcSubjectNatural')}: ${amt(item.rate_natural)} ${unit}\n${t('admin.tcSubjectLegal')}: ${amt(item.rate_legal)} ${unit}${qtyLine}\n${t('admin.tcBasis')}: ${basis}`;
   }
   return null;
 }

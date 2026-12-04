@@ -464,6 +464,7 @@ export function AdminTariffs({
     basis_reference: '',
     basis_date: today,
     basis_note: '',
+    quantity_basis: 'gross_area' as 'gross_area' | 'ideal_parts_area',
   });
   const [waterForm, setWaterForm] = useState({
     rate: '',
@@ -701,10 +702,19 @@ export function AdminTariffs({
         p_basis_reference: basis.basis_reference,
         p_basis_date: supportForm.basis_date,
         p_decision_id: basis.decision_id,
+        p_quantity_basis: supportForm.quantity_basis,
       });
       if (rpcErr) throw rpcErr;
       setPublishKey(null);
-      setSupportForm((f) => ({ ...f, rate: '', rate_legal: '', basis_note: '', basis_reference: '', decision_id: '' }));
+      setSupportForm((f) => ({
+        ...f,
+        rate: '',
+        rate_legal: '',
+        basis_note: '',
+        basis_reference: '',
+        decision_id: '',
+        quantity_basis: 'gross_area',
+      }));
       await load();
     } catch (err: unknown) {
       setError(ownerVisibleError(err, t('admin.errGeneric')));
@@ -1001,6 +1011,33 @@ export function AdminTariffs({
                   : t('admin.tcSupportIntentNextYearHint')}
             </span>
           </label>
+          <fieldset className="grid gap-2 text-sm text-secondary sm:col-span-2">
+            <legend className="font-medium text-foreground">{t('admin.tcQuantityBasis')}</legend>
+            <label className="flex items-start gap-2">
+              <input
+                type="radio"
+                name="admin_sf_quantity_basis"
+                checked={supportForm.quantity_basis === 'gross_area'}
+                onChange={() => setSupportForm({ ...supportForm, quantity_basis: 'gross_area' })}
+              />
+              <span>
+                <span className="font-medium text-foreground">{t('admin.tcQuantityBasisGross')}</span>
+                <span className="mt-0.5 block text-xs text-muted">{t('admin.tcQuantityBasisGrossHint')}</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2">
+              <input
+                type="radio"
+                name="admin_sf_quantity_basis"
+                checked={supportForm.quantity_basis === 'ideal_parts_area'}
+                onChange={() => setSupportForm({ ...supportForm, quantity_basis: 'ideal_parts_area' })}
+              />
+              <span>
+                <span className="font-medium text-foreground">{t('admin.tcQuantityBasisIdeal')}</span>
+                <span className="mt-0.5 block text-xs text-muted">{t('admin.tcQuantityBasisIdealHint')}</span>
+              </span>
+            </label>
+          </fieldset>
           <label className="grid gap-1 text-sm text-secondary">
             {t('admin.tcNewRate')}
             <span className="text-xs text-muted">{t('admin.tcSubjectNatural')}</span>
@@ -2135,6 +2172,16 @@ export function AdminTariffs({
               <div className="space-y-0">
                 <CurrentTariffRatesBlock row={row} locale={locale} t={t} hasCurrent={hasCurrent} />
                 <div className="flex items-baseline justify-between gap-3 border-b border-border py-2.5">
+                  <span className="text-sm text-secondary">{t('admin.tcQuantityBasis')}</span>
+                  <span className="text-sm font-semibold text-foreground">
+                    {!hasCurrent
+                      ? t('admin.tcNoCurrentVersion')
+                      : row.current_quantity_basis === 'ideal_parts_area'
+                        ? t('admin.tcQuantityBasisIdeal')
+                        : t('admin.tcQuantityBasisGross')}
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-b border-border py-2.5">
                   <span className="text-sm text-secondary">{t('admin.tcAppliesFrom')}</span>
                   <span className="text-sm font-semibold text-foreground">
                     {when ?? t('admin.tcNoCurrentVersion')}
@@ -2146,7 +2193,16 @@ export function AdminTariffs({
                 {publishable && !editing ? (
                   <AdminSecondaryButton
                     type="button"
-                    onClick={() => openPublish(row.tariff_key)}
+                    onClick={() => {
+                      setSupportForm((f) => ({
+                        ...f,
+                        quantity_basis:
+                          row.current_quantity_basis === 'ideal_parts_area'
+                            ? 'ideal_parts_area'
+                            : 'gross_area',
+                      }));
+                      openPublish(row.tariff_key);
+                    }}
                     className="inline-flex items-center gap-1.5"
                   >
                     <Pencil className="h-3.5 w-3.5" aria-hidden strokeWidth={2} />
@@ -2413,6 +2469,14 @@ export function AdminTariffs({
                             {formatOwnerDate(h.valid_from, locale)}
                             {' · '}
                             {basisLabel(h.basis_type, t)}
+                            {tariff?.tariff_key === 'support_fee' ? (
+                              <>
+                                {' · '}
+                                {h.quantity_basis === 'ideal_parts_area'
+                                  ? t('admin.tcQuantityBasisIdeal')
+                                  : t('admin.tcQuantityBasisGross')}
+                              </>
+                            ) : null}
                           </p>
                         </div>
                         <StatusBadge

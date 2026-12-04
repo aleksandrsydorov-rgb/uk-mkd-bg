@@ -1,4 +1,4 @@
-﻿-- Fix: legacy-access cards (book_card_legacy_access, approved_at null) were taking the
+-- Fix: legacy-access cards (book_card_legacy_access, approved_at null) were taking the
 -- draft free-edit path from 464 and bypassing 461 card-save email/share/composition guards.
 -- Keep pure draft free edit; route legacy like approved. No data rewrites.
 

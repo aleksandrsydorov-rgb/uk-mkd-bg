@@ -102,7 +102,7 @@ describe('R1-RC8 setup adapter ↔ module_catalog parity', () => {
     expect(manifest.expectedChronologicalMigrationCount).toBe(
       manifest.chronologicalMigrationTree.length,
     );
-    expect(manifest.expectedChronologicalMigrationCount).toBe(372);
+    expect(manifest.expectedChronologicalMigrationCount).toBe(376);
   });
 
   it('UI confirm button still gated on dry-run pendingPayload + batchId', () => {

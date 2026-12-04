@@ -169,7 +169,11 @@
     "supabase/migrations/20261130324000_r1_rc8_first_run_internet_before_tariffs_advance.sql",
     "supabase/migrations/20261130325000_r1_rc8_budget_plan_round_cents.sql",
     "supabase/migrations/20261130338800_payment_receipt_owner_read_by_ownership.sql",
-    "supabase/migrations/20261130338900_payment_receipt_access_emails_at_issue.sql"
+    "supabase/migrations/20261130338900_payment_receipt_access_emails_at_issue.sql",
+    "supabase/migrations/20261130355000_fix_complex_branding_storage_rls.sql",
+    "supabase/migrations/20261130355100_support_fee_quantity_basis.sql",
+    "supabase/migrations/20261130355200_support_fee_quantity_basis_publish.sql",
+    "supabase/migrations/20261130355300_fix_first_run_publish_quantity_basis.sql"
   ],
   "companionMigration": "supabase/migrations/20261030120000_is10d_distributive_neutralize_amadeus11_sf_cutover.sql",
   "requiredExtensions": [
@@ -319,7 +323,7 @@
   "excludeFromCompanion": [
     "00_preflight_refuse_populated.sql"
   ],
-  "expectedChronologicalMigrationCount": 372,
+  "expectedChronologicalMigrationCount": 376,
   "chronologicalMigrationTree": [
     "supabase/migrations/20260924160000_bulk_accrual_hotfix.sql",
     "supabase/migrations/20260924171500_general_meetings_rescheduled_from_meeting_id.sql",
@@ -692,13 +696,17 @@
     "supabase/migrations/20261130354600_electricity_legal_month_rates.sql",
     "supabase/migrations/20261130354700_electricity_billing_path_meter_only.sql",
     "supabase/migrations/20261130354800_list_electricity_legal_month_rates.sql",
-    "supabase/migrations/20261130354900_correct_electricity_legal_month_rate.sql"
+    "supabase/migrations/20261130354900_correct_electricity_legal_month_rate.sql",
+    "supabase/migrations/20261130355000_fix_complex_branding_storage_rls.sql",
+    "supabase/migrations/20261130355100_support_fee_quantity_basis.sql",
+    "supabase/migrations/20261130355200_support_fee_quantity_basis_publish.sql",
+    "supabase/migrations/20261130355300_fix_first_run_publish_quantity_basis.sql"
   ],
   "release": "1.0.0",
   "notes": [
     "Apply ALL supabase/migrations/*.sql in filename order after the package (or supabase migration up).",
     "Do NOT insert into schema_migrations unless the matching SQL file was actually applied successfully.",
-    "Post-apply verify: schema_migrations row count === expectedChronologicalMigrationCount (372 = full chronological tree through 20261130354900).",
+    "Post-apply verify: schema_migrations row count === expectedChronologicalMigrationCount (376 = full chronological tree through 20261130355300).",
     "RC8 additive occupancy/branding/announcements: 20261130350300 occupant_from; 20261130350400 complex branding; 20261130350500 announcement attachments; 20261130350600 announcements admin UPDATE grant+policy.",
     "Post-RC8 ACCEPT: 20261130350700 client expense article; 20261130350800 support-fee admin terms; 20261130350900 poll vote per apartment; 20261130351000 staff secondary_roles.",
     "UX additive after RC8: 109–115 are package stubs. Full SQL is chronological 20261129120000, 20261129130000, 20261129140000, 20261129150000, 20261129160000, 20261129170000, 20261129180000, in that order, after 20261125200000.",

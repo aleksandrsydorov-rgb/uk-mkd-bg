@@ -10,7 +10,9 @@ import { isMissingRelation } from '@/lib/polls';
 import {
   CLEANING_SERVICE_KINDS,
   CLEANING_TIME_SLOTS,
+  cleaningMinPreferredDate,
   cleaningStatusTone,
+  isCleaningPreferredDateInPast,
   type CleaningOrder,
   type CleaningServiceKind,
   type CleaningTimeSlot,
@@ -21,10 +23,13 @@ export function OwnerCleaning({
   supabase,
   propertyId,
   serviceLocked = false,
+  onUnseenDoneCleared,
 }: {
   supabase: SupabaseClient<Database>;
   propertyId: number;
   serviceLocked?: boolean;
+  /** Fired after done-orders are marked seen for this property (clears menu badge). */
+  onUnseenDoneCleared?: () => void;
 }) {
   const { t, locale } = useI18n();
   const [rows, setRows] = useState<CleaningOrder[]>([]);
@@ -37,6 +42,7 @@ export function OwnerCleaning({
   const [preferredDate, setPreferredDate] = useState('');
   const [timeSlot, setTimeSlot] = useState<CleaningTimeSlot>('any');
   const [note, setNote] = useState('');
+  const minPreferredDate = cleaningMinPreferredDate();
 
   const fieldClass =
     'w-full min-h-10 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent/30';
@@ -96,10 +102,35 @@ export function OwnerCleaning({
     void load();
   }, [load]);
 
+  useEffect(() => {
+    let cancelled = false;
+    async function markSeen() {
+      try {
+        const { error: rpcErr } = await supabase.rpc('owner_mark_cleaning_orders_seen', {
+          p_property_id: propertyId,
+        });
+        if (rpcErr && !isMissingRelation(rpcErr, 'owner_mark_cleaning_orders_seen')) {
+          return;
+        }
+        if (!cancelled) onUnseenDoneCleared?.();
+      } catch {
+        // Badge clear is best-effort; list still loads.
+      }
+    }
+    void markSeen();
+    return () => {
+      cancelled = true;
+    };
+  }, [onUnseenDoneCleared, propertyId, supabase]);
+
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     if (serviceLocked) {
       setError(t('account.serviceLockBanner'));
+      return;
+    }
+    if (isCleaningPreferredDateInPast(preferredDate)) {
+      setError(t('account.cleanDatePast'));
       return;
     }
     setBusy(true);
@@ -181,6 +212,7 @@ export function OwnerCleaning({
             <input
               className={fieldClass}
               type="date"
+              min={minPreferredDate}
               value={preferredDate}
               onChange={(e) => setPreferredDate(e.target.value)}
               disabled={serviceLocked || busy}

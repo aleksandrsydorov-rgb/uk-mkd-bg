@@ -5,8 +5,13 @@
  *
  * Does not create or deliver notifications — routing only.
  */
-import type { OwnerCommTab, OwnerMenu, OwnerUkWorkTab } from '@/lib/ownerNav';
-import { ownerMgmtParam, ownerSectionParam, ownerUkWorkParam } from '@/lib/ownerNav';
+import type { OwnerCommTab, OwnerFacilityTab, OwnerMenu, OwnerUkWorkTab } from '@/lib/ownerNav';
+import {
+  ownerFacilityParam,
+  ownerMgmtParam,
+  ownerSectionParam,
+  ownerUkWorkParam,
+} from '@/lib/ownerNav';
 
 export type OwnerAttentionKind =
   | 'poll_unvoted'
@@ -26,7 +31,8 @@ export type OwnerAttentionKind =
   | 'internet_debt'
   | 'meter_missing_water'
   | 'meter_missing_electricity'
-  | 'legal_ack';
+  | 'legal_ack'
+  | 'cleaning_done_unseen';
 
 export type OwnerFinanceAttentionTab =
   | 'support'
@@ -44,6 +50,8 @@ export type OwnerAttentionTarget = {
   mgmtTab?: OwnerCommTab;
   /** «Работа УК» tab when menu is `работа_ук`. */
   ukWorkTab?: OwnerUkWorkTab;
+  /** «Услуги» facility tab when menu is `услуги`. */
+  facilityTab?: OwnerFacilityTab;
   /** «Собрания» sub-tab when menu is `документы` (meetings shell). */
   docsSubTab?: 'meetings' | 'decisions';
   financeTab?: OwnerFinanceAttentionTab;
@@ -143,11 +151,17 @@ export const OWNER_ATTENTION_TARGETS: Record<OwnerAttentionKind, OwnerAttentionT
     menu: 'потвърждения',
     clearsWhen: 'acknowledgements viewed / accepted in section',
   },
+  cleaning_done_unseen: {
+    menu: 'услуги',
+    facilityTab: 'уборка',
+    clearsWhen: 'owner opens Клининг квартиры (owner_completed_seen_at set)',
+  },
 };
 
 export type OwnerMenuBadgeCounts = {
   unansweredPolls: number;
   unreadChat: number;
+  unseenCleaningDone: number;
 };
 
 /**
@@ -160,8 +174,12 @@ export function ownerMenuBadgeCount(
 ): number {
   const polls = Math.max(0, Number(counts.unansweredPolls) || 0);
   const chat = Math.max(0, Number(counts.unreadChat) || 0);
+  const cleaningDone = Math.max(0, Number(counts.unseenCleaningDone) || 0);
   if (menuKey === OWNER_ATTENTION_TARGETS.poll_unvoted.menu) {
     return polls + chat;
+  }
+  if (menuKey === OWNER_ATTENTION_TARGETS.cleaning_done_unseen.menu) {
+    return cleaningDone;
   }
   if (menuKey === OWNER_ATTENTION_TARGETS.meeting.menu) {
     // Meetings shell — no poll/chat leakage after menu regroup.
@@ -178,6 +196,7 @@ export function ownerMenuBadgeTone(
   if (n <= 0) return null;
   if (menuKey === 'ук' && (Number(counts.unreadChat) || 0) > 0) return 'danger';
   if (menuKey === 'ук' && (Number(counts.unansweredPolls) || 0) > 0) return 'warning';
+  if (menuKey === 'услуги' && (Number(counts.unseenCleaningDone) || 0) > 0) return 'warning';
   return 'warning';
 }
 
@@ -191,6 +210,7 @@ export function ownerAttentionHref(
   params.set('section', ownerSectionParam(target.menu));
   if (target.mgmtTab) params.set('tab', ownerMgmtParam(target.mgmtTab));
   if (target.ukWorkTab) params.set('ukWorkTab', ownerUkWorkParam(target.ukWorkTab));
+  if (target.facilityTab) params.set('serviceTab', ownerFacilityParam(target.facilityTab));
   if (target.docsSubTab) params.set('docsTab', target.docsSubTab);
   if (target.financeTab) params.set('financeTab', target.financeTab);
   if (target.meterTab) params.set('meterTab', target.meterTab);

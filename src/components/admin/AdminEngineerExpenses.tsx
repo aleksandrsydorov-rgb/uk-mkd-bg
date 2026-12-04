@@ -45,6 +45,11 @@ import {
   resolveEngineerBudgetCategoryId,
   type EngineerExpenseKind,
 } from '@/lib/budget';
+import {
+  fieldExpenseRoleFromRequestCategory,
+  normalizeFieldExpenseCabinetRole,
+  ukExpenseBelongsToCabinet,
+} from '@/lib/staffRoles';
 
 type UkExpense = Database['public']['Tables']['uk_expenses']['Row'];
 type BudgetCategory = {
@@ -77,6 +82,8 @@ export function AdminEngineerExpenses({
   properties = [],
   locale,
   sessionEmail,
+  cabinetRole = null,
+  primaryFieldRole = null,
   initialWorkOrderId = null,
   openFormOnMount = false,
   onReturnToTask,
@@ -85,6 +92,10 @@ export function AdminEngineerExpenses({
   properties?: PropertyIdentityFields[];
   locale: string;
   sessionEmail: string;
+  /** Open staff cabinet role (инженер / садовник) — scopes «Мои расходы». */
+  cabinetRole?: string | null;
+  /** Primary field role for legacy rows without created_as_role. */
+  primaryFieldRole?: string | null;
   initialWorkOrderId?: string | null;
   openFormOnMount?: boolean;
   /** After saving/canceling an expense opened from a work order, return to that task. */
@@ -94,6 +105,8 @@ export function AdminEngineerExpenses({
   const [rows, setRows] = useState<UkExpense[]>([]);
   const [categories, setCategories] = useState<BudgetCategory[]>([]);
   const [myOrders, setMyOrders] = useState<MyWorkOrderOpt[]>([]);
+  /** work_order_id → inferred cabinet role from request category (legacy rows). */
+  const [woRoleById, setWoRoleById] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -154,7 +167,8 @@ export function AdminEngineerExpenses({
       ]);
       if (expRes.error) throw expRes.error;
       if (catRes.error) throw catRes.error;
-      setRows((expRes.data as UkExpense[]) ?? []);
+      const expenseRows = (expRes.data as UkExpense[]) ?? [];
+      setRows(expenseRows);
       setCategories((catRes.data as BudgetCategory[]) ?? []);
       if (!woRes.error && Array.isArray(woRes.data)) {
         setMyOrders(
@@ -162,6 +176,52 @@ export function AdminEngineerExpenses({
         );
       } else {
         setMyOrders([]);
+      }
+
+      const woIds = Array.from(
+        new Set(
+          expenseRows
+            .map((r) => r.work_order_id)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      );
+      if (woIds.length === 0) {
+        setWoRoleById({});
+      } else {
+        const { data: woMeta, error: woMetaErr } = await supabase
+          .from('work_orders')
+          .select('id, request_id')
+          .in('id', woIds);
+        if (woMetaErr) {
+          setWoRoleById({});
+        } else {
+          const reqIds = Array.from(
+            new Set(
+              ((woMeta ?? []) as Array<{ id: string; request_id: number | null }>)
+                .map((w) => w.request_id)
+                .filter((id): id is number => id != null),
+            ),
+          );
+          const roleByWo: Record<string, string> = {};
+          if (reqIds.length > 0) {
+            const { data: reqRows } = await supabase
+              .from('requests')
+              .select('id, category')
+              .in('id', reqIds);
+            const catByReq = new Map(
+              ((reqRows ?? []) as Array<{ id: number; category: string | null }>).map((r) => [
+                r.id,
+                r.category,
+              ]),
+            );
+            for (const w of (woMeta ?? []) as Array<{ id: string; request_id: number | null }>) {
+              if (w.request_id == null) continue;
+              const role = fieldExpenseRoleFromRequestCategory(catByReq.get(w.request_id));
+              if (role) roleByWo[w.id] = role;
+            }
+          }
+          setWoRoleById(roleByWo);
+        }
       }
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
@@ -183,9 +243,17 @@ export function AdminEngineerExpenses({
   }, [initialWorkOrderId]);
 
   const mine = useMemo(() => {
-    const email = sessionEmail.trim().toLowerCase();
-    return rows.filter((r) => (r.created_by ?? '').trim().toLowerCase() === email);
-  }, [rows, sessionEmail]);
+    return rows.filter((r) =>
+      ukExpenseBelongsToCabinet({
+        createdBy: r.created_by,
+        createdAsRole: r.created_as_role,
+        inferredRole: r.work_order_id ? woRoleById[r.work_order_id] ?? null : null,
+        sessionEmail,
+        cabinetRole,
+        primaryFieldRole,
+      }),
+    );
+  }, [rows, sessionEmail, cabinetRole, primaryFieldRole, woRoleById]);
 
   const linkedTaskId = String(workOrderId || initialWorkOrderId || '').trim();
   const linkedTask = useMemo(
@@ -340,6 +408,7 @@ export function AdminEngineerExpenses({
         ? []
         : [...existingUrls, ...uploaded].slice(0, MAX_EXPENSE_PHOTOS);
       const forceCommon = propertyLockedFromTask || isClientExp ? false : commonArea;
+      const cabinet = normalizeFieldExpenseCabinetRole(cabinetRole);
       const payload = {
         p_expense_date: expenseDate,
         p_amount: amt,
@@ -362,7 +431,10 @@ export function AdminEngineerExpenses({
           isExpenseReturned(editing) ? t('admin.engExpResubmitOk') : t('admin.engExpEditPendingOk'),
         );
       } else {
-        const { error: rpcErr } = await supabase.rpc('engineer_submit_expense', payload);
+        const { error: rpcErr } = await supabase.rpc('engineer_submit_expense', {
+          ...payload,
+          p_created_as_role: cabinet,
+        });
         if (rpcErr) throw rpcErr;
         setOk(t('admin.engExpSubmitOk'));
       }

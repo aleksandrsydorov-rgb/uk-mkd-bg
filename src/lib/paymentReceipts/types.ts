@@ -3,7 +3,8 @@ export type PaymentReceiptModule =
   | 'electricity'
   | 'internet'
   | 'support_fee'
-  | 'capital_repair';
+  | 'capital_repair'
+  | 'owner_deposit';
 
 export type PaymentReceiptStatus =
   | 'pending_details'

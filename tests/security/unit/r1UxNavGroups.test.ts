@@ -24,6 +24,7 @@ const allOn: AdminNavFlags = {
   showElectricityFinance: true,
   showInternetFinance: true,
   showSupportFee: true,
+  showOwnerDeposit: true,
   showCapital: true,
   showInternet: true,
   showExpenses: true,
@@ -82,6 +83,7 @@ describe('R1-UX admin/staff navigation groups', () => {
     expect(groups.find((g) => g.id === 'objects')?.items).not.toContain('блокировка');
     expect(groups.find((g) => g.id === 'system')?.items).not.toContain('активация');
     expect(groups.find((g) => g.id === 'finance')?.items).toContain('такса');
+    expect(groups.find((g) => g.id === 'finance')?.items).toContain('депозит');
     expect(groups.find((g) => g.id === 'finance')?.items).toContain('капремонт');
     expect(groups.find((g) => g.id === 'economy')?.items).toEqual([
       'такса',
@@ -99,6 +101,7 @@ describe('R1-UX admin/staff navigation groups', () => {
     const groups = buildAdminNavGroups({
       ...allOn,
       showSupportFee: false,
+      showOwnerDeposit: false,
       showCapital: false,
       showExpenses: false,
       showMyExpenses: false,
@@ -187,6 +190,7 @@ describe('R1-UX admin/staff navigation groups', () => {
       showTransfers: false,
       showServiceLock: false,
       showSupportFee: false,
+      showOwnerDeposit: false,
       showCapital: false,
       showExpenses: false,
       showMyExpenses: false,
@@ -235,6 +239,7 @@ describe('R1-UX admin/staff navigation groups', () => {
       showElectricity: false,
       showWaterFinance: false,
       showSupportFee: false,
+      showOwnerDeposit: false,
       showCapital: false,
       showInternet: false,
       showInternetFinance: false,
@@ -331,6 +336,7 @@ describe('R1-UX admin/staff navigation groups', () => {
       showBook: false,
       showTransfers: false,
       showSupportFee: false,
+      showOwnerDeposit: false,
       showCapital: false,
       showWaterFinance: false,
       showElectricityFinance: false,

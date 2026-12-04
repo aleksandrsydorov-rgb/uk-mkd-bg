@@ -97,27 +97,24 @@ begin
     raise exception 'no assessment after charge: %', v_res;
   end if;
 
-  -- --- Terms locked before year_start ---
+  -- --- Terms editable before year_start ---
   perform set_config('uk.support_fee_test_as_of', v_before_start::text, true);
   begin
     v_res := public.set_support_fee_assessment_terms(v_aid, 'waive', 5, 'test before', gen_random_uuid());
-    raise exception 'expected terms lock before year_start, got %', v_res;
   exception
     when others then
-      if SQLERRM not like '%terms_locked_until_year_start%' then
-        raise exception 'unexpected lock error: %', SQLERRM;
-      end if;
+      raise exception 'terms must be editable before year_start: %', SQLERRM;
   end;
-  raise notice 'PASS terms_locked_before_year_start';
+  raise notice 'PASS terms_editable_before_year_start';
 
-  -- UTC/local: 21:30Z still locked; 22:00Z unlocked at Sofia year_start
-  if public.support_fee_individual_terms_unlocked(v_year, v_utc_ambiguous) then
-    raise exception '21:30Z must stay locked (still 31 Dec Sofia)';
+  -- Always unlocked (policy/admin switch no longer waits for 01 Jan)
+  if not public.support_fee_individual_terms_unlocked(v_year, v_utc_ambiguous) then
+    raise exception 'terms must stay unlocked before year_start';
   end if;
   if not public.support_fee_individual_terms_unlocked(v_year, timestamptz '2027-12-31 22:00:00+00') then
-    raise exception '22:00Z must unlock (01 Jan 00:00 Sofia)';
+    raise exception 'terms must stay unlocked at year_start';
   end if;
-  raise notice 'PASS utc_vs_sofia_lock';
+  raise notice 'PASS terms_always_unlocked';
 
   -- --- Cumulative early: two year-allocations (direct, avoid FIFO older debt) ---
   perform set_config('uk.support_fee_test_as_of', (v_deadline - interval '10 days')::text, true);

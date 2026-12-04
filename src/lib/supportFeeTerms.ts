@@ -14,28 +14,33 @@ export function supportFeeTermsUnlockLabel(billingYear: number): string {
 }
 
 /**
- * Client preview of unlock. Server re-checks with support_fee_clock_now /
- * support_fee_year_start — do not trust this alone.
- * Pass `now` from tests/mocks; never read window/URL/localStorage clocks.
+ * Individual terms (policy ↔ admin) are always editable for admins.
+ * Kept for call-site compatibility; server `support_fee_individual_terms_unlocked`
+ * also always returns true.
  */
 export function supportFeeTermsUnlockedClient(
+  _billingYear: number,
+  _now: Date = new Date(),
+): boolean {
+  return true;
+}
+
+/**
+ * True when Sofia calendar date is still before 01 Jan of the billing year.
+ * Used only for early-discount preview fallbacks — not for terms edit ACL.
+ * Pass `now` from tests/mocks; never read window/URL/localStorage clocks.
+ */
+export function supportFeeIsPreBillingYearStart(
   billingYear: number,
   now: Date = new Date(),
 ): boolean {
-  // Approximate: compare Sofia calendar date to Jan 1 billingYear.
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Sofia',
     year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
   }).formatToParts(now);
   const y = Number(parts.find((p) => p.type === 'year')?.value);
-  const m = Number(parts.find((p) => p.type === 'month')?.value);
-  const d = Number(parts.find((p) => p.type === 'day')?.value);
-  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return false;
-  if (y > billingYear) return true;
-  if (y < billingYear) return false;
-  return m > 1 || (m === 1 && d >= 1);
+  if (!Number.isFinite(y)) return false;
+  return y < billingYear;
 }
 
 export function normalizeSupportFeeTermsMode(

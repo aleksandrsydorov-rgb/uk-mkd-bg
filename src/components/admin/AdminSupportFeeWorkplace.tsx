@@ -117,9 +117,14 @@ import { PaymentSuccessBanner } from '@/components/paymentReceipts/PaymentReceip
 import { LedgerPaymentReceiptCell } from '@/components/paymentReceipts/LedgerPaymentReceiptCell';
 import {
   finishReceiptForPayment,
-  ledgerIdFromPaymentRpc,
   prepareReceiptIntentFromFields,
 } from '@/lib/paymentReceipts/afterPayment';
+import {
+  guardDepositPaymentAmount,
+  isClientDepositMethod,
+  ledgerIdFromDepositOrPaymentRpc,
+  recordPaymentMaybeFromDeposit,
+} from '@/lib/ownerDeposit';
 import type { PaymentReceiptRow } from '@/lib/paymentReceipts/types';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { PropertyIdentityLink } from '@/components/admin/PropertyIdentityLink';
@@ -136,7 +141,7 @@ import { canPublishSupportTariff } from '@/lib/tariffs';
 import {
   decodeSupportFeeAdminTerms,
   encodeSupportFeeAdminTerms,
-  supportFeeTermsUnlockedClient,
+  supportFeeIsPreBillingYearStart,
   type SupportFeeAdminAdjustment,
   type SupportFeeAdminPercent,
   type SupportFeeSurchargeMode,
@@ -297,7 +302,8 @@ export function AdminSupportFeeWorkplace({
   const canPay = canRecordSupportPayments(staffRole);
   const canReverse = canReverseOrVoidSupportFees(staffRole);
   const canEditPolicy = canPublishSupportTariff(staffRole, staffActive);
-  const canEditTerms = canEditPolicy;
+  /** Admin + accountant may apply per-apartment terms; annual policy publish stays admin-only. */
+  const canEditTerms = staffActive === true && canRecordSupportPayments(staffRole);
 
   const [view, setView] = useState<'register' | 'card'>('register');
   const [propertyId, setPropertyId] = useState<number | ''>(
@@ -1122,12 +1128,9 @@ export function AdminSupportFeeWorkplace({
   async function handleSaveTerms(assessmentId?: string) {
     const aid = (assessmentId ?? termsAssessmentId).trim();
     if (!canEditTerms || termsBusy || !aid) return;
-    if (!termsReason.trim()) {
-      setError(t('admin.sfTermsReason'));
-      return;
-    }
     setTermsBusy(true);
     setError(null);
+    setSuccess(null);
     setTermsAssessmentId(aid);
     try {
       const encoded = encodeSupportFeeAdminTerms({
@@ -1147,10 +1150,39 @@ export function AdminSupportFeeWorkplace({
         setError(toUserFacingMessage(rpcErr, t, { fallback: t('admin.sfTermsSaveFailed') }));
         return;
       }
+      // Keep the pay modal open: patch local assessment + refresh quote in place (no full page reload).
+      setAssessments((prev) =>
+        prev.map((row) =>
+          row.id === aid
+            ? {
+                ...row,
+                surcharge_mode: encoded.surchargeMode,
+                individual_discount_percent: encoded.individualDiscountPercent,
+                individual_surcharge_percent: encoded.individualSurchargePercent,
+              }
+            : row,
+        ),
+      );
+      const pid =
+        payPopupId !== ''
+          ? Number(payPopupId)
+          : propertyId !== ''
+            ? Number(propertyId)
+            : null;
+      let billingYear: number | null = pid != null ? payPreferredBillingYear(pid) : null;
+      if (billingYear == null) {
+        const fromRow = Number(assessments.find((a) => a.id === aid)?.billing_year);
+        billingYear = Number.isFinite(fromRow) ? fromRow : null;
+      }
+      if (pid != null && billingYear != null) {
+        const q = await refreshPayQuote(pid, payEffectiveDate, billingYear);
+        if (q) {
+          setPayAmountDirty(false);
+          setPayAmount(q.view.amountDue > 0 ? q.view.amountDue.toFixed(2) : '');
+        }
+      }
       setSuccess(t('admin.sfTermsSaved'));
-      setTermsReason('');
-      await loadAssessments();
-      await onReload?.();
+      void loadAssessments();
     } finally {
       setTermsBusy(false);
     }
@@ -1209,7 +1241,7 @@ export function AdminSupportFeeWorkplace({
       individualSurchargePercent: indSurPct,
     });
     const standardEarlyWindow =
-      !supportFeeTermsUnlockedClient(Number(focus.billing_year)) &&
+      supportFeeIsPreBillingYearStart(Number(focus.billing_year)) &&
       decoded.mode === 'policy' &&
       indPct <= 0;
     const editorMode = termsAssessmentId === focus.id ? termsMode : decoded.mode;
@@ -1480,10 +1512,31 @@ export function AdminSupportFeeWorkplace({
       return;
     }
     setPayStaleArmed(false);
+    let payAmountEur = amount;
+    if (isClientDepositMethod(payReceiptFields.paymentMethod)) {
+      const guard = await guardDepositPaymentAmount(supabase, Number(propertyId), amount);
+      if (!guard.ok) {
+        if (guard.reason === 'exceeds') {
+          setPayAmount(guard.balanceEur.toFixed(2));
+          setPayAmountDirty(true);
+          setError(
+            t('receipt.depositExceedsBalance', {
+              amount: formatEurAmount(guard.balanceEur, locale),
+            }),
+          );
+        } else if (guard.reason === 'empty') {
+          setError(t('receipt.depositBalanceEmpty'));
+        } else {
+          setError(t('receipt.depositBalanceUnavailable'));
+        }
+        return;
+      }
+      payAmountEur = guard.amountEur;
+    }
     const sig = supportPaymentIdempotencySignature({
       mode: 'regular',
       propertyId: Number(propertyId),
-      amount,
+      amount: payAmountEur,
       note: `${note}|${ymd}|${waiveId}|y${billingYear ?? ''}`,
     });
     if (!payKeyRef.current || payKeyRef.current.sig !== sig) {
@@ -1496,20 +1549,27 @@ export function AdminSupportFeeWorkplace({
     try {
       const intentErr = await prepareReceiptIntentFromFields(supabase, idem, payReceiptFields);
       if (intentErr) throw new Error(intentErr);
-      const { data: payData, error: rpcErr } = await supabase.rpc('record_support_payment', {
-        p_property_id: Number(propertyId),
-        p_amount: amount,
-        p_note: note || null,
-        p_idempotency_key: idem,
-        p_effective_at: effectiveAt,
-        p_waive_assessment_id: waiveId || null,
-        p_waive_reason: waiveId ? payWaiveReason.trim() : null,
-        p_waive_idempotency_key: waiveId ? crypto.randomUUID() : null,
-        p_billing_year: billingYear,
+      const depositPay = isClientDepositMethod(payReceiptFields.paymentMethod);
+      const { data: payData, error: rpcErr } = await recordPaymentMaybeFromDeposit(supabase, {
+        paymentMethod: payReceiptFields.paymentMethod,
+        module: 'support_fee',
+        propertyId: Number(propertyId),
+        amountEur: payAmountEur,
+        note: note || null,
+        idempotencyKey: idem,
+        supportArgs: depositPay
+          ? undefined
+          : {
+              p_effective_at: effectiveAt,
+              p_waive_assessment_id: waiveId || null,
+              p_waive_reason: waiveId ? payWaiveReason.trim() : null,
+              p_waive_idempotency_key: waiveId ? crypto.randomUUID() : null,
+              p_billing_year: billingYear,
+            },
       });
       if (rpcErr) throw rpcErr;
-      const ledgerId = ledgerIdFromPaymentRpc(payData);
-      const amountLabel = formatEurAmount(amount, locale);
+      const ledgerId = ledgerIdFromDepositOrPaymentRpc(payData);
+      const amountLabel = formatEurAmount(payAmountEur, locale);
       setLastPayAmountLabel(amountLabel);
       const finished = await finishReceiptForPayment(supabase, 'support_fee', ledgerId);
       setLastPayReceipt(finished.receipt);
@@ -1536,7 +1596,7 @@ export function AdminSupportFeeWorkplace({
             eventKey: 'support_fee_payment_recorded',
             propertyId: Number(propertyId),
             entityId: `sf_pay:${propertyId}:${amount}`,
-            payload: { amount },
+            payload: { amount: payAmountEur },
           }),
         )
         .catch(() => undefined);
@@ -2878,6 +2938,15 @@ export function AdminSupportFeeWorkplace({
                   onChange={setPayReceiptFields}
                   fieldClass={fieldClass}
                   defaultPayerHint={payPopupProperty?.owner_name ?? undefined}
+                  depositPay={{
+                    supabase,
+                    propertyId: payPopupId === '' ? '' : Number(payPopupId),
+                    amount: payAmount,
+                    onAmountChange: (next) => {
+                      setPayAmount(next);
+                      setPayAmountDirty(true);
+                    },
+                  }}
                 />
                 <AdminPrimaryButton type="submit" disabled={payBusy || payPopupId === ''}>
                   {payBusy ? t('receipt.forming') : t('admin.recordPayment')}
@@ -3200,6 +3269,15 @@ export function AdminSupportFeeWorkplace({
                 onChange={setPayReceiptFields}
                 fieldClass={fieldClass}
                 defaultPayerHint={selected?.owner_name ?? undefined}
+                depositPay={{
+                  supabase,
+                  propertyId: propertyId === '' ? '' : Number(propertyId),
+                  amount: payAmount,
+                  onAmountChange: (next) => {
+                    setPayAmount(next);
+                    setPayAmountDirty(true);
+                  },
+                }}
               />
               <div className="flex flex-wrap gap-2">
                 <AdminPrimaryButton type="submit" disabled={payBusy || supportFeeMissing}>

@@ -69,12 +69,15 @@ export function AdminEngineerInternet({
   properties = [],
   initialExpandedId = null,
   onAddExpense,
+  onOpenClaimPool,
 }: {
   supabase: SupabaseClient<Database>;
   locale: string;
   properties?: PropertyIdentityFields[];
   initialExpandedId?: string | null;
   onAddExpense?: (workOrderId: string) => void;
+  /** Deep-link to Мои задачи → Доступные заявки (shared claim pool). */
+  onOpenClaimPool?: () => void;
 }) {
   const { t } = useI18n();
   const [rows, setRows] = useState<EngineerInternetWorkplaceRow[]>([]);
@@ -85,7 +88,7 @@ export function AdminEngineerInternet({
   const [completeId, setCompleteId] = useState<string | null>(null);
   const [completionNote, setCompletionNote] = useState('');
   const [laborCost, setLaborCost] = useState('');
-  const [panel, setPanel] = useState<'queue' | 'mine'>('queue');
+  const [poolCount, setPoolCount] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -115,45 +118,28 @@ export function AdminEngineerInternet({
   }, [load]);
 
   useEffect(() => {
-    if (initialExpandedId) {
-      setExpandedId(initialExpandedId);
-      setPanel('mine');
-    }
+    if (initialExpandedId) setExpandedId(initialExpandedId);
   }, [initialExpandedId]);
 
-  const queue = useMemo(
-    () =>
-      rows.filter(
-        (r) =>
-          r.claimable ||
-          (r.wo_status !== 'completed' &&
-            (r.assigned_to_me || r.wo_status === 'open' || r.wo_status === 'in_progress')),
-      ),
-    [rows],
-  );
+  useEffect(() => {
+    let cancelled = false;
+    void supabase.rpc('list_claimable_system_work_orders').then(({ data, error: rpcErr }) => {
+      if (cancelled) return;
+      if (rpcErr || !Array.isArray(data)) {
+        setPoolCount(0);
+        return;
+      }
+      setPoolCount(data.length);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase, rows.length]);
+
   const mine = useMemo(
     () => rows.filter((r) => r.assigned_to_me && r.wo_status !== 'completed'),
     [rows],
   );
-  const visible = panel === 'queue' ? queue : mine;
-
-  async function handleClaim(id: string) {
-    setBusyId(id);
-    setError(null);
-    try {
-      const { error: rpcErr } = await supabase.rpc('claim_system_work_order', {
-        p_work_order_id: id,
-      });
-      if (rpcErr) throw rpcErr;
-      setPanel('mine');
-      setExpandedId(id);
-      await load();
-    } catch (e: unknown) {
-      setError(ownerVisibleError(e, t('admin.errGeneric')));
-    } finally {
-      setBusyId(null);
-    }
-  }
 
   async function handleStart(id: string) {
     setBusyId(id);
@@ -235,33 +221,27 @@ export function AdminEngineerInternet({
       <p className="text-xs text-muted">{t('admin.engineerInternetScope')}</p>
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('admin.internet')}>
-        {(
-          [
-            { id: 'queue' as const, label: t('admin.engineerInternetQueue'), count: queue.length },
-            { id: 'mine' as const, label: t('admin.engineerInternetMine'), count: mine.length },
-          ] as const
-        ).map((tab) => {
-          const active = panel === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setPanel(tab.id)}
-              className={`min-h-9 rounded-lg border px-3 py-1.5 text-sm transition-colors ${
-                active
-                  ? 'border-accent/40 bg-accent-bg font-semibold text-accent'
-                  : 'border-border bg-surface text-secondary hover:bg-hover hover:text-foreground'
-              }`}
-            >
-              {tab.label}
-              <span className="ml-1.5 tabular-nums text-muted">({tab.count})</span>
-            </button>
-          );
-        })}
-      </div>
+      {poolCount > 0 && onOpenClaimPool ? (
+        <button
+          type="button"
+          onClick={onOpenClaimPool}
+          className="flex w-full items-center justify-between gap-2 rounded-[12px] border border-warning/40 bg-warning/10 px-3 py-2.5 text-left text-sm text-foreground hover:bg-warning/15"
+        >
+          <span>
+            {t('admin.overviewAvailableClaim')}: {poolCount}
+          </span>
+          <span className="text-xs font-semibold text-accent">
+            {t('admin.availableRequests')} →
+          </span>
+        </button>
+      ) : null}
+
+      <h3 className="text-sm font-semibold text-foreground">
+        {t('admin.engineerInternetMine')}
+        {mine.length > 0 ? (
+          <span className="ml-1.5 tabular-nums text-muted">({mine.length})</span>
+        ) : null}
+      </h3>
 
       {completeId ? (
         <AdminCard className={adminFormPanelClass}>
@@ -310,17 +290,11 @@ export function AdminEngineerInternet({
 
       {loading ? (
         <p className="text-sm text-muted">{t('common.loading')}</p>
-      ) : visible.length === 0 ? (
-        <AdminEmptyState
-          title={
-            panel === 'queue'
-              ? t('admin.engineerInternetQueueEmpty')
-              : t('admin.engineerInternetMineEmpty')
-          }
-        />
+      ) : mine.length === 0 ? (
+        <AdminEmptyState title={t('admin.engineerInternetMineEmpty')} />
       ) : (
         <div className="space-y-2">
-          {visible.map((row) => {
+          {mine.map((row) => {
             const open = expandedId === row.work_order_id;
             const subStatus = row.subscription_status
               ? t(internetStatusMessageKey(row.subscription_status))
@@ -365,17 +339,6 @@ export function AdminEngineerInternet({
                             : t('admin.woStatusOpen')
                       }
                     />
-                    {row.claimable ? (
-                      <AdminPrimaryButton
-                        type="button"
-                        disabled={busyId === row.work_order_id}
-                        onClick={() => void handleClaim(row.work_order_id)}
-                      >
-                        {busyId === row.work_order_id
-                          ? t('common.saving')
-                          : t('admin.woClaimSystem')}
-                      </AdminPrimaryButton>
-                    ) : null}
                   </div>
                 </div>
 

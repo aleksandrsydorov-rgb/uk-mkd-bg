@@ -48,6 +48,52 @@ export function isFieldExpenseStaffRole(role?: string | null) {
   return isEngineerRole(role) || isGardenerRole(role);
 }
 
+/** Normalize a workplace role used to isolate «Мои расходы» per cabinet. */
+export function normalizeFieldExpenseCabinetRole(role?: string | null): string | null {
+  if (isEngineerRole(role) || isGardenerRole(role)) return String(role).trim();
+  return null;
+}
+
+/** Map request work category → field cabinet role for legacy expense scoping. */
+export function fieldExpenseRoleFromRequestCategory(category?: string | null): string | null {
+  const c = String(category ?? '').trim().toLowerCase();
+  if (c === 'озеленение') return STAFF_ROLE_GARDENER;
+  if (c === 'уборка') return STAFF_ROLE_CLEANER;
+  if (c === 'сантехника' || c === 'электрика' || c === 'отопление' || c === 'другое') {
+    return STAFF_ROLE_ENGINEER;
+  }
+  return null;
+}
+
+/**
+ * Whether an expense belongs to the open staff cabinet.
+ * Prefer stamped `created_as_role`; else inferred WO category; else primary field cabinet only.
+ */
+export function ukExpenseBelongsToCabinet(args: {
+  createdBy?: string | null;
+  createdAsRole?: string | null;
+  inferredRole?: string | null;
+  sessionEmail: string;
+  cabinetRole?: string | null;
+  primaryFieldRole?: string | null;
+}): boolean {
+  const email = args.sessionEmail.trim().toLowerCase();
+  if (!email) return false;
+  if ((args.createdBy ?? '').trim().toLowerCase() !== email) return false;
+
+  const cabinet = normalizeFieldExpenseCabinetRole(args.cabinetRole);
+  if (!cabinet) return true;
+
+  const stamped = normalizeFieldExpenseCabinetRole(args.createdAsRole);
+  if (stamped) return stamped === cabinet;
+
+  const inferred = normalizeFieldExpenseCabinetRole(args.inferredRole);
+  if (inferred) return inferred === cabinet;
+
+  const primary = normalizeFieldExpenseCabinetRole(args.primaryFieldRole);
+  return primary === cabinet;
+}
+
 export function isAllowedStaffRoleValue(role?: string | null) {
   const r = String(role ?? '').trim();
   return STAFF_ROLE_OPTIONS.some((o) => o.value === r);

@@ -41,10 +41,10 @@ describe('previewSupportFeePaymentAllocation year target', () => {
 });
 
 describe('supportFeeTermsUnlockedClient has no window clock', () => {
-  it('unlocks only via explicit now argument', () => {
+  it('stays unlocked regardless of now', () => {
     expect(
       supportFeeTermsUnlockedClient(2028, new Date('2027-12-31T21:30:00.000Z')),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       supportFeeTermsUnlockedClient(2028, new Date('2027-12-31T22:00:00.000Z')),
     ).toBe(true);

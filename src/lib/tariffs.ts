@@ -95,6 +95,8 @@ export type TariffListRow = {
   current_version_id: string | null;
   current_valid_from: string | null;
   current_rates: Record<string, number> | null;
+  /** Legal-entity rates for the current version; falls back to natural when absent. */
+  current_rates_legal: Record<string, number> | null;
   current_basis_type: string | null;
   current_basis_note: string | null;
   current_basis_date: string | null;
@@ -103,6 +105,7 @@ export type TariffListRow = {
   nearest_future_version_id: string | null;
   nearest_future_valid_from: string | null;
   nearest_future_rates: Record<string, number> | null;
+  nearest_future_rates_legal: Record<string, number> | null;
   nearest_future_basis_type: string | null;
   nearest_future_basis_note: string | null;
   nearest_future_basis_date: string | null;
@@ -236,14 +239,37 @@ export function parseRatesJson(raw: unknown): Record<string, number> | null {
     if (!Number.isFinite(n)) return null;
     out[k] = n;
   }
-  return out;
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+export function tariffShowsDualSubject(tariffKey: string): boolean {
+  // Electricity legal rates are monthly (readings queue), not a catalog subject.
+  return (
+    tariffKey === 'support_fee' ||
+    tariffKey === 'capital_repair' ||
+    tariffKey === 'water'
+  );
+}
+
+export function tariffHasMultiComponentRates(componentKeys: string[]): boolean {
+  return (
+    componentKeys.includes('day') ||
+    componentKeys.includes('night') ||
+    componentKeys.includes('package_30')
+  );
 }
 
 export function normalizeTariffListRow(row: Record<string, unknown>): TariffListRow {
+  const currentRates = parseRatesJson(row.current_rates);
+  const currentRatesLegal = parseRatesJson(row.current_rates_legal);
+  const futureRates = parseRatesJson(row.nearest_future_rates);
+  const futureRatesLegal = parseRatesJson(row.nearest_future_rates_legal);
   return {
     ...(row as unknown as TariffListRow),
-    current_rates: parseRatesJson(row.current_rates),
-    nearest_future_rates: parseRatesJson(row.nearest_future_rates),
+    current_rates: currentRates,
+    current_rates_legal: currentRatesLegal ?? currentRates,
+    nearest_future_rates: futureRates,
+    nearest_future_rates_legal: futureRatesLegal ?? futureRates,
     component_keys: Array.isArray(row.component_keys)
       ? (row.component_keys as string[])
       : [],

@@ -48,9 +48,14 @@ import { PaymentSuccessBanner } from '@/components/paymentReceipts/PaymentReceip
 import { LedgerPaymentReceiptCell } from '@/components/paymentReceipts/LedgerPaymentReceiptCell';
 import {
   finishReceiptForPayment,
-  ledgerIdFromPaymentRpc,
   prepareReceiptIntentFromFields,
 } from '@/lib/paymentReceipts/afterPayment';
+import {
+  guardDepositPaymentAmount,
+  isClientDepositMethod,
+  ledgerIdFromDepositOrPaymentRpc,
+  recordPaymentMaybeFromDeposit,
+} from '@/lib/ownerDeposit';
 import type { PaymentReceiptRow } from '@/lib/paymentReceipts/types';
 
 type PropertyOption = {
@@ -243,6 +248,27 @@ export function AdminElectricityFinance({
     }
     setPayBusy(true);
     setLastPayReceipt(null);
+    let payAmountEur = amount;
+    if (isClientDepositMethod(payReceiptFields.paymentMethod)) {
+      const guard = await guardDepositPaymentAmount(supabase, Number(propertyId), amount);
+      if (!guard.ok) {
+        setPayBusy(false);
+        if (guard.reason === 'exceeds') {
+          setPayAmount(guard.balanceEur.toFixed(2));
+          setError(
+            t('receipt.depositExceedsBalance', {
+              amount: formatEur(guard.balanceEur, locale),
+            }),
+          );
+        } else if (guard.reason === 'empty') {
+          setError(t('receipt.depositBalanceEmpty'));
+        } else {
+          setError(t('receipt.depositBalanceUnavailable'));
+        }
+        return;
+      }
+      payAmountEur = guard.amountEur;
+    }
     const idem = payKeyRef.current;
     const intentErr = await prepareReceiptIntentFromFields(supabase, idem, payReceiptFields);
     if (intentErr) {
@@ -255,19 +281,21 @@ export function AdminElectricityFinance({
       );
       return;
     }
-    const { data: payData, error: rpcErr } = await supabase.rpc('record_electricity_payment', {
-      p_property_id: Number(propertyId),
-      p_amount_eur: amount,
-      p_note: payNote.trim() || null,
-      p_idempotency_key: idem,
+    const { data: payData, error: rpcErr } = await recordPaymentMaybeFromDeposit(supabase, {
+      paymentMethod: payReceiptFields.paymentMethod,
+      module: 'electricity',
+      propertyId: Number(propertyId),
+      amountEur: payAmountEur,
+      note: payNote.trim() || null,
+      idempotencyKey: idem,
     });
     if (rpcErr) {
       setPayBusy(false);
       rpcFail(rpcErr.message);
       return;
     }
-    const ledgerId = ledgerIdFromPaymentRpc(payData);
-    const amountLabel = formatEur(amount, locale);
+    const ledgerId = ledgerIdFromDepositOrPaymentRpc(payData);
+    const amountLabel = formatEur(payAmountEur, locale);
     setLastPayAmountLabel(amountLabel);
     const finished = await finishReceiptForPayment(supabase, 'electricity', ledgerId);
     setLastPayReceipt(finished.receipt);
@@ -509,6 +537,12 @@ export function AdminElectricityFinance({
                 onChange={setPayReceiptFields}
                 fieldClass={fieldClass}
                 defaultPayerHint={sorted.find((p) => p.id === propertyId)?.owner_name ?? undefined}
+                depositPay={{
+                  supabase,
+                  propertyId,
+                  amount: payAmount,
+                  onAmountChange: setPayAmount,
+                }}
               />
               <button type="submit" disabled={payBusy} className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50">
                 {payBusy ? t('receipt.forming') : t('admin.recordPayment')}

@@ -1,6 +1,5 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -16,7 +15,6 @@ import {
   adminFieldClass,
 } from '@/components/admin/AdminUi';
 import { ApartmentCombobox } from '@/components/admin/ApartmentCombobox';
-import { buildApartmentCardHref } from '@/lib/apartmentCardNav';
 
 type PropertyOption = {
   id: number;
@@ -57,7 +55,6 @@ export function AdminElectricityReadingSubmitForm({
   onSubmit,
   onCancel,
   onGoToMeters,
-  supabase,
   formError = null,
 }: {
   mode: 'picker' | 'locked';
@@ -81,6 +78,7 @@ export function AdminElectricityReadingSubmitForm({
   onSubmit: (e: React.FormEvent) => void;
   onCancel: () => void;
   onGoToMeters?: () => void;
+  /** Kept for call-site compatibility; charge path uses meter billing_subject server-side. */
   supabase?: SupabaseClient<Database>;
   formError?: string | null;
 }) {
@@ -108,39 +106,8 @@ export function AdminElectricityReadingSubmitForm({
       : '') ||
     '';
 
-  const [composition, setComposition] = useState<string | null>(null);
-  const [compositionBusy, setCompositionBusy] = useState(false);
-
-  useEffect(() => {
-    if (!supabase || propertyId === '') {
-      setComposition(null);
-      return;
-    }
-    let cancelled = false;
-    setCompositionBusy(true);
-    void supabase
-      .rpc('property_ownership_composition', {
-        p_property_id: propertyId,
-        p_as_of: submitDate || todayIsoDate(),
-      })
-      .then(({ data, error }) => {
-        if (cancelled) return;
-        setCompositionBusy(false);
-        if (error) {
-          if (process.env.NODE_ENV !== 'production') console.error(error);
-          setComposition(null);
-          return;
-        }
-        setComposition(typeof data === 'string' ? data : null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [supabase, propertyId, submitDate]);
-
+  // Charge path follows meter.billing_subject (set on Счётчики), not apartment ownership.
   const chargeBlockers: string[] = [];
-  if (composition === 'unknown') chargeBlockers.push(t('admin.elChargeNeedPayerType'));
-  if (composition === 'mixed') chargeBlockers.push(t('admin.elMixedBlock'));
   if (needMeterPick) chargeBlockers.push(t('admin.elReadingsNeedMeter'));
 
   const canSend =
@@ -295,66 +262,13 @@ export function AdminElectricityReadingSubmitForm({
         </div>
       ) : null}
 
-      {!compositionBusy && chargeBlockers.length > 0 && propertyId !== '' && selected ? (
+      {chargeBlockers.length > 0 && propertyId !== '' ? (
         <AdminInlineAlert tone="warning">
-          <p className="font-medium text-foreground">{t('admin.elChargeClarifyTitle')}</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-sm">
+          <ul className="list-disc space-y-0.5 pl-4 text-sm">
             {chargeBlockers.map((msg) => (
               <li key={msg}>{msg}</li>
             ))}
           </ul>
-          <p className="mt-2 text-sm text-secondary">{t('admin.elChargeClarifyHint')}</p>
-          <div className="mt-2 flex flex-wrap gap-3">
-            <button
-              type="button"
-              className="text-sm font-medium text-accent underline-offset-2 hover:underline"
-              onClick={(e) => {
-                e.preventDefault();
-                if (typeof window === 'undefined' || !selected) return;
-                const href = buildApartmentCardHref({
-                  propertyId: selected.id,
-                  cardTab: 'инфо',
-                  currentSearch: window.location.search.replace(/^\?/, ''),
-                  pathname: window.location.pathname,
-                  mode: 'overlay',
-                });
-                const target = href.startsWith('/')
-                  ? href
-                  : `${window.location.pathname}${href.includes('?') ? href.slice(href.indexOf('?')) : ''}`;
-                if (`${window.location.pathname}${window.location.search}` === target) {
-                  window.dispatchEvent(new PopStateEvent('popstate'));
-                  return;
-                }
-                window.history.pushState(window.history.state, '', target);
-                window.dispatchEvent(new PopStateEvent('popstate'));
-              }}
-            >
-              {t('admin.elCheckApartmentData')}
-            </button>
-            <button
-              type="button"
-              className="text-sm font-medium text-accent underline-offset-2 hover:underline"
-              onClick={() => {
-                if (!supabase || !selected) return;
-                setCompositionBusy(true);
-                void supabase
-                  .rpc('property_ownership_composition', {
-                    p_property_id: selected.id,
-                    p_as_of: submitDate || todayIsoDate(),
-                  })
-                  .then(({ data, error }) => {
-                    setCompositionBusy(false);
-                    if (error) {
-                      if (process.env.NODE_ENV !== 'production') console.error(error);
-                      return;
-                    }
-                    setComposition(typeof data === 'string' ? data : null);
-                  });
-              }}
-            >
-              {t('admin.elRecheckChargeReady')}
-            </button>
-          </div>
         </AdminInlineAlert>
       ) : null}
 

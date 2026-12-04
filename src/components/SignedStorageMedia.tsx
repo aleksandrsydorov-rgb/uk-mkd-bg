@@ -127,11 +127,14 @@ export function SignedStorageImage({
       <button
         type="button"
         onClick={() => retry()}
-        className={`${shell} inline-flex items-center justify-center bg-hover px-1 text-center text-[10px] font-semibold leading-tight text-secondary`}
+        className="inline-flex min-h-24 min-w-[7rem] max-w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border bg-hover/80 px-3 py-2 text-center"
         title={t('err.mediaOpenFailed')}
         aria-label={alt || t('err.mediaOpenFailed')}
       >
-        {alt?.trim() ? alt : '…'}
+        <span className="max-w-[14rem] truncate text-[11px] font-medium text-secondary">
+          {alt?.trim() || t('err.mediaOpenFailed')}
+        </span>
+        <span className="text-[10px] text-muted">{t('err.mediaOpenFailed')}</span>
       </button>
     );
   }

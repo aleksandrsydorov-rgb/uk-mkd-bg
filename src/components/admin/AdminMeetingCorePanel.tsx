@@ -76,7 +76,7 @@ export function AdminMeetingCorePanel({
   const [inviteBody, setInviteBody] = useState(draftSource.body);
   const [bodyTouched, setBodyTouched] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
-  const [postPlace, setPostPlace] = useState('Табло на входа');
+  const [postPlace, setPostPlace] = useState(() => t('docs.mcPostPlaceDefault'));
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {

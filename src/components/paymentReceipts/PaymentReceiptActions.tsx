@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { platformDownloadFileName } from '@/lib/platformDownloadFileName';
+
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Download, Eye, Printer } from 'lucide-react';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -157,7 +159,7 @@ export function PaymentReceiptActions({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${receipt!.series}-${String(receipt!.number).padStart(6, '0')}.pdf`;
+      a.download = platformDownloadFileName(`${receipt!.series}-${String(receipt!.number).padStart(6, '0')}.pdf`);
       a.rel = 'noopener';
       document.body.appendChild(a);
       a.click();

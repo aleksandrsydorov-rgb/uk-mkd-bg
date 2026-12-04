@@ -49,6 +49,7 @@ export type FinanceTab =
   | 'electricity'
   | 'capital'
   | 'internet'
+  | 'deposit'
   | 'tariffs';
 export type MeterTab = 'water' | 'electricity';
 

@@ -52,11 +52,60 @@ const FIELD_LABEL_KEYS: Record<string, string> = {
   entity_name: 'admin.bookEntityName',
   eik_bulstat: 'admin.bookEik',
   email: 'admin.bookHistFieldOwnerEmail',
+  old_email: 'admin.bookHistFieldOldEmail',
+  new_email: 'admin.bookHistFieldNewEmail',
   ownership_share_percent: 'admin.bookShare',
   deregistered_at: 'admin.bookHistFieldDeregistered',
   id: 'admin.bookHistFieldOwnerId',
   apartment_count: 'admin.bookHistFieldApt',
+  revoked_by: 'admin.bookHistFieldRevokedBy',
+  approved_by: 'admin.bookHistFieldApprovedBy',
+  cleared_by: 'admin.bookHistFieldClearedBy',
+  confirmed_by: 'admin.bookHistFieldConfirmedBy',
+  initiated_by: 'admin.bookHistFieldInitiatedBy',
+  by: 'admin.bookHistFieldBy',
 };
+
+/** Internal / audit-only keys — never shown as raw snake_case in the UI. */
+const HIDDEN_HISTORY_KEYS = new Set([
+  'kind',
+  'owner_ids',
+  'legacy_access',
+  'share_deltas',
+  'ideal_deltas',
+  'property_snapshot',
+  'book_card_version',
+  'approved_by',
+  'approved_at',
+  'roster',
+  'validation',
+  'registry_people_id',
+  'change_id',
+  'transfer_id',
+  'property_id',
+  'book_card_approved',
+  'book_card_legacy_access',
+  'auth_user_exists_for_new',
+  'method',
+  'before',
+  'after',
+  'ownership_unchanged',
+  'access_pending_invite',
+  'legal_entity_100_pct_preserved',
+  'representative_change',
+]);
+
+const TECHNICAL_NOTES = new Set([
+  'property_book_card_saved',
+  'property_book_card_saved_legacy_preapprove',
+  'property_book_card_saved_draft',
+  'property_book_card_approved',
+  'cabinet_access_revoked',
+  'property_book_review_cleared',
+  'owner_access_email_change_cancelled',
+  'ownership_transfer_approved_book_status_unchanged',
+  'legal_entity_representative_updated',
+]);
 
 function isDiffPair(v: unknown): v is DiffPair {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v) && ('old' in (v as object) || 'new' in (v as object));
@@ -97,6 +146,16 @@ function displayScalar(raw: unknown, t: PropertyBookHistoryTranslate): string {
 function fieldLabel(key: string, t: PropertyBookHistoryTranslate): string {
   const i18nKey = FIELD_LABEL_KEYS[key];
   return i18nKey ? t(i18nKey) : key.replace(/_/g, ' ');
+}
+
+function pushHumanNote(
+  lines: string[],
+  note: string | null | undefined,
+  t: PropertyBookHistoryTranslate,
+) {
+  const n = String(note ?? '').trim();
+  if (!n || TECHNICAL_NOTES.has(n)) return;
+  lines.push(t('admin.bookHistoryDetailNote', { note: n }));
 }
 
 /** User-facing Property Book / import field label (never returns raw enum/SQL keys when mapped). */
@@ -159,6 +218,63 @@ export function propertyBookHistoryTitle(
         ? t('admin.bookHistoryTitleTransferKeepsApprovedApt', { n: apt })
         : t('admin.bookHistoryTitleTransferKeepsApproved');
     }
+    if (
+      kind === 'transfer_approved_clears_card_approval' ||
+      kind === 'transfer_approved_book_review_required'
+    ) {
+      return withApt
+        ? t('admin.bookHistoryTitleTransferNeedsReviewApt', { n: apt })
+        : t('admin.bookHistoryTitleTransferNeedsReview');
+    }
+    if (
+      kind === 'card_save_owners' ||
+      kind === 'card_save_owners_legacy_preapprove' ||
+      kind === 'card_save_owners_draft'
+    ) {
+      return withApt
+        ? t('admin.bookHistoryTitleOwnersSavedApt', { n: apt })
+        : t('admin.bookHistoryTitleOwnersSaved');
+    }
+    if (kind === 'cabinet_access_revoked') {
+      return withApt
+        ? t('admin.bookHistoryTitleAccessRevokedApt', { n: apt })
+        : t('admin.bookHistoryTitleAccessRevoked');
+    }
+    if (kind === 'access_email_change_requested') {
+      return withApt
+        ? t('admin.bookHistoryTitleAccessEmailRequestedApt', { n: apt })
+        : t('admin.bookHistoryTitleAccessEmailRequested');
+    }
+    if (kind === 'access_email_change_confirmed') {
+      return withApt
+        ? t('admin.bookHistoryTitleAccessEmailConfirmedApt', { n: apt })
+        : t('admin.bookHistoryTitleAccessEmailConfirmed');
+    }
+    if (kind === 'access_email_change_cancelled') {
+      return withApt
+        ? t('admin.bookHistoryTitleAccessEmailCancelledApt', { n: apt })
+        : t('admin.bookHistoryTitleAccessEmailCancelled');
+    }
+    if (kind === 'clear_review_required') {
+      return withApt
+        ? t('admin.bookHistoryTitleReviewClearedApt', { n: apt })
+        : t('admin.bookHistoryTitleReviewCleared');
+    }
+    if (kind === 'clarification_request') {
+      return withApt
+        ? t('admin.bookHistoryTitleClarificationApt', { n: apt })
+        : t('admin.bookHistoryTitleClarification');
+    }
+    if (kind === 'owner_book_card_change_proposed') {
+      return withApt
+        ? t('admin.bookHistoryTitleOwnerChangeProposedApt', { n: apt })
+        : t('admin.bookHistoryTitleOwnerChangeProposed');
+    }
+    if (kind === 'owner_book_card_change_applied') {
+      return withApt
+        ? t('admin.bookHistoryTitleOwnerChangeAppliedApt', { n: apt })
+        : t('admin.bookHistoryTitleOwnerChangeApplied');
+    }
     return withApt ? t('admin.bookHistoryTitleBookApt', { n: apt }) : t('admin.bookHistoryTitleBook');
   }
 
@@ -200,9 +316,110 @@ export function propertyBookHistoryDetails(
         lines.push(`${fieldLabel('ownership_type', t)}: ${displayScalar(s.ownership_type, t)}`);
       }
     }
-    const note = String(entry.note ?? '').trim();
-    if (note) lines.push(t('admin.bookHistoryDetailNote', { note }));
+    pushHumanNote(lines, entry.note, t);
     return lines.length ? lines : [t('admin.bookHistoryDetailGeneric')];
+  }
+
+  if (
+    kind === 'card_save_owners' ||
+    kind === 'card_save_owners_legacy_preapprove' ||
+    kind === 'card_save_owners_draft'
+  ) {
+    const ownerIds = (changes as { owner_ids?: unknown }).owner_ids;
+    const ownerCount = Array.isArray(ownerIds) ? ownerIds.length : 0;
+    if (ownerCount > 0) {
+      lines.push(t('admin.bookHistoryDetailOwnersCount', { n: ownerCount }));
+    }
+    const shareDeltas = (changes as { share_deltas?: unknown }).share_deltas;
+    const idealDeltas = (changes as { ideal_deltas?: unknown }).ideal_deltas;
+    let deltaLines = 0;
+    if (Array.isArray(shareDeltas)) {
+      for (const row of shareDeltas) {
+        if (!row || typeof row !== 'object') continue;
+        const d = row as { from?: unknown; to?: unknown };
+        lines.push(
+          t('admin.bookHistoryDetailShareChange', {
+            from: displayScalar(d.from, t),
+            to: displayScalar(d.to, t),
+          }),
+        );
+        deltaLines += 1;
+      }
+    }
+    if (Array.isArray(idealDeltas)) {
+      for (const row of idealDeltas) {
+        if (!row || typeof row !== 'object') continue;
+        const d = row as { from?: unknown; to?: unknown };
+        lines.push(
+          t('admin.bookHistoryDetailIdealChange', {
+            from: displayScalar(d.from, t),
+            to: displayScalar(d.to, t),
+          }),
+        );
+        deltaLines += 1;
+      }
+    }
+    if (deltaLines === 0) {
+      lines.push(t('admin.bookHistoryDetailOwnersSavedNoShareChange'));
+    }
+    pushHumanNote(lines, entry.note, t);
+    return lines.length ? lines : [t('admin.bookHistoryDetailGeneric')];
+  }
+
+  if (kind === 'cabinet_access_revoked') {
+    const email = displayScalar((changes as { email?: unknown }).email, t);
+    const by = displayScalar((changes as { revoked_by?: unknown }).revoked_by, t);
+    lines.push(t('admin.bookHistoryDetailAccessRevokedEmail', { email }));
+    lines.push(t('admin.bookHistoryDetailAccessRevokedBy', { by }));
+    pushHumanNote(lines, entry.note, t);
+    return lines;
+  }
+
+  if (
+    kind === 'access_email_change_requested' ||
+    kind === 'access_email_change_confirmed' ||
+    kind === 'access_email_change_cancelled'
+  ) {
+    const oldEmail = (changes as { old_email?: unknown }).old_email;
+    const newEmail = (changes as { new_email?: unknown }).new_email;
+    if (oldEmail != null || newEmail != null) {
+      lines.push(
+        t('admin.bookHistoryDetailAccessEmailChange', {
+          from: displayScalar(oldEmail, t),
+          to: displayScalar(newEmail, t),
+        }),
+      );
+    }
+    const by =
+      (changes as { confirmed_by?: unknown }).confirmed_by ??
+      (changes as { initiated_by?: unknown }).initiated_by ??
+      (changes as { by?: unknown }).by;
+    if (by != null) {
+      lines.push(t('admin.bookHistoryDetailAccessEmailBy', { by: displayScalar(by, t) }));
+    }
+    pushHumanNote(lines, entry.note, t);
+    return lines.length ? lines : [t('admin.bookHistoryDetailGeneric')];
+  }
+
+  if (kind === 'clear_review_required') {
+    const by = displayScalar((changes as { cleared_by?: unknown }).cleared_by, t);
+    lines.push(t('admin.bookHistoryDetailReviewClearedBy', { by }));
+    const clearedNote = (changes as { note?: unknown }).note;
+    if (typeof clearedNote === 'string' && clearedNote.trim()) {
+      lines.push(t('admin.bookHistoryDetailNote', { note: clearedNote.trim() }));
+    }
+    pushHumanNote(lines, entry.note, t);
+    return lines;
+  }
+
+  if (
+    kind === 'transfer_approved_card_stays_approved' ||
+    kind === 'transfer_approved_clears_card_approval' ||
+    kind === 'transfer_approved_book_review_required'
+  ) {
+    lines.push(t('admin.bookHistoryDetailTransferBookStatus'));
+    pushHumanNote(lines, entry.note, t);
+    return lines;
   }
 
   if ('snapshot' in changes && changes.snapshot && typeof changes.snapshot === 'object') {
@@ -223,8 +440,11 @@ export function propertyBookHistoryDetails(
     }
   } else {
     for (const [key, raw] of Object.entries(changes)) {
-      if (key === 'snapshot') continue;
+      if (key === 'snapshot' || HIDDEN_HISTORY_KEYS.has(key)) continue;
       if (!isDiffPair(raw)) {
+        // Never dump raw JSON / unmapped technical keys into the UI.
+        if (raw != null && typeof raw === 'object') continue;
+        if (!(key in FIELD_LABEL_KEYS)) continue;
         lines.push(`${fieldLabel(key, t)}: ${displayScalar(raw, t)}`);
         continue;
       }
@@ -238,8 +458,7 @@ export function propertyBookHistoryDetails(
     }
   }
 
-  const note = String(entry.note ?? '').trim();
-  if (note) lines.push(t('admin.bookHistoryDetailNote', { note }));
+  pushHumanNote(lines, entry.note, t);
 
   if (lines.length === 0) lines.push(t('admin.bookHistoryDetailGeneric'));
   return lines;

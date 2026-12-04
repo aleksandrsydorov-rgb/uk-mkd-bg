@@ -11,6 +11,7 @@ import {
   type UtilityBalance,
 } from '@/lib/utilities';
 import type { FinanceTab } from '@/components/account/OwnerUtilities';
+import { firstDepositBalance } from '@/lib/ownerDeposit';
 
 function firstBalance(data: UtilityBalance[] | UtilityBalance | null | undefined): UtilityBalance {
   const row = !data ? null : Array.isArray(data) ? data[0] ?? null : data;
@@ -39,6 +40,8 @@ type Card = {
   balance: number | null;
   loading: boolean;
   failed: boolean;
+  /** Deposit wallet shows available funds (credit), not debt. */
+  deposit?: boolean;
 };
 
 export function OwnerFinanceOverview({
@@ -74,6 +77,8 @@ export function OwnerFinanceOverview({
   const [electricityFailed, setElectricityFailed] = useState(false);
   const [capitalFailed, setCapitalFailed] = useState(false);
   const [internetFailed, setInternetFailed] = useState(false);
+  const [depositBalance, setDepositBalance] = useState<number | null>(null);
+  const [depositFailed, setDepositFailed] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -81,8 +86,23 @@ export function OwnerFinanceOverview({
     setElectricityFailed(false);
     setCapitalFailed(false);
     setInternetFailed(false);
+    setDepositFailed(false);
     try {
       const jobs: Promise<unknown>[] = [];
+      jobs.push(
+        Promise.resolve(
+          supabase.rpc('get_owner_deposit_balance' as never, {
+            p_property_id: propertyId,
+          } as never),
+        ).then((res) => {
+          if (res.error) {
+            setDepositBalance(null);
+            setDepositFailed(true);
+          } else {
+            setDepositBalance(firstDepositBalance(res.data as never).balance_eur);
+          }
+        }),
+      );
       if (waterEnabled) {
         jobs.push(
           Promise.resolve(supabase.rpc('get_water_balance', { p_property_id: propertyId })).then((res) => {
@@ -200,6 +220,14 @@ export function OwnerFinanceOverview({
       failed: internetFailed,
     });
   }
+  cards.push({
+    key: 'deposit',
+    title: t('account.financeTabDeposit'),
+    balance: depositBalance,
+    loading,
+    failed: depositFailed,
+    deposit: true,
+  });
 
   if (cards.length === 0) {
     return <p className="text-sm text-secondary">{t('account.financeOverviewEmpty')}</p>;
@@ -210,6 +238,34 @@ export function OwnerFinanceOverview({
       {cards.map((card) => {
         const bal = card.balance;
         const ready = !card.loading && !card.failed && bal != null;
+        if (card.deposit) {
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => onOpenTab(card.key)}
+              className="flex flex-col rounded-xl border border-border bg-background px-4 py-3 text-left transition hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            >
+              <span
+                className={`mb-2 h-0.5 w-8 rounded-full ${ready && bal > 0 ? 'bg-success' : 'bg-border'}`}
+                aria-hidden
+              />
+              <span className="text-sm font-semibold text-foreground">{card.title}</span>
+              <span
+                className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${
+                  ready && bal > 0 ? 'text-success' : 'text-foreground'
+                }`}
+              >
+                {card.loading
+                  ? t('common.loading')
+                  : card.failed || bal == null
+                    ? '—'
+                    : formatEur(bal)}
+              </span>
+              <span className="mt-1 text-xs text-secondary">{t('account.depositBalance')}</span>
+            </button>
+          );
+        }
         const debt = ready ? Math.max(0, bal) : null;
         const over = ready ? Math.max(0, -bal) : null;
         const toneCls = ready ? amountClass(bal) : 'text-muted';

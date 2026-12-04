@@ -15,6 +15,7 @@ export type AdminNavSection =
   | 'настройки'
   | 'уведомления'
   | 'такса'
+  | 'депозит'
   | 'электроэнергия'
   | 'капремонт'
   | 'интернет'
@@ -64,6 +65,8 @@ export type AdminNavFlags = {
   showWaterFinance: boolean;
   showElectricityFinance: boolean;
   showSupportFee: boolean;
+  /** Owner deposit wallet workplace (admin / accountant). */
+  showOwnerDeposit: boolean;
   showCapital: boolean;
   showInternet: boolean;
   /** Finance workplace for internet (register / payment card). */
@@ -119,6 +122,7 @@ export function buildAdminNavGroups(f: AdminNavFlags): AdminNavGroup[] {
       items: nonempty([
         // Dual-entry with Economy: Finance → Такса = payments register (tab=finance).
         ...(f.showSupportFee ? (['такса'] as const) : []),
+        ...(f.showOwnerDeposit ? (['депозит'] as const) : []),
         ...(f.showCapital ? (['капремонт'] as const) : []),
         // Same module surfaces as Utilities — finance entry opens the finance tab.
         ...(f.showWaterFinance ? (['вода'] as const) : []),
@@ -234,6 +238,7 @@ export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
       labelKey: 'menuFinance',
       items: nonempty([
         ...(f.showSupportFee ? (['такса'] as const) : []),
+        ...(f.showOwnerDeposit ? (['депозит'] as const) : []),
         ...(f.showCapital ? (['капремонт'] as const) : []),
         ...(f.showWaterFinance ? (['вода'] as const) : []),
         ...(f.showElectricityFinance ? (['электроэнергия'] as const) : []),
@@ -415,6 +420,11 @@ export function buildCleanerNavGroups(f: AdminNavFlags): AdminNavGroup[] {
       items: nonempty([...(f.showMyTasks ? (['мои_задачи'] as const) : [])]),
     },
     {
+      id: 'cleaning',
+      labelKey: 'navCleaning',
+      items: nonempty([...(f.showCleaning ? (['уборка'] as const) : [])]),
+    },
+    {
       id: 'inventory',
       labelKey: 'myInventory',
       items: nonempty([
@@ -440,6 +450,7 @@ export function buildCleanerNavGroups(f: AdminNavFlags): AdminNavGroup[] {
 export function buildAccountantNavGroups(f: AdminNavFlags): AdminNavGroup[] {
   const financeItems = nonempty([
     ...(f.showSupportFee ? (['такса'] as const) : []),
+    ...(f.showOwnerDeposit ? (['депозит'] as const) : []),
     ...(f.showCapital ? (['капремонт'] as const) : []),
     ...(f.showWaterFinance ? (['вода'] as const) : []),
     ...(f.showElectricityFinance ? (['электроэнергия'] as const) : []),

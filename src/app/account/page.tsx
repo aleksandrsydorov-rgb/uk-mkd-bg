@@ -24,7 +24,7 @@ import {
   type PollVote,
 } from '@/lib/polls';
 import { BrandMark } from '@/components/BrandMark';
-import { ComplexBrandingProvider } from '@/components/ComplexBrandingProvider';
+import { ComplexBrandingProvider, useComplexBranding } from '@/components/ComplexBrandingProvider';
 import { ApartmentPicker } from '@/components/ApartmentPicker';
 import { AppFilePicker, formatAcceptHint } from '@/components/ui/AppFilePicker';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
@@ -81,6 +81,7 @@ import {
 } from '@/lib/supportFeeAnnual';
 import { OwnerUtilities, type FinanceTab, type MeterTab } from '@/components/account/OwnerUtilities';
 import { OwnerFinanceOverview } from '@/components/account/OwnerFinanceOverview';
+import { OwnerDepositWallet } from '@/components/account/OwnerDepositWallet';
 import {
   OwnerFinanceTariffs,
   type CapitalTariffView,
@@ -258,6 +259,7 @@ function AccountPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { locale, t, dateLocale } = useI18n();
+  const complexBranding = useComplexBranding();
   const { confirm, dialog } = useAppConfirm(t('common.close'));
   const [supabase] = useState(() => createClient());
   /** Skip one URL write after applying section/tab from the address bar. */
@@ -502,6 +504,10 @@ function AccountPageInner() {
   const [chatSending, setChatSending] = useState(false);
   const [chatFile, setChatFile] = useState<File | null>(null);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [unseenCleaningDoneCount, setUnseenCleaningDoneCount] = useState(0);
+  const clearUnseenCleaningDone = useCallback(() => {
+    setUnseenCleaningDoneCount(0);
+  }, []);
   /** Deep-link / overview attention: expand this poll under Связь и новости → Опросы. */
   const [focusPollId, setFocusPollId] = useState<number | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
@@ -525,6 +531,7 @@ function AccountPageInner() {
         || fromFinance === 'electricity'
         || fromFinance === 'capital'
         || fromFinance === 'internet'
+        || fromFinance === 'deposit'
         || fromFinance === 'tariffs';
       if (hasFinanceTab && (!nav.menu || nav.menu === 'обзор')) return 'финансы';
       return nav.menu ?? 'обзор';
@@ -570,6 +577,7 @@ function AccountPageInner() {
         || raw === 'electricity'
         || raw === 'capital'
         || raw === 'internet'
+        || raw === 'deposit'
         || raw === 'tariffs'
       ) {
         return raw;
@@ -638,6 +646,7 @@ function AccountPageInner() {
     setElectricityMeters([]);
     setChatMessages([]);
     setUnreadChatCount(0);
+    setUnseenCleaningDoneCount(0);
     setActiveMenu('обзор');
     setError(null);
   }
@@ -1252,6 +1261,7 @@ function AccountPageInner() {
         || fromFinance === 'electricity'
         || fromFinance === 'capital'
         || fromFinance === 'internet'
+        || fromFinance === 'deposit'
         || fromFinance === 'tariffs'
           ? fromFinance
           : null;
@@ -1316,6 +1326,7 @@ function AccountPageInner() {
           || storedFinance === 'electricity'
           || storedFinance === 'capital'
           || storedFinance === 'internet'
+          || storedFinance === 'deposit'
           || storedFinance === 'tariffs'
         ) {
           setFinanceTab(storedFinance as FinanceTab);
@@ -1609,6 +1620,20 @@ function AccountPageInner() {
         const allMsgs = (chatData as ChatMessage[]) ?? [];
         setChatMessages(allMsgs);
         setUnreadChatCount(allMsgs.filter((m) => m.sender === 'uk' && !m.read_by_owner).length);
+
+        if (cleaningEnabled && !guestContext) {
+          const { data: unseenCleaning, error: unseenErr } = await supabase.rpc(
+            'owner_count_unseen_done_cleaning_orders',
+            { p_property_id: property.id },
+          );
+          if (unseenErr && !isMissingRelation(unseenErr, 'owner_count_unseen_done_cleaning_orders')) {
+            setUnseenCleaningDoneCount(0);
+          } else {
+            setUnseenCleaningDoneCount(Math.max(0, Number(unseenCleaning) || 0));
+          }
+        } else {
+          setUnseenCleaningDoneCount(0);
+        }
       } catch (e: any) {
         setError(ownerVisibleError(e, t('err.loadApt'), t));
       }
@@ -3415,6 +3440,7 @@ function AccountPageInner() {
                   ...(electricityEnabled ? [{ id: 'electricity' as const, label: t('account.financeTabElectricity') }] : []),
                   ...(capitalEnabled ? [{ id: 'capital' as const, label: t('account.financeTabCapital') }] : []),
                   ...(internetEnabled ? [{ id: 'internet' as const, label: t('account.financeTabInternet') }] : []),
+                  { id: 'deposit' as const, label: t('account.financeTabDeposit') },
                   { id: 'tariffs' as const, label: t('account.financeTabTariffs') },
                 ]}
                 value={resolvedFinanceTab}
@@ -3483,6 +3509,14 @@ function AccountPageInner() {
                 debt={totalDebt}
                 overpayment={totalOver}
                 ledger={propertyLedger}
+              />
+            ) : null}
+
+            {resolvedFinanceTab === 'deposit' && property ? (
+              <OwnerDepositWallet
+                key={`deposit-${property.id}`}
+                supabase={supabase}
+                propertyId={property.id}
               />
             ) : null}
             </div>
@@ -3711,7 +3745,13 @@ function AccountPageInner() {
               ? ([{ id: 'охрана' as const, label: t('account.navSecurity') }] as const)
               : []),
             ...(cleaningEnabled && !guestContext
-              ? ([{ id: 'уборка' as const, label: t('account.navCleaning') }] as const)
+              ? ([
+                  {
+                    id: 'уборка' as const,
+                    label: t('account.navCleaning'),
+                    count: unseenCleaningDoneCount || undefined,
+                  },
+                ] as const)
               : []),
             ...(internetEnabled && !guestContext
               ? ([{ id: 'интернет' as const, label: t('account.navInternet') }] as const)
@@ -3728,7 +3768,11 @@ function AccountPageInner() {
               facilityTabs.length > 1 ? (
                 <PillTabs
                   aria-label={t('account.navFacilityServices')}
-                  items={facilityTabs.map((tab) => ({ id: tab.id, label: tab.label }))}
+                  items={facilityTabs.map((tab) => ({
+                    id: tab.id,
+                    label: tab.label,
+                    count: 'count' in tab ? tab.count : undefined,
+                  }))}
                   value={shownFacility}
                   onChange={(id) => selectFacilityServiceTab(id as OwnerFacilityTab)}
                 />
@@ -3747,16 +3791,13 @@ function AccountPageInner() {
                   ) : null}
                 </div>
               ) : null}
-              {cleaningEnabled && !guestContext ? (
-                <div hidden={shownFacility !== 'уборка'}>
-                  {property ? (
-                    <OwnerCleaning
-                      supabase={supabase}
-                      propertyId={property.id}
-                      serviceLocked={scopeLocked('cleaning')}
-                    />
-                  ) : null}
-                </div>
+              {cleaningEnabled && !guestContext && property && shownFacility === 'уборка' ? (
+                <OwnerCleaning
+                  supabase={supabase}
+                  propertyId={property.id}
+                  serviceLocked={scopeLocked('cleaning')}
+                  onUnseenDoneCleared={clearUnseenCleaningDone}
+                />
               ) : null}
               {internetEnabled && !guestContext ? (
                 <div hidden={shownFacility !== 'интернет'}>
@@ -4080,6 +4121,8 @@ function AccountPageInner() {
     unreadChat: (guestContext ? guestCanChat && chatEnabled : chatEnabled)
       ? unreadChatCount
       : 0,
+    unseenCleaningDone:
+      cleaningEnabled && !guestContext ? unseenCleaningDoneCount : 0,
   };
   const bottomNavItems = bottomNavKeys
     .map((key) => MENU_ITEMS.find((item) => item.key === key))
@@ -4292,7 +4335,9 @@ function AccountPageInner() {
         <div className="sticky top-0 z-10 shrink-0 border-b border-border bg-surface">
           <div className="flex items-center justify-between gap-3 px-3 py-2 md:px-6 md:py-3 max-[640px]:py-1.5">
             <div className="min-w-0">
-              <p className="truncate text-xs font-bold tracking-[0.02em] text-foreground">{t('brand.name')}</p>
+              <p className="truncate text-xs font-bold tracking-[0.02em] text-foreground">
+                {complexBranding.complexName.trim() || (complexBranding.loading ? '…' : '—')}
+              </p>
               <h1 className="truncate text-base font-semibold md:text-lg">
                 {MENU_ITEMS.find((m) => m.key === activeMenu)?.label
                   ?? (property ? formatOwnerApartmentContext(property, t) : t('account.navHome'))}

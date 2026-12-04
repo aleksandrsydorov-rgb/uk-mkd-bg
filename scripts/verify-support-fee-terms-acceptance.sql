@@ -214,17 +214,14 @@ begin
   end if;
   raise notice 'PASS payment_idempotent_replay';
 
-  -- --- 4) Admin before year_start cannot set terms ---
+  -- --- 4) Admin before year_start can set terms ---
   perform set_config('uk.support_fee_test_as_of', v_before::text, true);
   begin
-    perform public.set_support_fee_assessment_terms(v_aid_new, 'waive', 5, 'admin too early', gen_random_uuid());
-    raise exception 'admin should be locked before year_start';
+    perform public.set_support_fee_assessment_terms(v_aid_new, 'waive', 5, 'admin before year', gen_random_uuid());
   exception when others then
-    if SQLERRM not like '%terms_locked_until_year_start%' then
-      raise exception 'unexpected admin lock error: %', SQLERRM;
-    end if;
+    raise exception 'admin should set terms before year_start: %', SQLERRM;
   end;
-  raise notice 'PASS admin_locked_before_year_start';
+  raise notice 'PASS admin_editable_before_year_start';
 
   -- --- 5) Accountant can pay, cannot set terms ---
   if not exists (select 1 from public.staff where lower(btrim(email)) = 'accountant@e2e.local') then
@@ -249,14 +246,13 @@ begin
   raise notice 'PASS accountant_can_pay';
 
   begin
-    perform public.set_support_fee_assessment_terms(v_aid_new, 'policy', 5, 'acct try', gen_random_uuid());
-    raise exception 'accountant must not set terms';
+    perform public.set_support_fee_assessment_terms(
+      v_aid_new, 'admin', 0, 'acct apply terms', gen_random_uuid(), 0
+    );
   exception when others then
-    if SQLERRM not like '%admin only%' and SQLERRM not like '%not allowed%' and SQLERRM not like '%admin%' then
-      raise exception 'unexpected accountant terms error: %', SQLERRM;
-    end if;
+    raise exception 'accountant should set terms: %', SQLERRM;
   end;
-  raise notice 'PASS accountant_cannot_set_terms';
+  raise notice 'PASS accountant_can_set_terms';
 
   -- restore admin for cron checks
   perform set_config('request.jwt.claim.email', 'admin@e2e.local', true);

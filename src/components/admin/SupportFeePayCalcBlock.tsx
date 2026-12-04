@@ -5,7 +5,6 @@ import { formatEurAmount } from '@/lib/supportFeeAnnual';
 import {
   computeSupportFeeObligationBreakdown,
   encodeSupportFeeAdminTerms,
-  supportFeeTermsUnlockedClient,
   type SupportFeeAdminAdjustment,
   type SupportFeeAdminPercent,
   type SupportFeeSurchargeMode,
@@ -187,8 +186,6 @@ export function SupportFeeIndividualTermsEditor({
   onReason,
   onSave,
   onCancel,
-  /** Test/mock clock only — never wired from window/URL/localStorage in app. */
-  previewNow,
 }: {
   billingYear: number;
   canEdit: boolean;
@@ -203,11 +200,9 @@ export function SupportFeeIndividualTermsEditor({
   onReason: (r: string) => void;
   onSave: () => void;
   onCancel?: () => void;
-  previewNow?: Date;
 }) {
   const { t } = useI18n();
-  const unlocked = supportFeeTermsUnlockedClient(billingYear, previewNow ?? new Date());
-  const disabled = !canEdit || !unlocked || busy;
+  const disabled = !canEdit || busy;
   const encoded = encodeSupportFeeAdminTerms({
     mode: termsMode,
     adjustment: adminAdjustment,
@@ -222,17 +217,13 @@ export function SupportFeeIndividualTermsEditor({
     <div
       className="space-y-2 rounded-lg border border-border px-3 py-2"
       data-testid="sf-individual-terms"
-      data-terms-unlocked={unlocked ? '1' : '0'}
+      data-terms-unlocked="1"
       data-terms-mode={termsMode}
       data-surcharge-mode={encoded.surchargeMode}
+      data-billing-year={String(billingYear)}
     >
       <p className="text-xs font-medium text-foreground">{t('admin.sfTermsTitle')}</p>
       <p className="text-[11px] text-muted">{t('admin.sfTermsLead')}</p>
-      {!unlocked ? (
-        <p className="text-xs text-muted" data-testid="sf-terms-locked">
-          {t('admin.sfTermsLockedUntil', { year: String(billingYear) })}
-        </p>
-      ) : null}
       {!canEdit ? <p className="text-xs text-muted">{t('admin.sfTermsAdminOnly')}</p> : null}
 
       <div className="grid grid-cols-2 gap-2" role="group" aria-label={t('admin.sfTermsMode')}>
@@ -315,7 +306,7 @@ export function SupportFeeIndividualTermsEditor({
       <div className="flex flex-wrap gap-2">
         <AdminPrimaryButton
           type="button"
-          disabled={disabled || !reason.trim() || adminNeedsPercent}
+          disabled={disabled || adminNeedsPercent}
           onClick={onSave}
         >
           {t('admin.sfTermsSave')}

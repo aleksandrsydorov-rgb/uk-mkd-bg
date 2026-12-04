@@ -18,6 +18,7 @@ import {
   formatSectionBlock,
   listBlocksFromProperties,
   listSectionsFromProperties,
+  type ElectricityBillingSubject,
   type ElectricityMeterRegisterFilters,
   type ElectricityMeterRegisterRow,
 } from '@/lib/electricityMetersRegister';
@@ -25,11 +26,13 @@ import {
   AdminEmptyState,
   AdminInlineAlert,
   AdminTableShell,
+  adminFieldClass,
   adminTableCellClass,
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
 import { AdminUtilityRegisterFiltersBar } from '@/components/admin/AdminUtilityRegisterFiltersBar';
+import { Check } from 'lucide-react';
 
 type PropertyOption = {
   id: number;
@@ -69,6 +72,10 @@ export function AdminElectricityMetersRegister({
   const [rows, setRows] = useState<ElectricityMeterRegisterRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draftSubject, setDraftSubject] = useState<Record<string, ElectricityBillingSubject>>({});
+  const [draftReason, setDraftReason] = useState<Record<string, string>>({});
+  const [busyMeterId, setBusyMeterId] = useState<string | null>(null);
+  const [rowNotice, setRowNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!canOperate) {
@@ -79,7 +86,9 @@ export function AdminElectricityMetersRegister({
     setError(null);
     const { data, error: qErr } = await supabase
       .from('electricity_meters')
-      .select('id, property_id, meter_number, installed_at, retired_at')
+      .select(
+        'id, property_id, meter_number, installed_at, retired_at, billing_subject, billing_subject_confirmed_at',
+      )
       .is('retired_at', null)
       .order('installed_at', { ascending: false })
       .limit(5000);
@@ -89,12 +98,19 @@ export function AdminElectricityMetersRegister({
       setRows([]);
       return;
     }
-    setRows(
-      buildElectricityMeterRegisterRows(
-        (data ?? []) as Parameters<typeof buildElectricityMeterRegisterRows>[0],
-        properties,
-      ),
+    const next = buildElectricityMeterRegisterRows(
+      (data ?? []) as Parameters<typeof buildElectricityMeterRegisterRows>[0],
+      properties,
     );
+    setRows(next);
+    setDraftSubject((prev) => {
+      const out: Record<string, ElectricityBillingSubject> = {};
+      for (const row of next) {
+        if (!row.meterId || !row.billingSubject) continue;
+        out[row.meterId] = prev[row.meterId] ?? row.billingSubject;
+      }
+      return out;
+    });
   }, [canOperate, properties, supabase, t]);
 
   useEffect(() => {
@@ -160,6 +176,125 @@ export function AdminElectricityMetersRegister({
     });
   }
 
+  async function confirmTariff(row: ElectricityMeterRegisterRow) {
+    if (!row.meterId || !row.billingSubject) return;
+    const next = draftSubject[row.meterId] ?? row.billingSubject;
+    const needsReason = row.billingSubjectConfirmed && next !== row.billingSubject;
+    const reason = (draftReason[row.meterId] ?? '').trim();
+    if (needsReason && !reason) {
+      setError(t('admin.elBillingSubjectReasonRequired'));
+      return;
+    }
+    setBusyMeterId(row.meterId);
+    setError(null);
+    setRowNotice(null);
+    try {
+      const { data, error: rpcErr } = await supabase.rpc(
+        'admin_set_electricity_meter_billing_subject',
+        {
+          p_meter_id: row.meterId,
+          p_subject: next,
+          p_reason: reason || null,
+        },
+      );
+      if (rpcErr) throw rpcErr;
+      const payload = data as {
+        billing_subject?: string;
+        billing_subject_confirmed_at?: string | null;
+        unchanged?: boolean;
+      } | null;
+      const subject =
+        payload?.billing_subject === 'legal' || payload?.billing_subject === 'natural'
+          ? payload.billing_subject
+          : next;
+      setRows((prev) =>
+        prev.map((r) =>
+          r.meterId === row.meterId
+            ? {
+                ...r,
+                billingSubject: subject,
+                billingSubjectConfirmed: true,
+              }
+            : r,
+        ),
+      );
+      setDraftSubject((prev) => ({ ...prev, [row.meterId!]: subject }));
+      setDraftReason((prev) => ({ ...prev, [row.meterId!]: '' }));
+      setRowNotice(
+        payload?.unchanged
+          ? t('admin.elBillingSubjectUnchanged')
+          : t('admin.elBillingSubjectSaved'),
+      );
+    } catch (e: unknown) {
+      setError(toUserFacingMessage(e, t, { fallback: t('admin.errGeneric') }));
+    } finally {
+      setBusyMeterId(null);
+    }
+  }
+
+  function renderTariffCell(row: ElectricityMeterRegisterRow) {
+    if (!row.meterId || !row.billingSubject) {
+      return <span className="text-muted">—</span>;
+    }
+    const draft = draftSubject[row.meterId] ?? row.billingSubject;
+    const needsReason = row.billingSubjectConfirmed && draft !== row.billingSubject;
+    const dirty = draft !== row.billingSubject || !row.billingSubjectConfirmed;
+    const busy = busyMeterId === row.meterId;
+    const confirmTitle = !row.billingSubjectConfirmed
+      ? `${t('admin.elBillingSubjectConfirm')} · ${t('admin.elBillingSubjectNeedsConfirm')}`
+      : t('admin.elBillingSubjectConfirm');
+    return (
+      <div
+        className="flex min-w-0 flex-nowrap items-center gap-1.5"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <select
+          className={`${adminFieldClass} h-8 min-w-0 flex-1 basis-[7.5rem] py-0.5 text-xs ${
+            !row.billingSubjectConfirmed ? 'border-amber-400/80' : ''
+          }`}
+          value={draft}
+          disabled={!canOperate || busy}
+          aria-label={t('admin.elBillingSubjectLabel')}
+          title={
+            !row.billingSubjectConfirmed
+              ? t('admin.elBillingSubjectNeedsConfirm')
+              : t('admin.elBillingSubjectLabel')
+          }
+          onChange={(e) => {
+            const value = e.target.value === 'legal' ? 'legal' : 'natural';
+            setDraftSubject((prev) => ({ ...prev, [row.meterId!]: value }));
+          }}
+        >
+          <option value="natural">{t('admin.elBillingSubjectNaturalShort')}</option>
+          <option value="legal">{t('admin.elBillingSubjectLegalShort')}</option>
+        </select>
+        {needsReason ? (
+          <input
+            className={`${adminFieldClass} h-8 min-w-[6.5rem] flex-1 py-0.5 text-xs`}
+            value={draftReason[row.meterId] ?? ''}
+            disabled={!canOperate || busy}
+            placeholder={t('admin.elBillingSubjectReasonPh')}
+            title={t('admin.elBillingSubjectReason')}
+            onChange={(e) =>
+              setDraftReason((prev) => ({ ...prev, [row.meterId!]: e.target.value }))
+            }
+          />
+        ) : null}
+        <button
+          type="button"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent text-white hover:bg-accent-hover disabled:opacity-40"
+          disabled={!canOperate || busy || !dirty}
+          title={confirmTitle}
+          aria-label={confirmTitle}
+          onClick={() => void confirmTariff(row)}
+        >
+          <Check className="h-4 w-4" strokeWidth={2.25} aria-hidden />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={(node) => {
@@ -194,6 +329,7 @@ export function AdminElectricityMetersRegister({
       />
 
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
+      {rowNotice ? <AdminInlineAlert tone="success">{rowNotice}</AdminInlineAlert> : null}
       {loading ? (
         <p className="text-sm text-muted">{t('common.loading')}</p>
       ) : visible.length === 0 ? (
@@ -205,16 +341,18 @@ export function AdminElectricityMetersRegister({
           <AdminTableShell className="hidden md:block overflow-x-visible">
             <table className="w-full table-fixed text-sm">
               <colgroup>
-                <col className="w-[28%]" />
+                <col className="w-[24%]" />
+                <col className="w-[12%]" />
+                <col className="w-[16%]" />
+                <col className="w-[30%]" />
                 <col className="w-[18%]" />
-                <col className="w-[32%]" />
-                <col className="w-[22%]" />
               </colgroup>
               <thead>
                 <tr className={adminTableHeadRowClass}>
                   <th className={adminTableCellClass}>{t('admin.utilRegColApt')}</th>
                   <th className={adminTableCellClass}>{t('admin.utilRegColSection')}</th>
                   <th className={adminTableCellClass}>{t('account.elMeterNumber')}</th>
+                  <th className={adminTableCellClass}>{t('admin.elBillingSubjectCol')}</th>
                   <th className={adminTableCellClass}>{t('account.elInstalledAt')}</th>
                 </tr>
               </thead>
@@ -267,6 +405,7 @@ export function AdminElectricityMetersRegister({
                           {meterLabel}
                         </button>
                       </td>
+                      <td className={adminTableCellClass}>{renderTariffCell(row)}</td>
                       <td className={`${adminTableCellClass} tabular-nums`}>
                         {row.installedAt ? formatOwnerDate(row.installedAt) : '—'}
                       </td>
@@ -286,34 +425,39 @@ export function AdminElectricityMetersRegister({
                 : '—';
               return (
                 <li key={rowKey}>
-                  <button
-                    type="button"
+                  <div
                     data-meter-id={row.meterId ?? ''}
                     data-property-id={row.propertyId}
-                    className={`w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-left hover:bg-hover/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                    className={`w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-left ${
                       selected ? 'border-accent/40 bg-accent-bg/40' : ''
                     }`}
-                    onClick={(e) => onOpenMeter(row, e.currentTarget)}
                   >
-                    <p className="text-sm font-medium text-foreground">
-                      {formatPropertyIdentity(
-                        {
-                          apartment_number: row.apartmentNumber || null,
-                          section_code: row.sectionCode || null,
-                          block_code: row.blockCode || null,
-                        },
-                        t,
-                      )}
-                    </p>
-                    <p className="mt-0.5 text-xs text-muted">
-                      {formatSectionBlock(row.sectionCode, row.blockCode)}
-                    </p>
-                    <p className="mt-1 text-sm font-medium text-accent">{meterLabel}</p>
-                    <p className="mt-0.5 text-xs tabular-nums text-secondary">
-                      {t('account.elInstalledAt')}:{' '}
-                      {row.installedAt ? formatOwnerDate(row.installedAt) : '—'}
-                    </p>
-                  </button>
+                    <button
+                      type="button"
+                      className="w-full text-left hover:bg-hover/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                      onClick={(e) => onOpenMeter(row, e.currentTarget)}
+                    >
+                      <p className="text-sm font-medium text-foreground">
+                        {formatPropertyIdentity(
+                          {
+                            apartment_number: row.apartmentNumber || null,
+                            section_code: row.sectionCode || null,
+                            block_code: row.blockCode || null,
+                          },
+                          t,
+                        )}
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted">
+                        {formatSectionBlock(row.sectionCode, row.blockCode)}
+                      </p>
+                      <p className="mt-1 text-sm font-medium text-accent">{meterLabel}</p>
+                      <p className="mt-0.5 text-xs tabular-nums text-secondary">
+                        {t('account.elInstalledAt')}:{' '}
+                        {row.installedAt ? formatOwnerDate(row.installedAt) : '—'}
+                      </p>
+                    </button>
+                    <div className="mt-2 border-t border-border pt-2">{renderTariffCell(row)}</div>
+                  </div>
                 </li>
               );
             })}

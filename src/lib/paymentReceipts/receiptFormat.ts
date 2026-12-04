@@ -39,6 +39,9 @@ export function receiptPaymentMethodLabel(method: string | null | undefined): st
   if (m === 'cash' || m === 'в брой' || m === 'cash_bg') return 'В брой';
   if (m === 'bank' || m === 'transfer' || m === 'банков превод') return 'Банков превод';
   if (m === 'card' || m === 'карта') return 'Карта';
+  if (m === 'client_deposit' || m === 'owner_deposit' || m === 'депозит') {
+    return 'Депозит на клиента';
+  }
   if (!method) return '—';
   return method;
 }

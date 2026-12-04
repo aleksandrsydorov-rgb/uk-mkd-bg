@@ -112,8 +112,8 @@ export function AdminPolls({
     voting_starts: new Date().toISOString().slice(0, 10),
     deadline: '',
     budget_eur: '',
-    created_by: 'УК',
-    options: ['За', 'Против'],
+    created_by: t('common.uk'),
+    options: [t('form.yes'), t('form.no')],
   });
 
   const idealProps = useMemo(
@@ -170,8 +170,8 @@ export function AdminPolls({
       voting_starts: new Date().toISOString().slice(0, 10),
       deadline: '',
       budget_eur: '',
-      created_by: 'УК',
-      options: ['За', 'Против'],
+      created_by: t('common.uk'),
+      options: [t('form.yes'), t('form.no')],
     });
     setPollFiles([]);
     setResumePollId(null);

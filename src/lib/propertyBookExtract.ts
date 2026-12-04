@@ -1,4 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { platformDownloadFileName } from '@/lib/platformDownloadFileName';
+
 import type { Database } from '@/lib/database.types';
 import {
   BUILDING_DOCUMENTS_BUCKET,
@@ -187,7 +189,7 @@ export async function downloadAttachedExtractPdf(options: {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = options.filename ?? `${row.extract_number ?? 'extract'}.pdf`;
+  a.download = platformDownloadFileName(options.filename ?? `${row.extract_number ?? 'extract'}.pdf`);
   a.click();
   URL.revokeObjectURL(url);
 }

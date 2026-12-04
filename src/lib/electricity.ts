@@ -31,6 +31,9 @@ export type ElectricityMeter = {
   replacement_reason: string | null;
   assigned_by_email: string;
   created_at: string;
+  /** natural = auto published tariff; legal = staff rate confirmation queue */
+  billing_subject?: 'natural' | 'legal' | string | null;
+  billing_subject_confirmed_at?: string | null;
 };
 
 export type ElectricityPair = {
@@ -194,6 +197,20 @@ export function canSubmitElectricityStaff(role?: string | null, active?: boolean
   if (active !== true) return false;
   const r = (role ?? '').trim().toLowerCase();
   return r === 'администрация' || r === 'инженер';
+}
+
+/** Month legal tariff + bulk charge: admin or accountant. */
+export function canApproveElectricityLegalMonth(role?: string | null, active?: boolean | null) {
+  if (active !== true) return false;
+  const r = (role ?? '').trim().toLowerCase();
+  return r === 'администрация' || r === 'бухгалтер';
+}
+
+/** Single pending legal charge after month rates exist. */
+export function canConfirmElectricityLegalCharge(role?: string | null, active?: boolean | null) {
+  if (active !== true) return false;
+  const r = (role ?? '').trim().toLowerCase();
+  return r === 'администрация' || r === 'бухгалтер' || r === 'инженер';
 }
 
 export function canManageElectricityMeter(role?: string | null, active?: boolean | null) {

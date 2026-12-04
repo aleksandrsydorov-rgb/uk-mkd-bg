@@ -120,9 +120,14 @@ import { PaymentSuccessBanner } from '@/components/paymentReceipts/PaymentReceip
 import { LedgerPaymentReceiptCell } from '@/components/paymentReceipts/LedgerPaymentReceiptCell';
 import {
   finishReceiptForPayment,
-  ledgerIdFromPaymentRpc,
   prepareReceiptIntentFromFields,
 } from '@/lib/paymentReceipts/afterPayment';
+import {
+  guardDepositPaymentAmount,
+  isClientDepositMethod,
+  ledgerIdFromDepositOrPaymentRpc,
+  recordPaymentMaybeFromDeposit,
+} from '@/lib/ownerDeposit';
 import type { PaymentReceiptRow } from '@/lib/paymentReceipts/types';
 import { PropertyIdentityLink } from '@/components/admin/PropertyIdentityLink';
 import { pushApartmentCardOverlay } from '@/lib/apartmentCardNav';
@@ -1177,6 +1182,28 @@ export function AdminCapital({
     setPayBusy(true);
     setLastPayReceipt(null);
     setError(null);
+    let payAmountEur = amount;
+    if (isClientDepositMethod(payReceiptFields.paymentMethod)) {
+      const guard = await guardDepositPaymentAmount(supabase, Number(propertyId), amount);
+      if (!guard.ok) {
+        payBusyRef.current = false;
+        setPayBusy(false);
+        if (guard.reason === 'exceeds') {
+          setPayAmount(guard.balanceEur.toFixed(2));
+          setError(
+            t('receipt.depositExceedsBalance', {
+              amount: formatEur(guard.balanceEur, locale),
+            }),
+          );
+        } else if (guard.reason === 'empty') {
+          setError(t('receipt.depositBalanceEmpty'));
+        } else {
+          setError(t('receipt.depositBalanceUnavailable'));
+        }
+        return;
+      }
+      payAmountEur = guard.amountEur;
+    }
     const idem = payKeyRef.current;
     const intentErr = await prepareReceiptIntentFromFields(supabase, idem, payReceiptFields);
     if (intentErr) {
@@ -1190,11 +1217,13 @@ export function AdminCapital({
       );
       return;
     }
-    const { data: payData, error: rpcErr } = await supabase.rpc('record_capital_repair_payment', {
-      p_property_id: Number(propertyId),
-      p_amount_eur: amount,
-      p_note: payNote.trim() || null,
-      p_idempotency_key: idem,
+    const { data: payData, error: rpcErr } = await recordPaymentMaybeFromDeposit(supabase, {
+      paymentMethod: payReceiptFields.paymentMethod,
+      module: 'capital_repair',
+      propertyId: Number(propertyId),
+      amountEur: payAmountEur,
+      note: payNote.trim() || null,
+      idempotencyKey: idem,
     });
     if (rpcErr) {
       payBusyRef.current = false;
@@ -1202,8 +1231,8 @@ export function AdminCapital({
       rpcFail(rpcErr.message);
       return;
     }
-    const ledgerId = ledgerIdFromPaymentRpc(payData);
-    const amountLabel = formatEur(amount, locale);
+    const ledgerId = ledgerIdFromDepositOrPaymentRpc(payData);
+    const amountLabel = formatEur(payAmountEur, locale);
     setLastPayAmountLabel(amountLabel);
     const finished = await finishReceiptForPayment(supabase, 'capital_repair', ledgerId);
     setLastPayReceipt(finished.receipt);
@@ -1225,7 +1254,7 @@ export function AdminCapital({
           eventKey: 'capital_repair_payment_recorded',
           propertyId: Number(propertyId),
           entityId: `cr_pay:${propertyId}:${amount}`,
-          payload: { amount_eur: amount },
+          payload: { amount_eur: payAmountEur },
         })
       )
       .catch(() => undefined);
@@ -2167,6 +2196,12 @@ export function AdminCapital({
                 onChange={setPayReceiptFields}
                 fieldClass={fieldClass}
                 defaultPayerHint={payPopupProperty?.owner_name ?? undefined}
+                depositPay={{
+                  supabase,
+                  propertyId: payPopupId === '' ? '' : Number(payPopupId),
+                  amount: payAmount,
+                  onAmountChange: setPayAmount,
+                }}
               />
               <AdminPrimaryButton type="submit" disabled={payBusy || payPopupId === ''}>
                 {payBusy ? t('receipt.forming') : t('admin.recordPayment')}
@@ -2405,6 +2440,12 @@ export function AdminCapital({
                 onChange={setPayReceiptFields}
                 fieldClass={fieldClass}
                 defaultPayerHint={selected?.owner_name ?? undefined}
+                depositPay={{
+                  supabase,
+                  propertyId: propertyId === '' ? '' : Number(propertyId),
+                  amount: payAmount,
+                  onAmountChange: setPayAmount,
+                }}
               />
               <AdminPrimaryButton type="submit" disabled={payBusy}>
                 {payBusy ? t('receipt.forming') : t('admin.recordPayment')}

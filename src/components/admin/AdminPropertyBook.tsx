@@ -24,6 +24,7 @@ import {
   type PropertyBookListFilters,
   type PropertyBookListRow,
 } from '@/lib/propertyBookAdmin';
+import { resolveBookInviteRowState } from '@/lib/propertyBookInviteStatus';
 function bookRowReviewRequired(row: PropertyBookListRow): boolean {
   return (
     row.book_review_required === true ||
@@ -210,6 +211,9 @@ type OwnerForm = {
   ideal_parts_percent: string;
   /** Owner attested cabinet data (not edited in Book form). */
   owner_data_confirmed_at?: string | null;
+  /** Cabinet access for this apartment link (from Book owner row). */
+  voting_eligible?: boolean;
+  cabinet_access_revoked?: boolean;
 };
 
 const approveWarnFieldClass =
@@ -259,6 +263,9 @@ function mapOwnerFromRpc(o: Record<string, unknown>): OwnerForm {
       o.owner_data_confirmed_at != null && String(o.owner_data_confirmed_at).trim()
         ? String(o.owner_data_confirmed_at)
         : null,
+    voting_eligible: Boolean(o.voting_eligible),
+    cabinet_access_revoked:
+      o.cabinet_access_revoked_at != null && String(o.cabinet_access_revoked_at).trim() !== '',
   };
 }
 
@@ -410,6 +417,16 @@ function formatBookAreaDisplay(raw: string, locale: string, sqmLabel: string, em
   if (!Number.isFinite(n)) return `${raw.trim()} ${sqmLabel}`;
   const formatted = formatAreaSqm(n, locale);
   return formatted != null ? `${formatted} ${sqmLabel}` : `${raw.trim()} ${sqmLabel}`;
+}
+
+/** Ideal-parts area (м²) = object area − living area. Null when inputs are incomplete or invalid. */
+function idealPartsAreaFromBook(areaRaw: string, livingRaw: string): number | null {
+  if (!String(areaRaw).trim() || !String(livingRaw).trim()) return null;
+  const area = Number(String(areaRaw).trim().replace(/\s/g, '').replace(',', '.'));
+  const living = Number(String(livingRaw).trim().replace(/\s/g, '').replace(',', '.'));
+  if (!Number.isFinite(area) || !Number.isFinite(living)) return null;
+  if (living < 0 || area < 0 || living > area + 1e-9) return null;
+  return Math.round((area - living) * 100) / 100;
 }
 
 export function AdminPropertyBook({
@@ -1068,12 +1085,12 @@ export function AdminPropertyBook({
       ? latestInviteForOwner(registryPeopleId, owner.email)
       : invites.find((inv) => inv.registry_people_id === registryPeopleId) ?? null;
     // Pending invite: reuse resend path — do not create a parallel invite/email.
-    if (existing?.status === 'pending') {
-      await resendOwnerInvite(existing.id);
+    if (owner && resolveBookInviteRowState(owner, existing).kind === 'access_active') {
+      setError(t('admin.bookInviteAccessActive'));
       return;
     }
-    if (existing?.status === 'accepted') {
-      setError(t('admin.bookInviteAccessActive'));
+    if (existing?.status === 'pending') {
+      await resendOwnerInvite(existing.id);
       return;
     }
     setInviteOwnerId(registryPeopleId);
@@ -1675,7 +1692,11 @@ export function AdminPropertyBook({
           ],
         });
         setSuccess(
-          postIssues.length === 0 ? t('admin.bookSavedReady') : t('admin.bookSaved'),
+          cardApproved
+            ? t('admin.bookSaved')
+            : postIssues.length === 0
+              ? t('admin.bookSavedReady')
+              : t('admin.bookSaved'),
         );
         setFieldErrors({});
         setCardEditing(false);
@@ -3134,6 +3155,24 @@ export function AdminPropertyBook({
                               ) : null}
                             </div>
                           </label>
+                          <div className="flex min-w-0 flex-col gap-1 border-b border-border py-3 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+                            <span className="shrink-0 text-secondary sm:max-w-[55%]">
+                              {t('admin.bookIdealPartsArea')}
+                              <span className="mt-0.5 block text-[11px] font-normal text-muted">
+                                {t('admin.bookIdealPartsAreaHint')}
+                              </span>
+                            </span>
+                            <div className="min-w-0 sm:max-w-[45%] sm:text-right">
+                              <span className="whitespace-nowrap font-medium tabular-nums text-foreground">
+                                {(() => {
+                                  const idealArea = idealPartsAreaFromBook(areaSqm, livingAreaSqm);
+                                  if (idealArea == null) return t('book.notSpecified');
+                                  const formatted = formatAreaSqm(idealArea, locale);
+                                  return `${formatted ?? idealArea}\u00a0${t('common.sqm')}`;
+                                })()}
+                              </span>
+                            </div>
+                          </div>
                           <label className="flex min-w-0 flex-col gap-1 border-b border-border py-3 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-6">
                             <span className="shrink-0 text-secondary sm:max-w-[55%]">
                               {t('admin.bookIdealParts')}
@@ -3164,7 +3203,7 @@ export function AdminPropertyBook({
                               ) : null}
                             </div>
                           </label>
-                          <label className="flex min-w-0 flex-col gap-1 border-b border-border py-3 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+                          <label className="flex min-w-0 flex-col gap-1 py-3 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-6">
                             <span className="shrink-0 text-secondary sm:max-w-[55%]">
                               {t('admin.bookIdealSource')}
                             </span>
@@ -3173,18 +3212,6 @@ export function AdminPropertyBook({
                                 className={adminFieldClass}
                                 value={idealPartsSource}
                                 onChange={(e) => setIdealPartsSource(e.target.value)}
-                              />
-                            </div>
-                          </label>
-                          <label className="flex min-w-0 flex-col gap-1 py-3 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-                            <span className="shrink-0 text-secondary sm:max-w-[55%]">
-                              {t('admin.bookIdealNote')}
-                            </span>
-                            <div className="min-w-0 w-full sm:max-w-[45%] sm:text-right">
-                              <input
-                                className={adminFieldClass}
-                                value={idealPartsNote}
-                                onChange={(e) => setIdealPartsNote(e.target.value)}
                               />
                             </div>
                           </label>
@@ -3255,6 +3282,20 @@ export function AdminPropertyBook({
                       valueClassName={livingAreaSqm.trim() ? 'whitespace-nowrap' : ''}
                     />
                     <AdminInfoRow
+                      label={t('admin.bookIdealPartsArea')}
+                      value={(() => {
+                        const idealArea = idealPartsAreaFromBook(areaSqm, livingAreaSqm);
+                        if (idealArea == null) return t('book.notSpecified');
+                        const formatted = formatAreaSqm(idealArea, locale);
+                        return `${formatted ?? idealArea}\u00a0${t('common.sqm')}`;
+                      })()}
+                      valueClassName={
+                        idealPartsAreaFromBook(areaSqm, livingAreaSqm) != null
+                          ? 'whitespace-nowrap'
+                          : ''
+                      }
+                    />
+                    <AdminInfoRow
                       label={t('admin.bookIdealParts')}
                       value={
                         idealParts.trim()
@@ -3269,10 +3310,6 @@ export function AdminPropertyBook({
                     <AdminInfoRow
                       label={t('admin.bookIdealSource')}
                       value={displayValue(idealPartsSource, t('admin.bookNotSpecifiedMasc'))}
-                    />
-                    <AdminInfoRow
-                      label={t('admin.bookIdealNote')}
-                      value={displayValue(idealPartsNote, t('book.notSpecified'))}
                     />
                   </div>
                 </div>
@@ -4143,9 +4180,14 @@ export function AdminPropertyBook({
                         .join(' ');
                       const title = nameParts || email || t('book.notSpecified');
                       const latest = latestInviteForOwner(o.id!, email);
-                      const accessActive = latest?.status === 'accepted';
+                      const rowState = resolveBookInviteRowState(o, latest);
+                      const accessActive = rowState.kind === 'access_active';
+                      const pendingInvite =
+                        rowState.kind === 'pending' ? rowState.invite : null;
                       const selected = inviteOwnerId === o.id;
-                      const mailLabel = inviteMailStatusLabel(latest?.delivery_status);
+                      const mailLabel = inviteMailStatusLabel(
+                        pendingInvite?.delivery_status ?? latest?.delivery_status,
+                      );
                       return (
                         <li
                           key={o.id!}
@@ -4154,6 +4196,7 @@ export function AdminPropertyBook({
                           }`}
                           data-book-invite-owner={o.id!}
                           data-book-mail-ready={mailOn ? '1' : '0'}
+                          data-book-invite-state={rowState.kind}
                         >
                           <div className="min-w-0">
                             <p
@@ -4176,47 +4219,64 @@ export function AdminPropertyBook({
                                 label={t('admin.bookInviteAccessActive')}
                                 tone="success"
                               />
-                            ) : (
+                            ) : rowState.kind === 'pending' ? (
                               <>
-                                {latest ? (
+                                <StatusBadge
+                                  label={t('admin.bookInviteStatus_pending')}
+                                  tone="info"
+                                />
+                                {rowState.wasRevoked ? (
                                   <StatusBadge
-                                    label={t(
-                                      `admin.bookInviteStatus_${latest.status}` as 'admin.bookInviteStatus_pending',
-                                    )}
-                                    tone={
-                                      latest.status === 'revoked' || latest.status === 'expired'
-                                        ? 'warning'
-                                        : 'info'
-                                    }
+                                    label={t('admin.bookInviteAccessRevoked')}
+                                    tone="warning"
                                   />
-                                ) : (
-                                  <StatusBadge
-                                    label={t('admin.bookInviteNotSent')}
-                                    tone="neutral"
-                                  />
-                                )}
+                                ) : null}
                                 {mailLabel ? (
                                   <StatusBadge
                                     label={mailLabel}
                                     tone={
-                                      /ошибк|error|грешк/i.test(mailLabel)
+                                      /не отправил|failed|error|грешк/i.test(mailLabel)
                                         ? 'danger'
-                                        : /очеред|queue|опашк/i.test(mailLabel)
+                                        : /ещё не ушл|not sent yet|още не е изпратен/i.test(
+                                              mailLabel,
+                                            )
                                           ? 'info'
                                           : 'success'
                                     }
                                   />
                                 ) : null}
                               </>
+                            ) : rowState.kind === 'access_revoked' ? (
+                              <StatusBadge
+                                label={t('admin.bookInviteAccessRevoked')}
+                                tone="warning"
+                              />
+                            ) : rowState.kind === 'invite' ? (
+                              <StatusBadge
+                                label={t(
+                                  `admin.bookInviteStatus_${rowState.status}` as 'admin.bookInviteStatus_pending',
+                                )}
+                                tone={
+                                  rowState.status === 'revoked' || rowState.status === 'expired'
+                                    ? 'warning'
+                                    : rowState.status === 'accepted'
+                                      ? 'info'
+                                      : 'info'
+                                }
+                              />
+                            ) : (
+                              <StatusBadge
+                                label={t('admin.bookInviteNotSent')}
+                                tone="neutral"
+                              />
                             )}
-                            {!cardApproved ? null : accessActive ? null : !email ? null : latest?.status ===
-                              'pending' ? (
+                            {!cardApproved ? null : accessActive ? null : !email ? null : pendingInvite ? (
                               <>
                                 <AdminSecondaryButton
                                   type="button"
                                   className="min-h-9 px-3 text-sm"
                                   disabled={busy}
-                                  onClick={() => void resendOwnerInvite(latest.id)}
+                                  onClick={() => void resendOwnerInvite(pendingInvite.id)}
                                 >
                                   {resendActionLabel}
                                 </AdminSecondaryButton>
@@ -4230,13 +4290,18 @@ export function AdminPropertyBook({
                                       try {
                                         const { error: rpcErr } = await supabase.rpc(
                                           'admin_revoke_property_invite',
-                                          { p_invite_id: latest.id },
+                                          { p_invite_id: pendingInvite.id },
                                         );
                                         if (rpcErr) throw rpcErr;
-                                        await emailCoreCancelPb1InviteOutbox(supabase, latest.id);
+                                        await emailCoreCancelPb1InviteOutbox(
+                                          supabase,
+                                          pendingInvite.id,
+                                        );
                                         setInvites((prev) =>
                                           prev.map((x) =>
-                                            x.id === latest.id ? { ...x, status: 'revoked' } : x,
+                                            x.id === pendingInvite.id
+                                              ? { ...x, status: 'revoked' }
+                                              : x,
                                           ),
                                         );
                                       } catch (e: unknown) {
@@ -4257,9 +4322,14 @@ export function AdminPropertyBook({
                                 disabled={busy}
                                 onClick={() => void createOwnerInvite(o.id!)}
                               >
-                                {latest?.status === 'expired' || latest?.status === 'revoked'
+                                {rowState.kind === 'invite' &&
+                                (rowState.status === 'expired' ||
+                                  rowState.status === 'revoked' ||
+                                  rowState.status === 'accepted')
                                   ? resendActionLabel
-                                  : primaryActionLabel}
+                                  : rowState.kind === 'access_revoked'
+                                    ? resendActionLabel
+                                    : primaryActionLabel}
                               </AdminSecondaryButton>
                             )}
                           </div>

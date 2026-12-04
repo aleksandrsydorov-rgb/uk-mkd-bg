@@ -1,4 +1,5 @@
 import { REGISTRY_PDF_ROWS_PER_CHUNK } from '@/lib/registry';
+import { platformDownloadFileName } from '@/lib/platformDownloadFileName';
 
 /**
  * Fast layout height for page fitting — DOM scrollHeight, not html2canvas.
@@ -160,7 +161,7 @@ export async function downloadHtmlAsPdf(
   if (!pdf) {
     throw new Error('PDF render produced no pages');
   }
-  pdf.save(filename);
+  pdf.save(platformDownloadFileName(filename));
 }
 
 /** Build a real PDF Blob from frozen HTML (browser). */

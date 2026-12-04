@@ -54,7 +54,8 @@ export function AdminPageHeader({
   secondary,
   action,
 }: {
-  title: string;
+  /** Omit when the workplace sticky header already shows the section name. */
+  title?: string;
   secondary?: string;
   action?: ReactNode;
 }) {

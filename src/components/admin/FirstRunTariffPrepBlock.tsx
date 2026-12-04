@@ -192,7 +192,6 @@ function buildPrepItem(
       throw new Error(t('admin.tcErrRate'));
     }
     if (!utility.basis_reference.trim()) throw new Error(t('admin.tcErrSupplierRef'));
-    if (!utility.basis_note.trim()) throw new Error(t('admin.tcErrBasisNote'));
     return {
       package_30: package30,
       day,
@@ -777,7 +776,6 @@ export const FirstRunTariffPrepBlock = forwardRef<
                     markDirty();
                     setUtility({ ...utility, basis_note: e.target.value });
                   }}
-                  required
                 />
                 <span className={styles.hint}>{t('admin.tcBasisNoteHintUtility')}</span>
               </label>

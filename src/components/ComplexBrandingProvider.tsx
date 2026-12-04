@@ -19,6 +19,7 @@ import {
   resolveComplexLogoHref,
   type ComplexBrandingSnapshot,
 } from '@/lib/complexBranding';
+import { setPlatformDownloadComplexName } from '@/lib/platformDownloadFileName';
 
 type ComplexBrandingContextValue = {
   complexName: string;
@@ -54,6 +55,7 @@ export function ComplexBrandingProvider({
   const applySnapshot = useCallback(
     async (next: ComplexBrandingSnapshot) => {
       setSnapshot(next);
+      setPlatformDownloadComplexName(next.complexName);
       const href = await resolveComplexLogoHref(supabase, next.logoPath);
       setLogoHref(href);
       setLogoDataUrlCache(null);

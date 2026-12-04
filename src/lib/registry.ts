@@ -2,6 +2,7 @@ import {
   comparePropertyIdentityOrder,
   type PropertyIdentityFields,
 } from '@/lib/propertyIdentity';
+import { platformDownloadFileName } from '@/lib/platformDownloadFileName';
 
 export type OccupantKind = 'owner' | 'tenant' | 'user';
 export type PetSpecies = 'dog' | 'cat' | 'other';
@@ -65,7 +66,7 @@ export function downloadCsv(filename: string, rows: string[][]) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = platformDownloadFileName(filename);
   a.click();
   URL.revokeObjectURL(url);
 }

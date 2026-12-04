@@ -54,8 +54,16 @@ describe('electricityMetersRegister', () => {
         installedAt: null,
         apartmentNumber: '2',
         sectionCode: 'Б',
+        billingSubject: null,
+        billingSubjectConfirmed: false,
       }),
     ]);
+    expect(rows.find((r) => r.meterId === 'e-1')).toEqual(
+      expect.objectContaining({
+        billingSubject: 'natural',
+        billingSubjectConfirmed: false,
+      }),
+    );
     expect(rows.filter((r) => r.propertyId === 2).map((r) => r.meterId)).toEqual(['e-2a', 'e-2b']);
     expect(rows.find((r) => r.meterId === 'e-1')?.meterNumber).toBe('00100');
     const stats = countElectricityMeterRegisterStats(rows);

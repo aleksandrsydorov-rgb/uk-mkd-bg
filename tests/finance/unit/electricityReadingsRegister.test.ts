@@ -112,7 +112,8 @@ describe('electricityReadingsRegister', () => {
   });
 
   it('flags multi-meter submit as ambiguous for current API', () => {
-    expect(electricitySubmitMeterAmbiguous([{ id: 'a' }, { id: 'b' }], 'a')).toBe(true);
+    expect(electricitySubmitMeterAmbiguous([{ id: 'a' }, { id: 'b' }], '')).toBe(true);
+    expect(electricitySubmitMeterAmbiguous([{ id: 'a' }, { id: 'b' }], 'a')).toBe(false);
     expect(electricitySubmitMeterAmbiguous([{ id: 'a' }], 'a')).toBe(false);
   });
 });

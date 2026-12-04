@@ -102,7 +102,7 @@ export function AdminMeetingInvitationDispatch({
   onError: (msg: string | null) => void;
 }) {
   const [ready, setReady] = useState<InvitationDispatchReady | null>(null);
-  const [postPlace, setPostPlace] = useState('Табло на входа');
+  const [postPlace, setPostPlace] = useState(() => t('docs.mcPostPlaceDefault'));
   const [localBusy, setLocalBusy] = useState(false);
   const [dispatchResult, setDispatchResult] = useState<string | null>(null);
 

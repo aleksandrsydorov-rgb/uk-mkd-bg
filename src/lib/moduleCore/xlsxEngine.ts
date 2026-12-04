@@ -4,6 +4,7 @@ import type {
   ImportPreviewRow,
   ModuleXlsxSchema,
 } from '@/lib/moduleCore/types';
+import { platformDownloadFileName } from '@/lib/platformDownloadFileName';
 
 export const DEFAULT_XLSX_MAX_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_XLSX_MAX_ROWS = 5000;
@@ -68,7 +69,9 @@ export function downloadModuleXlsxTemplate(
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`;
+  a.download = platformDownloadFileName(
+    fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`,
+  );
   a.click();
   URL.revokeObjectURL(url);
 }

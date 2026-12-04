@@ -4,6 +4,8 @@
  */
 
 import * as XLSX from 'xlsx';
+import { platformDownloadFileName } from '@/lib/platformDownloadFileName';
+
 import type { ImportPreviewResult, ImportPreviewRow, ImportRowOperation } from '@/lib/moduleCore/types';
 import { sanitizeSpreadsheetCell } from '@/lib/moduleCore/xlsxEngine';
 import {
@@ -476,7 +478,7 @@ export function downloadSupportFeeErrorReport(preview: ImportPreviewResult): voi
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'support_fee_opening_errors.xlsx';
+  a.download = platformDownloadFileName('support_fee_opening_errors.xlsx');
   a.click();
   URL.revokeObjectURL(url);
 }

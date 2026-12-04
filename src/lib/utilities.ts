@@ -258,6 +258,7 @@ export type AdminRpcErrorKey =
   | 'admin.errInternetPeriodDates'
   | 'admin.errInternetCancelTaken'
   | 'admin.errServiceLock'
+  | 'admin.errCleaningDatePast'
   | 'admin.errLegacyTariffDisabled'
   | 'admin.errCapitalDup'
   | 'admin.errIdempotency'
@@ -272,6 +273,7 @@ export type AdminRpcErrorKey =
   | 'admin.elUnknownBlock'
   | 'admin.elNotLegalBlock'
   | 'admin.elRateInvalid'
+  | 'admin.elLegalMonthChangeReasonRequired'
   | 'admin.errGeneric';
 
 /** True when utility tariff RPC reports no published tariff (fresh install / unpublished). */
@@ -333,6 +335,9 @@ export function mapAdminRpcError(message: string): AdminRpcErrorKey {
   if (msg.includes('service_lock: restricted') || msg.includes('service_lock')) {
     return 'admin.errServiceLock';
   }
+  if (msg.includes('preferred_date in the past')) {
+    return 'admin.errCleaningDatePast';
+  }
   if (isUtilityTariffUnavailableMessage(msg)) return 'admin.errNoTariff';
   if (msg.includes('legacy tariff publication disabled')) return 'admin.errLegacyTariffDisabled';
   if (msg.includes('tariff already exists') || msg.includes('already exists for this valid_from')) {
@@ -355,6 +360,9 @@ export function mapAdminRpcError(message: string): AdminRpcErrorKey {
   if (msg.includes('mixed natural and legal')) return 'admin.elMixedBlock';
   if (msg.includes('owner type cannot be determined')) return 'admin.elUnknownBlock';
   if (msg.includes('legal-entity calculation does not apply')) return 'admin.elNotLegalBlock';
+  if (msg.includes('meter billing_subject is not legal')) return 'admin.elNotLegalBlock';
+  if (msg.includes('correction reason required')) return 'admin.elLegalMonthChangeReasonRequired';
+  if (msg.includes('rates unchanged')) return 'admin.elRateInvalid';
   if (msg.includes('rate precision') || msg.includes('rate is required') || msg.includes('rate cannot be negative')) {
     return 'admin.elRateInvalid';
   }

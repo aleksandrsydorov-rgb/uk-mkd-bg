@@ -29,6 +29,8 @@ import {
   supportFeeHasCurrentTariff,
   supportFeePlannedApplicationYear,
   supportFeePublishValidFrom,
+  tariffHasMultiComponentRates,
+  tariffShowsDualSubject,
   validateCapitalRepairPublishInput,
   validateSupportFeePublishInput,
   type CapitalRepairPublishIntent,
@@ -43,6 +45,7 @@ import {
   TARIFF_KEYS,
 } from '@/lib/tariffs';
 import { tariffKeysForModules, type FirstRunTariffKey } from '@/lib/firstRun';
+import { canApproveElectricityLegalMonth } from '@/lib/electricity';
 import {
   AdminPageHeader,
   AdminCard,
@@ -178,6 +181,167 @@ function basisLabel(basis: string | null, t: (key: string) => string) {
   return basis || '—';
 }
 
+function TariffRateLine({
+  label,
+  value,
+}: {
+  label: string;
+  value: ReactNode;
+}) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 border-b border-border py-2.5">
+      <span className="text-sm text-secondary">{label}</span>
+      <span className="min-w-0 text-right text-sm font-semibold tabular-nums tracking-tight text-foreground">
+        {value}
+      </span>
+    </div>
+  );
+}
+
+function formatSubjectRateValue(
+  rates: Record<string, number> | null | undefined,
+  key: string,
+  locale: string,
+  empty: boolean,
+  unitLabel?: string,
+): string {
+  if (empty || !rates || rates[key] == null || Number.isNaN(Number(rates[key]))) {
+    return '—';
+  }
+  const formatted = formatTariffRate(rates[key], locale);
+  return unitLabel ? `${formatted} ${unitLabel}` : formatted;
+}
+
+function CurrentTariffRatesBlock({
+  row,
+  locale,
+  t,
+  hasCurrent,
+}: {
+  row: TariffListRow;
+  locale: string;
+  t: (key: string) => string;
+  hasCurrent: boolean;
+}) {
+  const multi = tariffHasMultiComponentRates(row.component_keys);
+  const dual = tariffShowsDualSubject(row.tariff_key);
+  const unitLabel =
+    hasCurrent && !multi ? unitSuffix(row, t) : undefined;
+
+  if (dual) {
+    const naturalRates = row.current_rates;
+    const legalRates = row.current_rates_legal ?? row.current_rates;
+    const rateKey = row.component_keys[0] ?? 'base';
+    return (
+      <div className="space-y-0">
+        <TariffRateLine
+          label={`${t('admin.tcRateLabel')} · ${t('admin.tcSubjectNatural')}`}
+          value={formatSubjectRateValue(naturalRates, rateKey, locale, !hasCurrent, unitLabel)}
+        />
+        <TariffRateLine
+          label={`${t('admin.tcRateLabel')} · ${t('admin.tcSubjectLegal')}`}
+          value={formatSubjectRateValue(legalRates, rateKey, locale, !hasCurrent, unitLabel)}
+        />
+      </div>
+    );
+  }
+
+  if (multi) {
+    const lines: ReactNode[] = [];
+    const elNatural =
+      row.tariff_key === 'electricity' ? ` · ${t('admin.tcSubjectNatural')}` : '';
+    if (row.component_keys.includes('package_30')) {
+      lines.push(
+        <TariffRateLine
+          key="package_30"
+          label={t('admin.internetTariffPackage30')}
+          value={formatSubjectRateValue(row.current_rates, 'package_30', locale, !hasCurrent)}
+        />,
+      );
+    }
+    if (row.component_keys.includes('day')) {
+      lines.push(
+        <TariffRateLine
+          key="day"
+          label={
+            row.component_keys.includes('package_30')
+              ? t('admin.internetTariffDay24')
+              : `${t('admin.tcCompDay')}${elNatural}`
+          }
+          value={formatSubjectRateValue(row.current_rates, 'day', locale, !hasCurrent)}
+        />,
+      );
+    }
+    if (row.component_keys.includes('night')) {
+      lines.push(
+        <TariffRateLine
+          key="night"
+          label={`${t('admin.tcCompNight')}${elNatural}`}
+          value={formatSubjectRateValue(row.current_rates, 'night', locale, !hasCurrent)}
+        />,
+      );
+    }
+    if (row.component_keys.includes('month') && !row.component_keys.includes('day')) {
+      lines.push(
+        <TariffRateLine
+          key="month"
+          label={t('admin.tcCompMonth')}
+          value={formatSubjectRateValue(row.current_rates, 'month', locale, !hasCurrent)}
+        />,
+      );
+    }
+    return <div className="space-y-0">{lines}</div>;
+  }
+
+  const rateKey = row.component_keys[0] ?? 'base';
+  return (
+    <TariffRateLine
+      label={t('admin.tcRateLabel')}
+      value={formatSubjectRateValue(row.current_rates, rateKey, locale, !hasCurrent, unitLabel)}
+    />
+  );
+}
+
+/** Meeting decision from system list, or free-text basis when the decision is outside the app. */
+function resolveOwnersMeetingBasis(form: {
+  basis_mode: 'general_meeting' | 'external_decision';
+  decision_id: string;
+  basis_reference: string;
+}): {
+  basis_type: 'general_meeting' | 'external_decision';
+  decision_id: string | null;
+  basis_reference: string | null;
+  errorKey?: string;
+} {
+  const decisionId = form.decision_id.trim();
+  const reference = form.basis_reference.trim();
+  if (form.basis_mode === 'external_decision') {
+    if (!reference) return { basis_type: 'external_decision', decision_id: null, basis_reference: null, errorKey: 'admin.tcErrBasisReference' };
+    return { basis_type: 'external_decision', decision_id: null, basis_reference: reference };
+  }
+  // general_meeting: prefer linked decision; otherwise text for out-of-system decision.
+  if (decisionId) {
+    return {
+      basis_type: 'general_meeting',
+      decision_id: decisionId,
+      basis_reference: reference || null,
+    };
+  }
+  if (reference) {
+    return {
+      basis_type: 'external_decision',
+      decision_id: null,
+      basis_reference: reference,
+    };
+  }
+  return {
+    basis_type: 'general_meeting',
+    decision_id: null,
+    basis_reference: null,
+    errorKey: 'admin.tcErrDecisionOrRef',
+  };
+}
+
 function canPublishRow(row: TariffListRow, canSupport: boolean, canUtility: boolean): boolean {
   if (row.tariff_key === 'support_fee' || row.tariff_key === 'capital_repair') return canSupport;
   if (row.tariff_key === 'water' || row.tariff_key === 'electricity' || row.tariff_key === 'internet') {
@@ -245,6 +409,20 @@ export function AdminTariffs({
   const [rows, setRows] = useState<TariffListRow[]>([]);
   const [historyTariffId, setHistoryTariffId] = useState<string | null>(null);
   const [history, setHistory] = useState<TariffHistoryRow[]>([]);
+  const [historySubject, setHistorySubject] = useState<'natural' | 'legal'>('natural');
+  const [elLegalHistory, setElLegalHistory] = useState<
+    {
+      id: string;
+      billing_year: number;
+      billing_month: number;
+      day_rate_eur_per_kwh: number;
+      night_rate_eur_per_kwh: number;
+      approved_at: string;
+      approved_by_email: string;
+      event_kind: string;
+      reason: string | null;
+    }[]
+  >([]);
   const [decisions, setDecisions] = useState<DecisionOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -252,9 +430,24 @@ export function AdminTariffs({
   const [publishKey, setPublishKey] = useState<string | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [elLegalMonth, setElLegalMonth] = useState<{
+    billing_year: number;
+    billing_month: number;
+    day_rate_eur_per_kwh: number | null;
+    night_rate_eur_per_kwh: number | null;
+    approved_at: string | null;
+    pending_count?: number;
+  } | null>(null);
+  const [elLegalDayDraft, setElLegalDayDraft] = useState('');
+  const [elLegalNightDraft, setElLegalNightDraft] = useState('');
+  const [elLegalReasonDraft, setElLegalReasonDraft] = useState('');
+  const [elLegalEditing, setElLegalEditing] = useState(false);
+  const [elLegalBusy, setElLegalBusy] = useState(false);
+  const [elLegalNotice, setElLegalNotice] = useState<string | null>(null);
 
   const canSupport = canPublishSupportTariff(staffRole, staffActive);
   const canUtility = canPublishUtilityTariff(staffRole, staffActive);
+  const canApproveElLegalMonth = canApproveElectricityLegalMonth(staffRole, staffActive);
   const today = sofiaTodayIsoDate();
   const currentYear = sofiaCurrentYear();
   const nextYear = currentYear + 1;
@@ -303,19 +496,42 @@ export function AdminTariffs({
     setLoading(true);
     setError(null);
     try {
-      const { data, error: rpcErr } = await supabase.rpc('list_tariffs', {
-        p_module_key: null,
-        p_active_only: true,
-        p_limit: 50,
-      });
-      if (rpcErr) {
-        if (isMissingRelation(rpcErr, 'list_tariffs') || isMissingRelation(rpcErr, 'tariff_catalog')) {
+      const [tariffsRes, legalMonthRes] = await Promise.all([
+        supabase.rpc('list_tariffs', {
+          p_module_key: null,
+          p_active_only: true,
+          p_limit: 50,
+        }),
+        supabase.rpc('admin_get_electricity_legal_month_rate'),
+      ]);
+      if (tariffsRes.error) {
+        if (
+          isMissingRelation(tariffsRes.error, 'list_tariffs') ||
+          isMissingRelation(tariffsRes.error, 'tariff_catalog')
+        ) {
           setRows([]);
           return;
         }
-        throw rpcErr;
+        throw tariffsRes.error;
       }
-      setRows(((data as Record<string, unknown>[] | null) ?? []).map(normalizeTariffListRow));
+      setRows(
+        ((tariffsRes.data as Record<string, unknown>[] | null) ?? []).map(normalizeTariffListRow),
+      );
+      if (!legalMonthRes.error && legalMonthRes.data?.[0]) {
+        const row = legalMonthRes.data[0];
+        setElLegalMonth({
+          billing_year: row.billing_year,
+          billing_month: row.billing_month,
+          day_rate_eur_per_kwh: row.day_rate_eur_per_kwh,
+          night_rate_eur_per_kwh: row.night_rate_eur_per_kwh,
+          approved_at: row.approved_at,
+          pending_count: row.pending_count,
+        });
+        if (row.day_rate_eur_per_kwh == null) setElLegalDayDraft('');
+        if (row.night_rate_eur_per_kwh == null) setElLegalNightDraft('');
+      } else {
+        setElLegalMonth(null);
+      }
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
       setRows([]);
@@ -347,6 +563,32 @@ export function AdminTariffs({
     [supabase, t],
   );
 
+  const loadElLegalHistory = useCallback(async () => {
+    setError(null);
+    try {
+      const { data, error: rpcErr } = await supabase.rpc('admin_list_electricity_legal_month_rates', {
+        p_limit: 50,
+      });
+      if (rpcErr) throw rpcErr;
+      setElLegalHistory(
+        (data ?? []).map((row) => ({
+          id: row.id,
+          billing_year: row.billing_year,
+          billing_month: row.billing_month,
+          day_rate_eur_per_kwh: Number(row.day_rate_eur_per_kwh),
+          night_rate_eur_per_kwh: Number(row.night_rate_eur_per_kwh),
+          approved_at: row.approved_at,
+          approved_by_email: row.approved_by_email,
+          event_kind: row.event_kind ?? 'approve',
+          reason: row.reason ?? null,
+        })),
+      );
+    } catch (e: unknown) {
+      setError(ownerVisibleError(e, t('admin.errGeneric')));
+      setElLegalHistory([]);
+    }
+  }, [supabase, t]);
+
   useEffect(() => {
     void load();
   }, [load]);
@@ -370,8 +612,13 @@ export function AdminTariffs({
 
   useEffect(() => {
     if (panelTab !== 'history' || !historyTariffId) return;
+    const tariffKey = rows.find((r) => r.tariff_id === historyTariffId)?.tariff_key;
+    if (tariffKey === 'electricity' && historySubject === 'legal') {
+      void loadElLegalHistory();
+      return;
+    }
     void loadHistory(historyTariffId);
-  }, [panelTab, historyTariffId, loadHistory]);
+  }, [panelTab, historyTariffId, historySubject, loadHistory, loadElLegalHistory, rows]);
 
   const allowedTariffKeys = useMemo(() => {
     // Explicit map from admin page: only installed modules. Omitted prop → show all known keys.
@@ -436,12 +683,13 @@ export function AdminTariffs({
         todayIso: today,
       });
       if (!validation.ok) throw new Error(t(validation.errorKey));
-      if (!supportForm.basis_note.trim()) throw new Error(t('admin.tcErrBasisNote'));
       if (!supportForm.basis_date) throw new Error(t('admin.tcErrBasisDate'));
+      const basis = resolveOwnersMeetingBasis(supportForm);
+      if (basis.errorKey) throw new Error(t(basis.errorKey));
       const { error: rpcErr } = await supabase.rpc('publish_tariff_version', {
         p_tariff_id: tariff.tariff_id,
         p_rates: { natural: { base: rate }, legal: { base: rateLegal } },
-        p_basis_type: supportForm.basis_mode,
+        p_basis_type: basis.basis_type,
         p_basis_note: supportForm.basis_note.trim(),
         p_idempotency_key: crypto.randomUUID(),
         p_application_year: year,
@@ -450,19 +698,13 @@ export function AdminTariffs({
           applicationYear: year,
           amendValidFrom: supportForm.amend_valid_from,
         }),
-        p_basis_reference:
-          supportForm.basis_mode === 'external_decision'
-            ? supportForm.basis_reference.trim() || null
-            : null,
+        p_basis_reference: basis.basis_reference,
         p_basis_date: supportForm.basis_date,
-        p_decision_id:
-          supportForm.basis_mode === 'general_meeting' && supportForm.decision_id
-            ? supportForm.decision_id
-            : null,
+        p_decision_id: basis.decision_id,
       });
       if (rpcErr) throw rpcErr;
       setPublishKey(null);
-      setSupportForm((f) => ({ ...f, rate: '', rate_legal: '', basis_note: '' }));
+      setSupportForm((f) => ({ ...f, rate: '', rate_legal: '', basis_note: '', basis_reference: '', decision_id: '' }));
       await load();
     } catch (err: unknown) {
       setError(ownerVisibleError(err, t('admin.errGeneric')));
@@ -490,12 +732,13 @@ export function AdminTariffs({
         todayIso: today,
       });
       if (!validation.ok) throw new Error(t(validation.errorKey));
-      if (!supportForm.basis_note.trim()) throw new Error(t('admin.tcErrBasisNote'));
       if (!supportForm.basis_date) throw new Error(t('admin.tcErrBasisDate'));
+      const basis = resolveOwnersMeetingBasis(supportForm);
+      if (basis.errorKey) throw new Error(t(basis.errorKey));
       const { error: rpcErr } = await supabase.rpc('publish_tariff_version', {
         p_tariff_id: tariff.tariff_id,
         p_rates: { natural: { base: rate }, legal: { base: rateLegal } },
-        p_basis_type: supportForm.basis_mode,
+        p_basis_type: basis.basis_type,
         p_basis_note: supportForm.basis_note.trim(),
         p_idempotency_key: crypto.randomUUID(),
         p_application_year: year,
@@ -504,19 +747,13 @@ export function AdminTariffs({
           applicationYear: year,
           amendValidFrom: supportForm.amend_valid_from,
         }),
-        p_basis_reference:
-          supportForm.basis_mode === 'external_decision'
-            ? supportForm.basis_reference.trim() || null
-            : null,
+        p_basis_reference: basis.basis_reference,
         p_basis_date: supportForm.basis_date,
-        p_decision_id:
-          supportForm.basis_mode === 'general_meeting' && supportForm.decision_id
-            ? supportForm.decision_id
-            : null,
+        p_decision_id: basis.decision_id,
       });
       if (rpcErr) throw rpcErr;
       setPublishKey(null);
-      setSupportForm((f) => ({ ...f, rate: '', rate_legal: '', basis_note: '' }));
+      setSupportForm((f) => ({ ...f, rate: '', rate_legal: '', basis_note: '', basis_reference: '', decision_id: '' }));
       await load();
     } catch (err: unknown) {
       setError(ownerVisibleError(err, t('admin.errGeneric')));
@@ -539,7 +776,6 @@ export function AdminTariffs({
       }
       if (!waterForm.valid_from || waterForm.valid_from < today) throw new Error(t('admin.tcErrValidFrom'));
       if (!waterForm.basis_reference.trim()) throw new Error(t('admin.tcErrSupplierRef'));
-      if (!waterForm.basis_note.trim()) throw new Error(t('admin.tcErrBasisNote'));
       const { error: rpcErr } = await supabase.rpc('publish_tariff_version', {
         p_tariff_id: tariff.tariff_id,
         p_rates: { natural: { base: rate }, legal: { base: rateLegal } },
@@ -572,22 +808,17 @@ export function AdminTariffs({
     try {
       const day = Number(elForm.day);
       const night = Number(elForm.night);
-      const dayLegal = Number(elForm.day_legal.trim() || elForm.day);
-      const nightLegal = Number(elForm.night_legal.trim() || elForm.night);
-      if (
-        Number.isNaN(day) || Number.isNaN(night) || day < 0 || night < 0
-        || Number.isNaN(dayLegal) || Number.isNaN(nightLegal) || dayLegal < 0 || nightLegal < 0
-      ) {
+      if (Number.isNaN(day) || Number.isNaN(night) || day < 0 || night < 0) {
         throw new Error(t('admin.tcErrRate'));
       }
       if (!elForm.valid_from || elForm.valid_from < today) throw new Error(t('admin.tcErrValidFrom'));
       if (!elForm.basis_reference.trim()) throw new Error(t('admin.tcErrSupplierRef'));
-      if (!elForm.basis_note.trim()) throw new Error(t('admin.tcErrBasisNote'));
+      // Catalog holds natural-person rates only. Legal electricity is monthly on Readings.
       const { error: rpcErr } = await supabase.rpc('publish_tariff_version', {
         p_tariff_id: tariff.tariff_id,
         p_rates: {
           natural: { day, night },
-          legal: { day: dayLegal, night: nightLegal },
+          legal: { day, night },
         },
         p_basis_type: 'supplier_notice',
         p_basis_note: elForm.basis_note.trim(),
@@ -623,7 +854,6 @@ export function AdminTariffs({
       }
       if (!internetForm.valid_from || internetForm.valid_from < today) throw new Error(t('admin.tcErrValidFrom'));
       if (!internetForm.basis_reference.trim()) throw new Error(t('admin.tcErrSupplierRef'));
-      if (!internetForm.basis_note.trim()) throw new Error(t('admin.tcErrBasisNote'));
       const rates = { package_30: package30, day };
       const { error: assertErr } = await supabase.rpc('admin_assert_internet_rates_publishable', {
         p_rates: rates,
@@ -728,8 +958,9 @@ export function AdminTariffs({
     }));
   }
 
-  function openHistory(tariffId: string) {
+  function openHistory(tariffId: string, subject: 'natural' | 'legal' = 'natural') {
     setHistoryTariffId(tariffId);
+    setHistorySubject(subject);
     setPublishKey(null);
     selectTab('history');
   }
@@ -833,12 +1064,15 @@ export function AdminTariffs({
                 setSupportForm({
                   ...supportForm,
                   basis_mode: e.target.value as 'general_meeting' | 'external_decision',
+                  decision_id:
+                    e.target.value === 'external_decision' ? '' : supportForm.decision_id,
                 })
               }
             >
               <option value="general_meeting">{t('admin.tcBasisGm')}</option>
               <option value="external_decision">{t('admin.tcBasisExternal')}</option>
             </select>
+            <span className="text-xs text-muted">{t('admin.tcBasisModeHint')}</span>
           </label>
           {supportForm.basis_mode === 'general_meeting' ? (
             <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
@@ -847,7 +1081,6 @@ export function AdminTariffs({
                 className={adminFieldClass}
                 value={supportForm.decision_id}
                 onChange={(e) => setSupportForm({ ...supportForm, decision_id: e.target.value })}
-                required
               >
                 <option value="">{t('admin.tcDecisionPick')}</option>
                 {decisions.map((d) => (
@@ -856,18 +1089,26 @@ export function AdminTariffs({
                   </option>
                 ))}
               </select>
+              <span className="text-xs text-muted">{t('admin.tcDecisionHint')}</span>
             </label>
-          ) : (
-            <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
-              {t('admin.tcBasisReference')}
-              <input
-                className={adminFieldClass}
-                value={supportForm.basis_reference}
-                onChange={(e) => setSupportForm({ ...supportForm, basis_reference: e.target.value })}
-                required
-              />
-            </label>
-          )}
+          ) : null}
+          <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
+            {t('admin.tcBasisReference')}
+            <input
+              className={adminFieldClass}
+              value={supportForm.basis_reference}
+              onChange={(e) => setSupportForm({ ...supportForm, basis_reference: e.target.value })}
+              required={
+                supportForm.basis_mode === 'external_decision' || !supportForm.decision_id.trim()
+              }
+              placeholder={t('admin.tcBasisReferencePh')}
+            />
+            <span className="text-xs text-muted">
+              {supportForm.basis_mode === 'general_meeting'
+                ? t('admin.tcBasisReferenceHintGm')
+                : t('admin.tcBasisReferenceHintExternal')}
+            </span>
+          </label>
           <label className="grid gap-1 text-sm text-secondary">
             {t('admin.tcBasisDate')}
             <input
@@ -884,8 +1125,8 @@ export function AdminTariffs({
               className={adminFieldClass}
               value={supportForm.basis_note}
               onChange={(e) => setSupportForm({ ...supportForm, basis_note: e.target.value })}
-              required
             />
+            <span className="text-xs text-muted">{t('admin.tcBasisNoteHintAnnual')}</span>
           </label>
           <div className="flex flex-wrap gap-2 sm:col-span-2">
             <AdminPrimaryButton type="submit" disabled={busy}>
@@ -994,12 +1235,15 @@ export function AdminTariffs({
                 setSupportForm({
                   ...supportForm,
                   basis_mode: e.target.value as 'general_meeting' | 'external_decision',
+                  decision_id:
+                    e.target.value === 'external_decision' ? '' : supportForm.decision_id,
                 })
               }
             >
               <option value="general_meeting">{t('admin.tcBasisGm')}</option>
               <option value="external_decision">{t('admin.tcBasisExternal')}</option>
             </select>
+            <span className="text-xs text-muted">{t('admin.tcBasisModeHint')}</span>
           </label>
           {supportForm.basis_mode === 'general_meeting' ? (
             <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
@@ -1008,7 +1252,6 @@ export function AdminTariffs({
                 className={adminFieldClass}
                 value={supportForm.decision_id}
                 onChange={(e) => setSupportForm({ ...supportForm, decision_id: e.target.value })}
-                required
               >
                 <option value="">{t('admin.tcDecisionPick')}</option>
                 {decisions.map((d) => (
@@ -1017,18 +1260,26 @@ export function AdminTariffs({
                   </option>
                 ))}
               </select>
+              <span className="text-xs text-muted">{t('admin.tcDecisionHint')}</span>
             </label>
-          ) : (
-            <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
-              {t('admin.tcBasisReference')}
-              <input
-                className={adminFieldClass}
-                value={supportForm.basis_reference}
-                onChange={(e) => setSupportForm({ ...supportForm, basis_reference: e.target.value })}
-                required
-              />
-            </label>
-          )}
+          ) : null}
+          <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
+            {t('admin.tcBasisReference')}
+            <input
+              className={adminFieldClass}
+              value={supportForm.basis_reference}
+              onChange={(e) => setSupportForm({ ...supportForm, basis_reference: e.target.value })}
+              required={
+                supportForm.basis_mode === 'external_decision' || !supportForm.decision_id.trim()
+              }
+              placeholder={t('admin.tcBasisReferencePh')}
+            />
+            <span className="text-xs text-muted">
+              {supportForm.basis_mode === 'general_meeting'
+                ? t('admin.tcBasisReferenceHintGm')
+                : t('admin.tcBasisReferenceHintExternal')}
+            </span>
+          </label>
           <label className="grid gap-1 text-sm text-secondary">
             {t('admin.tcBasisDate')}
             <input
@@ -1045,8 +1296,8 @@ export function AdminTariffs({
               className={adminFieldClass}
               value={supportForm.basis_note}
               onChange={(e) => setSupportForm({ ...supportForm, basis_note: e.target.value })}
-              required
             />
+            <span className="text-xs text-muted">{t('admin.tcBasisNoteHintAnnual')}</span>
           </label>
           <div className="flex flex-wrap gap-2 sm:col-span-2">
             <AdminPrimaryButton type="submit" disabled={busy}>
@@ -1125,8 +1376,8 @@ export function AdminTariffs({
               className={adminFieldClass}
               value={waterForm.basis_note}
               onChange={(e) => setWaterForm({ ...waterForm, basis_note: e.target.value })}
-              required
             />
+            <span className="text-xs text-muted">{t('admin.tcBasisNoteHintUtility')}</span>
           </label>
           <div className="flex flex-wrap gap-2 sm:col-span-2">
             <AdminPrimaryButton type="submit" disabled={busy}>
@@ -1169,30 +1420,6 @@ export function AdminTariffs({
             />
           </label>
           <label className="grid gap-1 text-sm text-secondary">
-            {t('admin.tcCompDay')} · {t('admin.tcSubjectLegal')}
-            <input
-              className={adminFieldClass}
-              type="number"
-              step="0.0001"
-              min="0"
-              value={elForm.day_legal}
-              onChange={(e) => setElForm({ ...elForm, day_legal: e.target.value })}
-              placeholder={elForm.day || undefined}
-            />
-          </label>
-          <label className="grid gap-1 text-sm text-secondary">
-            {t('admin.tcCompNight')} · {t('admin.tcSubjectLegal')}
-            <input
-              className={adminFieldClass}
-              type="number"
-              step="0.0001"
-              min="0"
-              value={elForm.night_legal}
-              onChange={(e) => setElForm({ ...elForm, night_legal: e.target.value })}
-              placeholder={elForm.night || undefined}
-            />
-          </label>
-          <label className="grid gap-1 text-sm text-secondary">
             {t('admin.tcValidFrom')}
             <input
               className={adminFieldClass}
@@ -1227,8 +1454,8 @@ export function AdminTariffs({
               className={adminFieldClass}
               value={elForm.basis_note}
               onChange={(e) => setElForm({ ...elForm, basis_note: e.target.value })}
-              required
             />
+            <span className="text-xs text-muted">{t('admin.tcBasisNoteHintUtility')}</span>
           </label>
           <div className="flex flex-wrap gap-2 sm:col-span-2">
             <AdminPrimaryButton type="submit" disabled={busy}>
@@ -1307,8 +1534,8 @@ export function AdminTariffs({
               className={adminFieldClass}
               value={internetForm.basis_note}
               onChange={(e) => setInternetForm({ ...internetForm, basis_note: e.target.value })}
-              required
             />
+            <span className="text-xs text-muted">{t('admin.tcBasisNoteHintUtility')}</span>
           </label>
           <div className="flex flex-wrap gap-2 sm:col-span-2">
             <AdminPrimaryButton type="submit" disabled={busy}>
@@ -1350,6 +1577,487 @@ export function AdminTariffs({
     );
   }
 
+  function renderWaterDualWorkplace(row: TariffListRow) {
+    const hasCurrent = row.current_version_id != null;
+    const when = appliesFromLabel(row);
+    const publishable = canPublishRow(row, canSupport, canUtility);
+    const editing = publishKey === row.tariff_key;
+    const focused = focusTariffKey != null && row.tariff_key === focusTariffKey;
+    const naturalRates = row.current_rates;
+    const legalRates = row.current_rates_legal ?? row.current_rates;
+    const unitLabel = hasCurrent ? unitSuffix(row, t) : undefined;
+    const rateKey = row.component_keys[0] ?? 'base';
+
+    return (
+      <div
+        id={`tariff-card-${row.tariff_key}`}
+        tabIndex={focused ? -1 : undefined}
+        className={`space-y-4 ${focused ? 'rounded-lg outline-none ring-2 ring-accent/35' : ''}`}
+      >
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-8">
+          <div className="flex min-h-0 flex-col">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-foreground">{t('admin.tcCurrentTariff')}</h3>
+              <StatusBadge
+                label={hasCurrent ? t('admin.tcStatusCurrent') : t('admin.tcStatusMissing')}
+                tone={hasCurrent ? 'success' : 'warning'}
+              />
+            </div>
+            <div className="flex flex-1 flex-col">
+              <div className="space-y-0">
+                <TariffRateLine
+                  label={`${t('admin.tcRateLabel')} · ${t('admin.tcSubjectNatural')}`}
+                  value={formatSubjectRateValue(
+                    naturalRates,
+                    rateKey,
+                    locale,
+                    !hasCurrent,
+                    unitLabel,
+                  )}
+                />
+                <TariffRateLine
+                  label={t('admin.tcAppliesFrom')}
+                  value={when ?? t('admin.tcNoCurrentVersion')}
+                />
+              </div>
+              {scheduledHint(row)}
+              <div className="mt-auto flex flex-wrap gap-2 pt-4">
+                {publishable && !editing ? (
+                  <AdminSecondaryButton
+                    type="button"
+                    onClick={() => openPublish(row.tariff_key)}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden strokeWidth={2} />
+                    {t('admin.tcChangeRate')}
+                  </AdminSecondaryButton>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex min-h-0 flex-col">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-foreground">{t('admin.tcSubjectLegal')}</h3>
+              <span className="h-5" aria-hidden />
+            </div>
+            <div className="flex flex-1 flex-col">
+              <div className="space-y-0">
+                <TariffRateLine
+                  label={t('admin.tcRateLabel')}
+                  value={formatSubjectRateValue(
+                    legalRates,
+                    rateKey,
+                    locale,
+                    !hasCurrent,
+                    unitLabel,
+                  )}
+                />
+              </div>
+              <div className="mt-auto flex flex-wrap gap-2 pt-4">
+                {!editing ? (
+                  <AdminSecondaryButton type="button" onClick={() => openHistory(row.tariff_id)}>
+                    {t('admin.tcOpenHistory')}
+                  </AdminSecondaryButton>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {editing ? renderPublishForm(row.tariff_key) : null}
+      </div>
+    );
+  }
+
+  function renderElectricityDualWorkplace(row: TariffListRow) {
+    const hasCurrent = row.current_version_id != null;
+    const when = appliesFromLabel(row);
+    const publishable = canPublishRow(row, canSupport, canUtility);
+    const editing = publishKey === row.tariff_key;
+    const naturalRates = row.current_rates;
+    const legalApproved =
+      elLegalMonth?.day_rate_eur_per_kwh != null && elLegalMonth?.night_rate_eur_per_kwh != null;
+    const legalYear = elLegalMonth?.billing_year ?? currentYear;
+    const legalMonth = elLegalMonth?.billing_month ?? (Number(today.slice(5, 7)) || 1);
+    const monthLabel = elLegalMonth
+      ? `${String(elLegalMonth.billing_month).padStart(2, '0')}.${elLegalMonth.billing_year}`
+      : '—';
+    // Last calendar day of the legal billing month (Sofia date string YYYY-MM-DD).
+    const legalUntilIso = (() => {
+      const lastDay = new Date(Date.UTC(legalYear, legalMonth, 0)).getUTCDate();
+      return `${legalYear}-${String(legalMonth).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    })();
+    const legalUntilLabel = formatOwnerDate(legalUntilIso, locale);
+    const monthPeriodLabel =
+      monthLabel !== '—'
+        ? monthLabel
+        : `${String(legalMonth).padStart(2, '0')}.${legalYear}`;
+
+    function beginLegalEdit() {
+      setPublishKey(null);
+      setElLegalEditing(true);
+      setElLegalNotice(null);
+      setElLegalReasonDraft('');
+      setElLegalDayDraft(
+        elLegalMonth?.day_rate_eur_per_kwh != null
+          ? String(elLegalMonth.day_rate_eur_per_kwh)
+          : '',
+      );
+      setElLegalNightDraft(
+        elLegalMonth?.night_rate_eur_per_kwh != null
+          ? String(elLegalMonth.night_rate_eur_per_kwh)
+          : '',
+      );
+    }
+
+    async function approveLegalMonth() {
+      if (!canApproveElLegalMonth) return;
+      const day = Number(String(elLegalDayDraft).replace(',', '.').trim());
+      const night = Number(String(elLegalNightDraft).replace(',', '.').trim());
+      if (!Number.isFinite(day) || !Number.isFinite(night) || day < 0 || night < 0) {
+        setError(t('admin.elRateInvalid'));
+        return;
+      }
+      setElLegalBusy(true);
+      setElLegalNotice(null);
+      setError(null);
+      try {
+        const { data, error: rpcErr } = await supabase.rpc('admin_approve_electricity_legal_month_rate', {
+          p_day_rate: day,
+          p_night_rate: night,
+        });
+        if (rpcErr) throw rpcErr;
+        const charged = data?.[0]?.charged_count ?? 0;
+        setElLegalNotice(
+          `${t('admin.elLegalMonthApproved')}. ${t('admin.elLegalMonthCharged').replace('{count}', String(charged))}`,
+        );
+        setElLegalEditing(false);
+        await load();
+      } catch (err: unknown) {
+        setError(ownerVisibleError(err, t('admin.errGeneric')));
+      } finally {
+        setElLegalBusy(false);
+      }
+    }
+
+    async function correctLegalMonth() {
+      if (!canApproveElLegalMonth) return;
+      const day = Number(String(elLegalDayDraft).replace(',', '.').trim());
+      const night = Number(String(elLegalNightDraft).replace(',', '.').trim());
+      const reason = elLegalReasonDraft.trim();
+      if (!Number.isFinite(day) || !Number.isFinite(night) || day < 0 || night < 0) {
+        setError(t('admin.elRateInvalid'));
+        return;
+      }
+      if (!reason) {
+        setError(t('admin.elLegalMonthChangeReasonRequired'));
+        return;
+      }
+      setElLegalBusy(true);
+      setElLegalNotice(null);
+      setError(null);
+      try {
+        const { data, error: rpcErr } = await supabase.rpc(
+          'admin_correct_electricity_legal_month_rate',
+          {
+            p_day_rate: day,
+            p_night_rate: night,
+            p_reason: reason,
+          },
+        );
+        if (rpcErr) throw rpcErr;
+        const charged = data?.[0]?.charged_count ?? 0;
+        setElLegalNotice(
+          `${t('admin.elLegalMonthCorrected')}. ${t('admin.elLegalMonthCharged').replace('{count}', String(charged))}`,
+        );
+        setElLegalEditing(false);
+        setElLegalReasonDraft('');
+        await load();
+        if (panelTab === 'history' && historySubject === 'legal') {
+          await loadElLegalHistory();
+        }
+      } catch (err: unknown) {
+        setError(ownerVisibleError(err, t('admin.errGeneric')));
+      } finally {
+        setElLegalBusy(false);
+      }
+    }
+
+    // Match support-fee workplace shell: no extra border/ring/rounded inner frame.
+    return (
+      <div id={`tariff-card-${row.tariff_key}`} className="space-y-4">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-8">
+          <div className="flex min-h-0 flex-col">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-foreground">{t('admin.tcCurrentTariff')}</h3>
+              <span className="h-5" aria-hidden />
+            </div>
+            <div className="flex flex-1 flex-col">
+              <div className="space-y-0">
+                <div className="mb-1 flex items-center justify-between gap-2 pt-1">
+                  <p className="text-xs font-medium text-muted">{t('admin.tcSubjectNatural')}</p>
+                  <StatusBadge
+                    label={hasCurrent ? t('admin.tcStatusCurrent') : t('admin.tcStatusMissing')}
+                    tone={hasCurrent ? 'success' : 'warning'}
+                  />
+                </div>
+                <TariffRateLine
+                  label={t('admin.tcCompDay')}
+                  value={formatSubjectRateValue(naturalRates, 'day', locale, !hasCurrent)}
+                />
+                <TariffRateLine
+                  label={t('admin.tcCompNight')}
+                  value={formatSubjectRateValue(naturalRates, 'night', locale, !hasCurrent)}
+                />
+                <TariffRateLine
+                  label={t('admin.tcAppliesFrom')}
+                  value={when ?? t('admin.tcNoCurrentVersion')}
+                />
+                {publishable && !editing ? (
+                  <div className="flex flex-wrap gap-2 pt-2">
+                    <AdminSecondaryButton
+                      type="button"
+                      onClick={() => {
+                        setElLegalEditing(false);
+                        openPublish(row.tariff_key);
+                      }}
+                      className="inline-flex items-center gap-1.5"
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden strokeWidth={2} />
+                      {t('admin.tcChangeRate')}
+                    </AdminSecondaryButton>
+                  </div>
+                ) : null}
+
+                <div className="mb-1 mt-3 flex items-center justify-between gap-2 pt-1">
+                  <p className="text-xs font-medium text-muted">{t('admin.tcSubjectLegal')}</p>
+                  <span className="h-5" aria-hidden />
+                </div>
+                <TariffRateLine
+                  label={t('admin.tcCompDay')}
+                  value={
+                    legalApproved
+                      ? formatTariffRate(elLegalMonth?.day_rate_eur_per_kwh, locale)
+                      : '—'
+                  }
+                />
+                <TariffRateLine
+                  label={t('admin.tcCompNight')}
+                  value={
+                    legalApproved
+                      ? formatTariffRate(elLegalMonth?.night_rate_eur_per_kwh, locale)
+                      : '—'
+                  }
+                />
+                <TariffRateLine
+                  label={t('admin.tcAppliesUntil')}
+                  value={legalApproved ? legalUntilLabel : '—'}
+                />
+                {canApproveElLegalMonth && legalApproved && !elLegalEditing ? (
+                  <div className="flex flex-wrap gap-2 pt-2">
+                    <AdminSecondaryButton
+                      type="button"
+                      onClick={beginLegalEdit}
+                      className="inline-flex items-center gap-1.5"
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden strokeWidth={2} />
+                      {t('admin.tcChangeRate')}
+                    </AdminSecondaryButton>
+                  </div>
+                ) : null}
+              </div>
+              {scheduledHint(row)}
+              <div className="mt-auto flex flex-wrap gap-2 pt-4">
+                {!editing ? (
+                  <AdminSecondaryButton
+                    type="button"
+                    onClick={() => openHistory(row.tariff_id, 'natural')}
+                  >
+                    {t('admin.tcOpenHistory')}
+                  </AdminSecondaryButton>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex min-h-0 flex-col">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-foreground">
+                {t('admin.tcElectricityLegalMonthPanel')}
+              </h3>
+              <StatusBadge
+                label={
+                  legalApproved
+                    ? t('admin.elLegalMonthApproved')
+                    : t('admin.tcElectricityLegalMonthMissing')
+                }
+                tone={legalApproved ? 'success' : 'warning'}
+              />
+            </div>
+            <div className="flex flex-1 flex-col">
+              <div className="space-y-0">
+                <TariffRateLine
+                  label={t('admin.tcElectricityLegalMonthPeriod')}
+                  value={monthPeriodLabel}
+                />
+                <TariffRateLine
+                  label={t('admin.tcAppliesUntil')}
+                  value={legalUntilLabel}
+                />
+              </div>
+              {canApproveElLegalMonth && legalApproved && !elLegalEditing ? (
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <AdminSecondaryButton
+                    type="button"
+                    onClick={beginLegalEdit}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden strokeWidth={2} />
+                    {t('admin.tcChangeRate')}
+                  </AdminSecondaryButton>
+                </div>
+              ) : null}
+              <p className="mt-2 text-xs text-muted">{t('admin.tcElectricityLegalMonthNote')}</p>
+              {elLegalNotice ? <p className="mt-2 text-sm text-accent">{elLegalNotice}</p> : null}
+              {legalApproved && !elLegalEditing ? (
+                <div className="mt-3 space-y-0">
+                  <TariffRateLine
+                    label={t('admin.elLegalDayRate')}
+                    value={formatTariffRate(elLegalMonth?.day_rate_eur_per_kwh, locale)}
+                  />
+                  <TariffRateLine
+                    label={t('admin.elLegalNightRate')}
+                    value={formatTariffRate(elLegalMonth?.night_rate_eur_per_kwh, locale)}
+                  />
+                </div>
+              ) : null}
+              {elLegalEditing && canApproveElLegalMonth ? (
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1 text-sm text-secondary">
+                    {t('admin.elLegalDayRate')}
+                    <input
+                      className={adminFieldClass}
+                      type="number"
+                      min="0"
+                      step="0.0001"
+                      value={elLegalDayDraft}
+                      onChange={(e) => setElLegalDayDraft(e.target.value)}
+                    />
+                  </label>
+                  <label className="grid gap-1 text-sm text-secondary">
+                    {t('admin.elLegalNightRate')}
+                    <input
+                      className={adminFieldClass}
+                      type="number"
+                      min="0"
+                      step="0.0001"
+                      value={elLegalNightDraft}
+                      onChange={(e) => setElLegalNightDraft(e.target.value)}
+                    />
+                  </label>
+                  {legalApproved ? (
+                    <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
+                      {t('admin.elLegalMonthChangeReason')}
+                      <input
+                        className={adminFieldClass}
+                        value={elLegalReasonDraft}
+                        onChange={(e) => setElLegalReasonDraft(e.target.value)}
+                        placeholder={t('admin.elLegalMonthChangeReasonPh')}
+                        required
+                      />
+                    </label>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2 sm:col-span-2">
+                    <AdminPrimaryButton
+                      type="button"
+                      disabled={elLegalBusy}
+                      onClick={() =>
+                        void (legalApproved ? correctLegalMonth() : approveLegalMonth())
+                      }
+                    >
+                      {elLegalBusy
+                        ? t('common.saving')
+                        : legalApproved
+                          ? t('admin.elLegalMonthCorrectSave')
+                          : t('admin.elLegalMonthApprove')}
+                    </AdminPrimaryButton>
+                    <AdminSecondaryButton
+                      type="button"
+                      disabled={elLegalBusy}
+                      onClick={() => {
+                        setElLegalEditing(false);
+                        setElLegalReasonDraft('');
+                      }}
+                    >
+                      {t('common.cancel')}
+                    </AdminSecondaryButton>
+                  </div>
+                </div>
+              ) : null}
+              {!legalApproved && !elLegalEditing && canApproveElLegalMonth ? (
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1 text-sm text-secondary">
+                    {t('admin.elLegalDayRate')}
+                    <input
+                      className={adminFieldClass}
+                      type="number"
+                      min="0"
+                      step="0.0001"
+                      value={elLegalDayDraft}
+                      onChange={(e) => setElLegalDayDraft(e.target.value)}
+                    />
+                  </label>
+                  <label className="grid gap-1 text-sm text-secondary">
+                    {t('admin.elLegalNightRate')}
+                    <input
+                      className={adminFieldClass}
+                      type="number"
+                      min="0"
+                      step="0.0001"
+                      value={elLegalNightDraft}
+                      onChange={(e) => setElLegalNightDraft(e.target.value)}
+                    />
+                  </label>
+                  <div className="sm:col-span-2">
+                    <AdminPrimaryButton
+                      type="button"
+                      disabled={elLegalBusy}
+                      onClick={() => void approveLegalMonth()}
+                    >
+                      {elLegalBusy ? t('common.saving') : t('admin.elLegalMonthApprove')}
+                    </AdminPrimaryButton>
+                    {(elLegalMonth?.pending_count ?? 0) > 0 ? (
+                      <p className="mt-2 text-xs text-muted">
+                        {t('admin.elLegalMonthPending').replace(
+                          '{count}',
+                          String(elLegalMonth?.pending_count ?? 0),
+                        )}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+              {!canApproveElLegalMonth && !legalApproved ? (
+                <p className="mt-3 text-sm text-secondary">{t('admin.elConfirmStaffOnly')}</p>
+              ) : null}
+              <div className="mt-auto flex flex-wrap gap-2 pt-4">
+                <AdminSecondaryButton
+                  type="button"
+                  onClick={() => openHistory(row.tariff_id, 'legal')}
+                >
+                  {t('admin.tcOpenHistory')}
+                </AdminSecondaryButton>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {editing ? renderPublishForm(row.tariff_key) : null}
+      </div>
+    );
+  }
+
   function renderServicePanel(row: TariffListRow) {
     const hasCurrent = row.current_version_id != null;
     const when = appliesFromLabel(row);
@@ -1373,38 +2081,17 @@ export function AdminTariffs({
           />
         </div>
 
-        <div className="space-y-3">
-          <div className="flex items-baseline justify-between gap-3 border-b border-border pb-2.5">
-            <span className="text-sm text-secondary">{t('admin.tcRateLabel')}</span>
-            <div className="min-w-0 text-right">
-              <RatesDisplay
-                rates={row.current_rates}
-                componentKeys={row.component_keys}
-                locale={locale}
-                t={t}
-                empty={!hasCurrent}
-                unitLabel={
-                  hasCurrent &&
-                  !row.component_keys.includes('day') &&
-                  !row.component_keys.includes('night') &&
-                  !row.component_keys.includes('package_30')
-                    ? unitSuffix(row, t)
-                    : undefined
-                }
-              />
-            </div>
-          </div>
-          <div className="flex items-baseline justify-between gap-3 border-b border-border pb-2.5">
-            <span className="text-sm text-secondary">{t('admin.tcAppliesFrom')}</span>
-            <span className="text-sm font-semibold text-foreground">
-              {when ?? t('admin.tcNoCurrentVersion')}
-            </span>
-          </div>
+        <div className="space-y-0">
+          <CurrentTariffRatesBlock row={row} locale={locale} t={t} hasCurrent={hasCurrent} />
+          <TariffRateLine
+            label={t('admin.tcAppliesFrom')}
+            value={when ?? t('admin.tcNoCurrentVersion')}
+          />
           {scheduledHint(row)}
         </div>
 
         {!editing ? (
-          <div className="flex flex-wrap gap-2 pt-1">
+          <div className="flex flex-wrap gap-2 pt-4">
             {publishable ? (
               <AdminSecondaryButton
                 type="button"
@@ -1446,19 +2133,7 @@ export function AdminTariffs({
             </div>
             <div className="flex flex-1 flex-col">
               <div className="space-y-0">
-                <div className="flex items-baseline justify-between gap-3 border-b border-border py-2.5">
-                  <span className="text-sm text-secondary">{t('admin.tcRateLabel')}</span>
-                  <div className="min-w-0 text-right">
-                    <RatesDisplay
-                      rates={row.current_rates}
-                      componentKeys={row.component_keys}
-                      locale={locale}
-                      t={t}
-                      empty={!hasCurrent}
-                      unitLabel={hasCurrent ? unitSuffix(row, t) : undefined}
-                    />
-                  </div>
-                </div>
+                <CurrentTariffRatesBlock row={row} locale={locale} t={t} hasCurrent={hasCurrent} />
                 <div className="flex items-baseline justify-between gap-3 border-b border-border py-2.5">
                   <span className="text-sm text-secondary">{t('admin.tcAppliesFrom')}</span>
                   <span className="text-sm font-semibold text-foreground">
@@ -1556,7 +2231,7 @@ export function AdminTariffs({
   return (
     <div className="min-w-0 space-y-4">
       {dialog}
-      <AdminPageHeader title={t('admin.tcTitle')} secondary={t('admin.tcLead')} />
+      <AdminPageHeader secondary={t('admin.tcLead')} />
       {returnHref && returnToWater ? (
         <p>
           <Link
@@ -1621,7 +2296,12 @@ export function AdminTariffs({
               <select
                 className={adminFieldClass}
                 value={historyTariffId ?? ''}
-                onChange={(e) => setHistoryTariffId(e.target.value || null)}
+                onChange={(e) => {
+                  const nextId = e.target.value || null;
+                  setHistoryTariffId(nextId);
+                  const nextKey = visibleRows.find((r) => r.tariff_id === nextId)?.tariff_key;
+                  if (nextKey !== 'electricity') setHistorySubject('natural');
+                }}
               >
                 <option value="">{t('admin.tcHistoryPick')}</option>
                 {visibleRows.map((r) => (
@@ -1631,8 +2311,82 @@ export function AdminTariffs({
                 ))}
               </select>
             </label>
+            {historyTariffId &&
+            visibleRows.find((r) => r.tariff_id === historyTariffId)?.tariff_key ===
+              'electricity' ? (
+              <SectionPanelTabs
+                aria-label={t('admin.tcHistorySubjectSwitch')}
+                value={historySubject}
+                onChange={(id) => setHistorySubject(id === 'legal' ? 'legal' : 'natural')}
+                items={[
+                  { id: 'natural', label: t('admin.tcSubjectNatural') },
+                  { id: 'legal', label: t('admin.tcSubjectLegal') },
+                ]}
+              />
+            ) : null}
             {!historyTariffId ? (
               <AdminEmptyState title={t('admin.tcHistoryPick')} />
+            ) : historyTariffId &&
+              visibleRows.find((r) => r.tariff_id === historyTariffId)?.tariff_key ===
+                'electricity' &&
+              historySubject === 'legal' ? (
+              elLegalHistory.length === 0 ? (
+                <AdminEmptyState title={t('admin.tcElectricityLegalMonthHistoryEmpty')} />
+              ) : (
+                <div className="space-y-2">
+                  {elLegalHistory.map((h) => {
+                    const monthLabel = `${String(h.billing_month).padStart(2, '0')}.${h.billing_year}`;
+                    const lastDay = new Date(
+                      Date.UTC(h.billing_year, h.billing_month, 0),
+                    ).getUTCDate();
+                    const untilIso = `${h.billing_year}-${String(h.billing_month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+                    const isCorrect = h.event_kind === 'correct';
+                    return (
+                      <AdminCard key={h.id} className="space-y-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1 space-y-0">
+                            <TariffRateLine
+                              label={t('admin.tcElectricityLegalMonthPeriod')}
+                              value={monthLabel}
+                            />
+                            <TariffRateLine
+                              label={t('admin.elLegalDayRate')}
+                              value={formatTariffRate(h.day_rate_eur_per_kwh, locale)}
+                            />
+                            <TariffRateLine
+                              label={t('admin.elLegalNightRate')}
+                              value={formatTariffRate(h.night_rate_eur_per_kwh, locale)}
+                            />
+                            <TariffRateLine
+                              label={t('admin.tcAppliesUntil')}
+                              value={formatOwnerDate(untilIso, locale)}
+                            />
+                          </div>
+                          <StatusBadge
+                            label={
+                              isCorrect
+                                ? t('admin.elLegalMonthEventCorrect')
+                                : t('admin.elLegalMonthEventApprove')
+                            }
+                            tone={isCorrect ? 'warning' : 'success'}
+                          />
+                        </div>
+                        {isCorrect && h.reason ? (
+                          <p className="text-sm text-secondary">
+                            {t('admin.elLegalMonthChangeReason')}: {h.reason}
+                          </p>
+                        ) : null}
+                        <p className="text-xs text-muted">
+                          {formatOwnerDateTime(h.approved_at, locale)}
+                          {h.approved_by_email
+                            ? ` · ${t('admin.tcElectricityLegalMonthApprovedBy')}: ${h.approved_by_email}`
+                            : ''}
+                        </p>
+                      </AdminCard>
+                    );
+                  })}
+                </div>
+              )
             ) : history.length === 0 ? (
               <AdminEmptyState title={t('admin.tcHistoryEmpty')} />
             ) : (
@@ -1699,6 +2453,10 @@ export function AdminTariffs({
           <AdminEmptyState title={t('admin.tcEmpty')} />
         ) : panelTab === 'support_fee' ? (
           renderSupportFeeWorkplace(activeServiceRow)
+        ) : panelTab === 'water' ? (
+          renderWaterDualWorkplace(activeServiceRow)
+        ) : panelTab === 'electricity' ? (
+          renderElectricityDualWorkplace(activeServiceRow)
         ) : (
           renderServicePanel(activeServiceRow)
         )}

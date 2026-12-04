@@ -231,8 +231,8 @@ import { AdminBudget } from '@/components/admin/AdminBudget';
 import { AdminPropertyBook } from '@/components/admin/AdminPropertyBook';
 import { AdminDocumentsDecisions } from '@/components/admin/AdminDocumentsDecisions';
 import { AdminElectricity } from '@/components/admin/AdminElectricity';
-import { AdminElectricityLegalQueue } from '@/components/admin/AdminElectricityLegalQueue';
 import { AdminElectricityMetersRegister } from '@/components/admin/AdminElectricityMetersRegister';
+import { ElectricityMeterBillingSubjectPanel } from '@/components/admin/ElectricityMeterBillingSubjectPanel';
 import type { ElectricityMeterRegisterRow } from '@/lib/electricityMetersRegister';
 import { AdminElectricityReadingsRegister } from '@/components/admin/AdminElectricityReadingsRegister';
 import { AdminElectricityReadingSubmitForm } from '@/components/admin/AdminElectricityReadingSubmitForm';
@@ -246,6 +246,7 @@ import { AdminMeterCorrectionPanel } from '@/components/admin/AdminMeterCorrecti
 import { MeterReadingHistory } from '@/components/meters/MeterReadingHistory';
 import { buildElectricityHistoryEntries } from '@/lib/meterReadingHistory';
 import { AdminSupportFeeWorkplace } from '@/components/admin/AdminSupportFeeWorkplace';
+import { AdminOwnerDeposit } from '@/components/admin/AdminOwnerDeposit';
 import {
   AdminSettingsHub,
   parseSettingsTab,
@@ -306,7 +307,7 @@ import { bootstrapModuleSetupAdapters } from '@/lib/moduleCore/bootstrap';
 import { canSeeInternetAdmin } from '@/lib/internet';
 import { canSeeServiceLockAdmin } from '@/lib/serviceLock';
 import { canSeeSecurityAdmin, isGuardRole } from '@/lib/security';
-import { canSeeCleaningAdmin } from '@/lib/cleaning';
+import { canAccessCleaningOrders } from '@/lib/cleaning';
 import {
   emptyInventoryStaffCapabilities,
   emptyStaffInventoryPermissionsForm,
@@ -484,6 +485,7 @@ type AdminSection =
   | 'настройки'
   | 'уведомления'
   | 'такса'
+  | 'депозит'
   | 'электроэнергия'
   | 'капремонт'
   | 'интернет'
@@ -523,6 +525,7 @@ const ADMIN_SECTIONS: readonly AdminSection[] = [
   'настройки',
   'уведомления',
   'такса',
+  'депозит',
   'электроэнергия',
   'капремонт',
   'интернет',
@@ -621,6 +624,7 @@ function AdminPortal() {
           ['настройки', 'admin.settings'],
           ['уведомления', 'admin.notifications'],
           ['такса', 'admin.fee'],
+          ['депозит', 'admin.deposit'],
           ['электроэнергия', 'admin.electricityFinance'],
           ['капремонт', 'admin.capital'],
           ['интернет', 'admin.internet'],
@@ -766,8 +770,9 @@ function AdminPortal() {
   const showSecurity =
     staffRolesAll.some((r) => canSeeSecurityAdmin(r)) &&
     isBuildingModuleEnabled(buildingModules, 'security');
+  const cleaningModuleEnabled = isBuildingModuleEnabled(buildingModules, 'cleaning');
   const showCleaning =
-    canSeeCleaningAdmin(staffRole) && isBuildingModuleEnabled(buildingModules, 'cleaning');
+    cleaningModuleEnabled && staffRolesAll.some((r) => canAccessCleaningOrders(r));
   const showInventory = shouldShowInventoryAdmin(staffRole, buildingModules);
   const showInventoryStaffRaw = shouldShowInventoryStaff(buildingModules, {
     staffActive,
@@ -830,22 +835,27 @@ function AdminPortal() {
       isAccountantPrimary ||
       ((isGardenerRole || isEngineerRole || isCleanerRole || isAccountantRole) &&
         !isAdminRole));
+  const workplaceRoleKey =
+    isGardenerPrimary || isEngineerPrimary || isCleanerPrimary || isAccountantPrimary
+      ? staffRole
+      : isGardenerRole
+        ? 'садовник'
+        : isEngineerRole
+          ? 'инженер'
+          : isCleanerRole
+            ? 'уборщик'
+            : isAccountantRole
+              ? 'бухгалтер'
+              : staffRole;
   const workplaceCabinetTitle = !canManageCriticalAccess
-    ? labelStaffCabinet(
-        isGardenerPrimary || isEngineerPrimary || isCleanerPrimary || isAccountantPrimary
-          ? staffRole
-          : isGardenerRole
-            ? 'садовник'
-            : isEngineerRole
-              ? 'инженер'
-              : isCleanerRole
-                ? 'уборщик'
-                : isAccountantRole
-                  ? 'бухгалтер'
-                  : staffRole,
-        t,
-      )
+    ? labelStaffCabinet(workplaceRoleKey, t)
     : null;
+  const workplaceFieldExpenseRole =
+    workplaceRoleKey === 'инженер' || workplaceRoleKey === 'садовник'
+      ? workplaceRoleKey
+      : null;
+  const primaryFieldExpenseRole =
+    staffRole === 'инженер' || staffRole === 'садовник' ? staffRole : workplaceFieldExpenseRole;
   const MENU_GROUPS: AdminMenuGroup[] = useMemo(() => {
     const built = buildRoleNavGroups({
       isComplexAdmin: canManageCriticalAccess,
@@ -864,13 +874,14 @@ function AdminPortal() {
       showTransfers: canManageCriticalAccess,
       showServiceLock: canManageCriticalAccess && showServiceLock,
       showSecurity: canManageCriticalAccess && showSecurity,
-      showCleaning: canManageCriticalAccess && showCleaning,
+      showCleaning,
       showInventory: canManageCriticalAccess && showInventory,
       showWater,
       showElectricity,
       showWaterFinance,
       showElectricityFinance,
       showSupportFee: canReadSupportFinance && showSupportFee,
+      showOwnerDeposit: canReadSupportFinance || isAccountantRole,
       showCapital,
       showInternet,
       showInternetFinance,
@@ -1122,8 +1133,6 @@ function AdminPortal() {
   });
   const meterIdempotencyRef = useRef<string | null>(null);
   const [elReadingNotice, setElReadingNotice] = useState<string | null>(null);
-  const [elPendingOnly, setElPendingOnly] = useState(false);
-  const [elPendingIds, setElPendingIds] = useState<number[]>([]);
   const [elReadingsShell, setElReadingsShell] = useState<'none' | 'submit' | 'detail'>(() => {
     if (typeof window === 'undefined') return 'none';
     const p = new URLSearchParams(window.location.search);
@@ -1936,6 +1945,10 @@ function AdminPortal() {
       if (!systemRes.error && Array.isArray(systemRes.data)) {
         claimable += systemRes.data.length;
       }
+      const cleaningRes = await supabase.rpc('list_claimable_cleaning_orders');
+      if (!cleaningRes.error && Array.isArray(cleaningRes.data)) {
+        claimable += cleaningRes.data.length;
+      }
       if (!cancelled) setOverviewClaimableCount(claimable);
     };
     void refreshClaimable();
@@ -1988,12 +2001,18 @@ function AdminPortal() {
   }, [allowed, showServiceLock, supabase, activeMenu]);
 
   useEffect(() => {
-    if (!allowed || !canManageCriticalAccess || !showCleaning) {
+    if (!allowed || !showCleaning) {
       setPendingCleaningOrdersCount(0);
       return;
     }
     let cancelled = false;
     const loadPendingCleaning = async () => {
+      const claimRes = await supabase.rpc('list_claimable_cleaning_orders');
+      if (cancelled) return;
+      if (!claimRes.error && Array.isArray(claimRes.data)) {
+        setPendingCleaningOrdersCount(claimRes.data.length);
+        return;
+      }
       const { data, error: rpcErr } = await supabase.rpc('admin_list_cleaning_orders', {
         p_limit: 100,
       });
@@ -2004,7 +2023,11 @@ function AdminPortal() {
       }
       const rows = Array.isArray(data) ? data : [];
       setPendingCleaningOrdersCount(
-        rows.filter((r) => String((r as { status?: string }).status ?? '') === 'pending').length,
+        rows.filter((r) => {
+          const status = String((r as { status?: string }).status ?? '');
+          const assigned = (r as { assigned_staff_id?: number | null }).assigned_staff_id;
+          return (status === 'pending' || status === 'confirmed') && assigned == null;
+        }).length,
       );
     };
     void loadPendingCleaning();
@@ -2015,7 +2038,7 @@ function AdminPortal() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [allowed, canManageCriticalAccess, showCleaning, supabase, activeMenu]);
+  }, [allowed, showCleaning, supabase, activeMenu]);
 
   useEffect(() => {
     if (!allowed || !showBudget) {
@@ -4925,7 +4948,7 @@ function AdminPortal() {
             }
           }
         }
-        if (canManageCriticalAccess && showCleaning && pendingCleaningOrdersCount > 0) {
+        if (showCleaning && pendingCleaningOrdersCount > 0) {
           attention.push({
             id: 'cleaning_orders',
             title: t('admin.attnCleaningOrders', { n: pendingCleaningOrdersCount }),
@@ -6510,7 +6533,13 @@ function AdminPortal() {
             locale={locale}
             properties={properties}
             initialExpandedId={searchParams.get('wo') || focusWorkOrderId}
-            initialPanel={searchParams.get('panel') === 'requests' ? 'requests' : 'tasks'}
+            initialPanel={
+              searchParams.get('panel') === 'requests'
+                ? 'requests'
+                : searchParams.get('panel') === 'tasks'
+                  ? 'tasks'
+                  : null
+            }
             initialFilter={searchParams.get('filter')}
             onAddExpense={(workOrderId) => {
               const params = new URLSearchParams(searchParams.toString());
@@ -6530,6 +6559,8 @@ function AdminPortal() {
             properties={properties}
             locale={locale}
             sessionEmail={sessionEmail}
+            cabinetRole={workplaceFieldExpenseRole}
+            primaryFieldRole={primaryFieldExpenseRole}
             initialWorkOrderId={searchParams.get('wo')}
             openFormOnMount={searchParams.get('form') === '1' || Boolean(searchParams.get('wo'))}
             onReturnToTask={(workOrderId) => {
@@ -6718,6 +6749,14 @@ function AdminPortal() {
                 params.set('from', 'интернет');
                 router.push(`${pathname}?${params.toString()}`, { scroll: false });
               }}
+              onOpenClaimPool={() => {
+                const params = new URLSearchParams(searchParams.toString());
+                params.set('section', 'мои_задачи');
+                params.set('panel', 'requests');
+                params.delete('wo');
+                params.delete('filter');
+                router.push(`${pathname}?${params.toString()}`, { scroll: false });
+              }}
             />
           );
         }
@@ -6887,15 +6926,9 @@ function AdminPortal() {
               electricityMeters,
             )
           : [];
-        const visibleElPairs = elPendingOnly
-          ? elPairs.filter(
-              (row) => row.day_reading_id != null && elPendingIds.includes(row.day_reading_id),
-            )
-          : elPairs;
+        const visibleElPairs = elPairs;
         // All meters for the apartment: replaced devices keep separate history rows.
-        const elHistoryEntries = buildElectricityHistoryEntries(visibleElPairs, {
-          pendingDayReadingIds: elPendingIds,
-        });
+        const elHistoryEntries = buildElectricityHistoryEntries(visibleElPairs);
         const retiredEl = selectedElMeters.filter((m) => m.retired_at);
         const elCorrectable = latestCorrectableElectricityPair(elPairs, activeEl);
         const elCorrectTarget =
@@ -7089,6 +7122,30 @@ function AdminPortal() {
                     </div>
                   </div>
                 )}
+                {detailElMeter && !detailElMeter.retired_at ? (
+                  <ElectricityMeterBillingSubjectPanel
+                    supabase={supabase}
+                    meterId={detailElMeter.id}
+                    billingSubject={detailElMeter.billing_subject}
+                    billingSubjectConfirmed={Boolean(detailElMeter.billing_subject_confirmed_at)}
+                    canEdit={canElMeter}
+                    onChanged={(next, confirmed) => {
+                      setElectricityMeters((prev) =>
+                        prev.map((m) =>
+                          m.id === detailElMeter.id
+                            ? {
+                                ...m,
+                                billing_subject: next,
+                                billing_subject_confirmed_at: confirmed
+                                  ? m.billing_subject_confirmed_at ?? new Date().toISOString()
+                                  : null,
+                              }
+                            : m,
+                        ),
+                      );
+                    }}
+                  />
+                ) : null}
                 {canElMeter ? (
                   <div className="flex flex-wrap gap-2">
                     {!detailElMeter || detailElMeter.retired_at ? (
@@ -7351,7 +7408,7 @@ function AdminPortal() {
               utility="electricity"
               entries={elHistoryEntries}
               title={t('admin.readingHistory')}
-              emptyTitle={elPendingOnly ? t('admin.elPendingEmpty') : t('admin.noReadings')}
+              emptyTitle={t('admin.noReadings')}
               rowActions={(entry) => {
                 const row = visibleElPairs.find((p) => p.key === entry.actionKey);
                 if (!row) return null;
@@ -7558,20 +7615,6 @@ function AdminPortal() {
 
         const readingsPanel = (
           <div className="space-y-4">
-            <AdminElectricityLegalQueue
-              supabase={supabase}
-              staffRole={staffRole}
-              staffActive={staffActive}
-              properties={propertiesForApartmentRegisters}
-              showFilter
-              filterOn={elPendingOnly}
-              onFilterChange={setElPendingOnly}
-              onPendingIds={setElPendingIds}
-              onChanged={() => {
-                void loadAll();
-                setElReadingsRefreshSignal((n) => n + 1);
-              }}
-            />
             {elReadingNotice ? <p className="text-sm text-accent">{elReadingNotice}</p> : null}
             <AdminElectricityReadingsRegister
               supabase={supabase}
@@ -9555,6 +9598,15 @@ function AdminPortal() {
         );
       }
 
+      case 'депозит':
+        return (
+          <AdminOwnerDeposit
+            supabase={supabase}
+            properties={propertiesForApartmentRegisters}
+            canOperate={canReadSupportFinance || isAccountantRole}
+          />
+        );
+
       default:
         return null;
     }
@@ -9961,7 +10013,9 @@ function AdminPortal() {
         <div className="sticky top-0 z-10 shrink-0 border-b border-border bg-surface">
           <div className="flex items-center justify-between gap-3 px-3 py-2 md:px-6 md:py-3 max-[640px]:py-1.5">
             <div className="min-w-0">
-              <p className="truncate text-xs font-bold tracking-[0.02em] text-foreground">{t('brand.name')}</p>
+              <p className="truncate text-xs font-bold tracking-[0.02em] text-foreground">
+                {complexBranding.complexName.trim() || (complexBranding.loading ? '…' : '—')}
+              </p>
               <h1 className="truncate text-base font-semibold md:text-lg">
                 {menuByKey.get(activeMenu)?.label}
               </h1>
@@ -10036,6 +10090,16 @@ function AdminPortal() {
                         label: t('admin.myTasks'),
                         icon: navSectionIcon('мои_задачи'),
                         badge: overviewClaimableCount || undefined,
+                      },
+                    ]
+                  : []),
+                ...(isCleanerRole && visibleSectionSet.has('уборка')
+                  ? [
+                      {
+                        key: 'уборка' as const,
+                        label: t('admin.navCleaning'),
+                        icon: navSectionIcon('уборка'),
+                        badge: pendingCleaningOrdersCount || undefined,
                       },
                     ]
                   : []),

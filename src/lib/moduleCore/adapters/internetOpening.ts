@@ -4,6 +4,8 @@
  */
 
 import * as XLSX from 'xlsx';
+import { platformDownloadFileName } from '@/lib/platformDownloadFileName';
+
 import type { ImportPreviewResult, ImportPreviewRow, ImportRowOperation } from '@/lib/moduleCore/types';
 import { sanitizeSpreadsheetCell } from '@/lib/moduleCore/xlsxEngine';
 import {
@@ -644,7 +646,7 @@ export function downloadInternetErrorReport(preview: ImportPreviewResult): void 
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'internet_opening_errors.xlsx';
+  a.download = platformDownloadFileName('internet_opening_errors.xlsx');
   a.click();
   URL.revokeObjectURL(url);
 }

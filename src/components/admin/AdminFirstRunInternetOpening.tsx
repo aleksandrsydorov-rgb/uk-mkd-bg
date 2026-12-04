@@ -1,6 +1,8 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { platformDownloadFileName } from '@/lib/platformDownloadFileName';
+
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Wifi } from 'lucide-react';
 import type { Database } from '@/lib/database.types';
@@ -53,7 +55,7 @@ function downloadXlsx(buf: ArrayBuffer, fileName: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = fileName;
+  a.download = platformDownloadFileName(fileName);
   a.click();
   URL.revokeObjectURL(url);
 }

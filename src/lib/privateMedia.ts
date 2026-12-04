@@ -9,6 +9,7 @@ export const POLL_IMAGES_BUCKET = 'poll-images';
 export const INVENTORY_DOCUMENTS_BUCKET = 'inventory-documents';
 export const COMPLEX_BRANDING_BUCKET = 'complex-branding';
 export const ANNOUNCEMENT_ATTACHMENTS_BUCKET = 'announcement-attachments';
+export const OWNER_DEPOSIT_ATTACHMENTS_BUCKET = 'owner-deposit-attachments';
 
 export const MAX_PRIVATE_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_INVENTORY_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -89,6 +90,12 @@ export function privateUploadRejectReason(bucket: string, file: File): 'type' | 
     if (file.size > MAX_ANNOUNCEMENT_ATTACHMENT_BYTES) return 'size';
     return ANNOUNCEMENT_ATTACHMENT_MIMES.has(normalizedMime(file)) ? null : 'type';
   }
+  if (bucket === OWNER_DEPOSIT_ATTACHMENTS_BUCKET) {
+    if (file.size > MAX_PRIVATE_UPLOAD_BYTES) return 'size';
+    const mime = normalizedMime(file);
+    if (IMAGE_MIMES.has(mime) || mime === 'application/pdf') return null;
+    return 'type';
+  }
   if (bucket === CHAT_FILES_BUCKET) {
     if (file.size > MAX_CHAT_FILE_BYTES) return 'size';
     return CHAT_MIMES.has(normalizedMime(file)) ? null : 'type';
@@ -159,6 +166,7 @@ const BUCKET_PREFIXES = [
   POLL_IMAGES_BUCKET,
   COMPLEX_BRANDING_BUCKET,
   ANNOUNCEMENT_ATTACHMENTS_BUCKET,
+  OWNER_DEPOSIT_ATTACHMENTS_BUCKET,
   INVENTORY_DOCUMENTS_BUCKET,
 ] as const;
 
@@ -204,6 +212,7 @@ export function bucketForStoredPath(stored: string | null | undefined) {
   if (/^polls\/[0-9]+\//i.test(path)) return POLL_IMAGES_BUCKET;
   if (/^logo\//i.test(path)) return COMPLEX_BRANDING_BUCKET;
   if (/^announcements\/[0-9]+\//i.test(path)) return ANNOUNCEMENT_ATTACHMENTS_BUCKET;
+  if (/^deposits\/[0-9]+\//i.test(path)) return OWNER_DEPOSIT_ATTACHMENTS_BUCKET;
   if (/^inventory\/[a-z0-9_-]+\/(asset|stock|session-item|maintenance)\//i.test(path)) {
     return INVENTORY_DOCUMENTS_BUCKET;
   }

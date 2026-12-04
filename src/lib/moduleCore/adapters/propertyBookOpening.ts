@@ -5,6 +5,8 @@
  */
 
 import * as XLSX from 'xlsx';
+import { platformDownloadFileName } from '@/lib/platformDownloadFileName';
+
 import {
   BOOK_ENTITY_KINDS,
   BOOK_OBJECTS_SHEET,
@@ -626,7 +628,7 @@ export function downloadPropertyBookErrorReport(
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = fileName;
+  a.download = platformDownloadFileName(fileName);
   a.click();
   URL.revokeObjectURL(url);
 }

@@ -33,7 +33,7 @@ describe('R1 RC7 migration inventory / MANIFEST integrity', () => {
 
   it('disk migration count matches MANIFEST expectedChronologicalMigrationCount', () => {
     expect(manifest.expectedChronologicalMigrationCount).toBe(diskFiles.length);
-    expect(diskFiles.length).toBe(221);
+    expect(diskFiles.length).toBe(372);
   });
 
   it('keeps the UX migrations after the RC8 tariff-period migration', () => {
@@ -110,8 +110,8 @@ describe('R1 RC7 migration inventory / MANIFEST integrity', () => {
     expect(manifest.orderedFiles).toEqual([...FRESH_INSTALL_ORDERED_FILES]);
   });
 
-  it('release tag is 1.0.0-rc8', () => {
-    expect(manifest.release).toBe('1.0.0-rc8');
+  it('release tag is 1.0.0', () => {
+    expect(manifest.release).toBe('1.0.0');
   });
 });
 

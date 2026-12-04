@@ -4,6 +4,8 @@
  */
 
 import * as XLSX from 'xlsx';
+import { platformDownloadFileName } from '@/lib/platformDownloadFileName';
+
 import { EXPENSE_PENDING } from '@/lib/expenses';
 import type { ImportPreviewResult, ImportPreviewRow, ImportRowOperation } from '@/lib/moduleCore/types';
 import { sanitizeSpreadsheetCell } from '@/lib/moduleCore/xlsxEngine';
@@ -403,7 +405,7 @@ export function downloadUkExpensesErrorReport(preview: ImportPreviewResult): voi
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'uk_expenses_opening_errors.xlsx';
+  a.download = platformDownloadFileName('uk_expenses_opening_errors.xlsx');
   a.click();
   URL.revokeObjectURL(url);
 }

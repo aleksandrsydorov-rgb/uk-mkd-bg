@@ -146,6 +146,8 @@ export function OwnerOverview({
   const [capitalLoadFailed, setCapitalLoadFailed] = useState(false);
   const [internetLoadFailed, setInternetLoadFailed] = useState(false);
   const [waterMeter, setWaterMeter] = useState<WaterMeter | null>(null);
+  const [depositBalance, setDepositBalance] = useState<number | null>(null);
+  const [depositLoadFailed, setDepositLoadFailed] = useState(false);
 
   const loadExtras = useCallback(async () => {
     setExtrasLoading(true);
@@ -153,6 +155,7 @@ export function OwnerOverview({
     setElectricityLoadFailed(false);
     setCapitalLoadFailed(false);
     setInternetLoadFailed(false);
+    setDepositLoadFailed(false);
     try {
       if (guestLimited) {
         setCapitalBalance(null);
@@ -160,9 +163,26 @@ export function OwnerOverview({
         setWaterBalance(null);
         setElectricityBalance(null);
         setWaterMeter(null);
+        setDepositBalance(null);
         return;
       }
       const jobs: Promise<unknown>[] = [];
+      jobs.push(
+        Promise.resolve(
+          supabase.rpc('get_owner_deposit_balance' as never, {
+            p_property_id: property.id,
+          } as never),
+        ).then((res) => {
+          if (res.error) {
+            setDepositBalance(null);
+            setDepositLoadFailed(true);
+          } else {
+            const row = Array.isArray(res.data) ? res.data[0] : res.data;
+            setDepositBalance(Number((row as { balance_eur?: number } | null)?.balance_eur ?? 0));
+            setDepositLoadFailed(false);
+          }
+        }),
+      );
       if (showCapital) {
         jobs.push(
           Promise.resolve(supabase.rpc('get_capital_repair_balance', { p_property_id: property.id })).then(
@@ -250,10 +270,12 @@ export function OwnerOverview({
       setElectricityBalance(null);
       setCapitalBalance(null);
       setInternetBalance(null);
+      setDepositBalance(null);
       setWaterLoadFailed(true);
       setElectricityLoadFailed(true);
       setCapitalLoadFailed(true);
       setInternetLoadFailed(true);
+      setDepositLoadFailed(true);
       setWaterMeter(null);
     } finally {
       setExtrasLoading(false);
@@ -417,6 +439,29 @@ export function OwnerOverview({
       onClick: () => onOpenFinance('electricity'),
     });
   }
+  if (!guestLimited) {
+    financeCards.push({
+      key: 'deposit',
+      title: t('account.financeTabDeposit'),
+      amount: depositLoadFailed
+        ? '—'
+        : extrasLoading
+          ? '…'
+          : formatEur(Math.max(0, Number(depositBalance ?? 0))),
+      amountClass:
+        depositLoadFailed || extrasLoading
+          ? 'text-muted'
+          : Number(depositBalance ?? 0) > 0
+            ? 'text-success'
+            : 'text-foreground',
+      status: depositLoadFailed
+        ? '—'
+        : extrasLoading
+          ? t('common.loading')
+          : t('account.depositBalance'),
+      onClick: () => onOpenFinance('deposit'),
+    });
+  }
 
   const panel = 'flex flex-col rounded-xl border border-border bg-background';
   const rowBtn =
@@ -441,25 +486,40 @@ export function OwnerOverview({
             <div className="divide-y divide-border">
               {financeCards.map((card) => {
                 const debtHighlight = card.amountClass === 'text-danger';
+                const creditHighlight = card.amountClass === 'text-success';
                 return (
                   <button
                     key={card.key}
                     type="button"
                     onClick={card.onClick}
                     className={`${rowBtn} ${
-                      debtHighlight ? 'bg-danger-bg/70 hover:bg-danger-bg' : ''
+                      debtHighlight
+                        ? 'bg-danger-bg/70 hover:bg-danger-bg'
+                        : creditHighlight
+                          ? 'bg-success-bg/70 hover:bg-success-bg'
+                          : ''
                     }`}
                   >
                     <span
                       className={`w-0.5 shrink-0 self-stretch rounded-full ${
-                        debtHighlight ? 'bg-danger' : 'bg-border'
+                        debtHighlight
+                          ? 'bg-danger'
+                          : creditHighlight
+                            ? 'bg-success'
+                            : 'bg-border'
                       }`}
                       aria-hidden
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium text-foreground">{card.title}</span>
                       <span
-                        className={`block text-xs ${debtHighlight ? 'text-danger' : 'text-secondary'}`}
+                        className={`block text-xs ${
+                          debtHighlight
+                            ? 'text-danger'
+                            : creditHighlight
+                              ? 'text-success'
+                              : 'text-secondary'
+                        }`}
                       >
                         {card.amount} · {card.status}
                       </span>

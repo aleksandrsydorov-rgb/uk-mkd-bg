@@ -114,7 +114,7 @@ describe('user-facing error mapper', () => {
     const presented = presentFirstRunErrorRow(rows[0], ru);
     expect(presented.reason).toBe(ru('admin.errMixedOwnership'));
     expect(presented.reason).toContain('физическое и юридическое лицо');
-    expect(presented.sheet).toBe('owners');
+    expect(presented.sheet).toBe(ru('admin.bookImportSheetOwners'));
     expect(presented.sheet).not.toBe('validation');
     expect(presented.field).toBe(ru('admin.bookImportFieldOwners'));
     expect(presentFirstRunErrorRow(rows[1], ru).severity).toBe('warning');

@@ -12,9 +12,8 @@ import {
   Hammer,
   Info,
   LayoutGrid,
-  Receipt,
-  Scale,
   Wallet,
+  Zap,
 } from 'lucide-react';
 import type { Database } from '@/lib/database.types';
 import { categoryLabel, type BudgetCategory } from '@/lib/budget';
@@ -25,7 +24,6 @@ import {
   supportOverpayment,
   type SupportAssessmentBalanceRow,
 } from '@/lib/supportFeeBalance';
-import { supportLedgerKindLabelKey } from '@/lib/supportFeeReversal';
 import {
   apartmentCategoryBreakdown,
   buildCapitalReportSnapshot,
@@ -34,6 +32,14 @@ import {
   outstandingFromUtilityBalance,
   type FundTotalsLike,
 } from '@/lib/financeReporting';
+import {
+  buildHouseSummaryExcelRows,
+  debtOverpaymentFromUtilityBalance,
+  downloadApartmentRegistryExcel,
+  downloadDomainBalanceExcel,
+  downloadHouseSummaryExcel,
+  type DomainBalanceExcelRow,
+} from '@/lib/reportExcelExport';
 import {
   filterBalanceMapByPropertyScope,
   filterExpenseRowsByCategoryScope,
@@ -45,19 +51,17 @@ import {
   type ReportGroupScope,
   type ReportPropertyScope,
 } from '@/lib/reportScope';
-import {
-  supportFeeStandingCharges,
-  supportFeeStandingPayments,
-  sumLedgerByKind,
-} from '@/lib/supportFeeOverview';
 import { downloadHtmlAsPdf } from '@/lib/pdfDownload';
 import {
-  capitalOpsHistoryTitleKey,
   sumCapitalOperationalCharges,
   sumCapitalOperationalReceipts,
 } from '@/lib/capitalRepairUi';
 import { useI18n } from '@/i18n/I18nProvider';
 import {
+  labelListing,
+  labelOccupancy,
+  labelOccupantKind,
+  labelOwnerType,
   labelPriority,
   labelRequestStatus,
   labelStaffRole,
@@ -72,44 +76,56 @@ import {
 import { formatOwnerDateTime } from '@/lib/ownerFormat';
 import { emptyBalance, formatEur, type UtilityBalance } from '@/lib/utilities';
 import { toUserFacingMessage } from '@/lib/userFacingError';
-import { formatPropertyIdentity } from '@/lib/propertyIdentity';
+import {
+  formatPropertyIdentity,
+  propertyBlockCode,
+  propertySectionCode,
+} from '@/lib/propertyIdentity';
 
 const REPORT_NAV_ORDER = [
   'summary',
+  'sf-balance',
+  'capital-balance',
+  'water-balance',
+  'electricity-balance',
   'apts',
-  'support-fee',
-  'debt',
-  'fee',
-  'capital',
-  'utilities',
-  'expenses',
   'requests',
 ] as const;
 
 type ReportId = (typeof REPORT_NAV_ORDER)[number];
 
+const DOMAIN_BALANCE_REPORT_IDS = [
+  'sf-balance',
+  'capital-balance',
+  'water-balance',
+  'electricity-balance',
+] as const;
+
+type DomainBalanceReportId = (typeof DOMAIN_BALANCE_REPORT_IDS)[number];
+
+function isDomainBalanceReportId(id: string): id is DomainBalanceReportId {
+  return (DOMAIN_BALANCE_REPORT_IDS as readonly string[]).includes(id);
+}
+
 const REPORT_ICONS: Record<ReportId, LucideIcon> = {
   summary: Building2,
+  'sf-balance': Wallet,
+  'capital-balance': Hammer,
+  'water-balance': Droplets,
+  'electricity-balance': Zap,
   apts: LayoutGrid,
-  'support-fee': Wallet,
-  debt: Scale,
-  fee: Receipt,
-  capital: Hammer,
-  utilities: Droplets,
-  expenses: FileSpreadsheet,
   requests: ClipboardList,
 };
 
-function reportShowsApartmentFilter(id: ReportId) {
-  return id !== 'expenses';
+function reportShowsApartmentFilter(_id: ReportId) {
+  return true;
 }
 
-function reportShowsExpenseCategoryFilter(id: ReportId) {
-  return id === 'expenses';
+function reportShowsExpenseCategoryFilter(_id: ReportId) {
+  return false;
 }
 
 function reportShowsGroupFilter(id: ReportId) {
-  // Shared page filter from the previous workplace; keep value across switches.
   return id === 'summary' || id === 'apts';
 }
 
@@ -117,19 +133,14 @@ function reportShowsDebtSeparationNote(id: ReportId) {
   return id === 'summary' || id === 'apts';
 }
 
+function reportShowsExcelDownload(id: ReportId) {
+  return id === 'summary' || id === 'apts' || isDomainBalanceReportId(id);
+}
+
 type Property = Database['public']['Tables']['properties']['Row'];
 type Request = Database['public']['Tables']['requests']['Row'];
 type UkExpense = Database['public']['Tables']['uk_expenses']['Row'];
 type CapitalLedger = Database['public']['Tables']['capital_repair_ledger']['Row'];
-type UtilityLedgerRow = {
-  id: string;
-  property_id: number;
-  kind: string;
-  amount_eur: number;
-  created_at: string;
-  note?: string | null;
-};
-
 type StaffRow = {
   name: string;
   role: string;
@@ -152,13 +163,6 @@ function dateInPeriod(iso: string, year: number, quarter: number) {
   const m = Number(iso.slice(5, 7));
   if (!Number.isFinite(m) || m < 1) return false;
   return Math.ceil(m / 3) === quarter;
-}
-
-function ledgerInPeriod(entry: SupportFeeEntry, year: number, quarter: number) {
-  if (quarter === 0) {
-    return String(entry.period ?? '').includes(String(year)) || entry.created_at.slice(0, 4) === String(year);
-  }
-  return dateInPeriod(entry.created_at, year, quarter);
 }
 
 function sortApts(properties: Property[]) {
@@ -292,11 +296,6 @@ export function AdminReports({
   const [waterByProperty, setWaterByProperty] = useState<Map<number, UtilityBalance> | null>(null);
   const [electricityByProperty, setElectricityByProperty] = useState<Map<number, UtilityBalance> | null>(null);
   const [internetByProperty, setInternetByProperty] = useState<Map<number, UtilityBalance> | null>(null);
-  const [utilityLedgers, setUtilityLedgers] = useState<{
-    water: UtilityLedgerRow[];
-    electricity: UtilityLedgerRow[];
-    internet: UtilityLedgerRow[];
-  }>({ water: [], electricity: [], internet: [] });
   const [domainLoadNote, setDomainLoadNote] = useState<string | null>(null);
 
   const yearOptions = useMemo(() => {
@@ -342,12 +341,6 @@ export function AdminReports({
     const cat = budgetCategories.find((c) => c.id === id);
     return cat ? categoryLabel(cat, locale) : id.slice(0, 8);
   }
-  const expenseCatLabel =
-    expenseCategoryScope === 'all'
-      ? t('admin.expCategoryAll')
-      : expenseCategoryScope === 'none'
-        ? t('admin.expBudgetCategoryNone')
-        : expenseCategoryName(expenseCategoryScope);
   const groupLabel =
     groupScope === 'all'
       ? t('admin.reportsGroupAll')
@@ -389,18 +382,6 @@ export function AdminReports({
   const scopedCapitalLedger = useMemo(
     () => filterRowsByPropertyScope(capitalLedger, propertyScope, (e) => e.property_id),
     [capitalLedger, propertyScope],
-  );
-  const scopedUtilityLedgers = useMemo(
-    () => ({
-      water: filterRowsByPropertyScope(utilityLedgers.water, propertyScope, (e) => e.property_id),
-      electricity: filterRowsByPropertyScope(
-        utilityLedgers.electricity,
-        propertyScope,
-        (e) => e.property_id,
-      ),
-      internet: filterRowsByPropertyScope(utilityLedgers.internet, propertyScope, (e) => e.property_id),
-    }),
-    [utilityLedgers, propertyScope],
   );
   const scopedRequests = useMemo(
     () => filterRowsByPropertyScope(requests, propertyScope, (r) => r.property_id),
@@ -476,24 +457,7 @@ export function AdminReports({
       if (elecOn && !elec.map) notes.push(t('admin.reportElectricityUnavailable'));
       if (netOn && !net.map) notes.push(t('admin.reportInternetUnavailable'));
 
-      const emptyLed: UtilityLedgerRow[] = [];
-      const [wLed, eLed, iLed] = await Promise.all([
-        waterOn
-          ? supabase.from('water_ledger').select('id, property_id, kind, amount_eur, created_at, note').order('created_at', { ascending: false }).limit(150)
-          : Promise.resolve({ data: emptyLed, error: null }),
-        elecOn
-          ? supabase.from('electricity_ledger').select('id, property_id, kind, amount_eur, created_at, note').order('created_at', { ascending: false }).limit(150)
-          : Promise.resolve({ data: emptyLed, error: null }),
-        netOn
-          ? supabase.from('internet_ledger').select('id, property_id, kind, amount_eur, created_at, note').order('created_at', { ascending: false }).limit(150)
-          : Promise.resolve({ data: emptyLed, error: null }),
-      ]);
       if (!cancelled) {
-        setUtilityLedgers({
-          water: (!wLed.error ? (wLed.data as UtilityLedgerRow[]) : []) ?? [],
-          electricity: (!eLed.error ? (eLed.data as UtilityLedgerRow[]) : []) ?? [],
-          internet: (!iLed.error ? (iLed.data as UtilityLedgerRow[]) : []) ?? [],
-        });
         setDomainLoadNote(notes.length ? notes.join(' · ') : null);
       }
     }
@@ -539,33 +503,305 @@ export function AdminReports({
     }
   }
 
+  function apartmentExcelLabel(p: Property) {
+    return formatPropertyIdentity(p, t);
+  }
+
+  function sectionBlockExcelLabel(p: Property) {
+    const section = propertySectionCode(p);
+    const block = propertyBlockCode(p);
+    if (section && block) return `${section} / ${block}`;
+    if (section) return section;
+    if (block) return t('property.identityBlockShort', { block });
+    return '';
+  }
+
+  function domainBalanceExcelRowsFor(
+    id: DomainBalanceReportId,
+  ): DomainBalanceExcelRow[] {
+    return apts.map((p) => {
+      let debt = 0;
+      let overpayment = 0;
+      if (id === 'sf-balance') {
+        debt = sfDebt(p);
+        overpayment = supportOverpayment(p.overpayment);
+      } else if (id === 'capital-balance') {
+        const pair = debtOverpaymentFromUtilityBalance(
+          scopedCapitalByProperty?.get(p.id),
+          Boolean(scopedCapitalByProperty),
+        );
+        debt = pair.debt;
+        overpayment = pair.overpayment;
+      } else if (id === 'water-balance') {
+        const pair = debtOverpaymentFromUtilityBalance(
+          scopedWater?.get(p.id),
+          Boolean(scopedWater),
+        );
+        debt = pair.debt;
+        overpayment = pair.overpayment;
+      } else {
+        const pair = debtOverpaymentFromUtilityBalance(
+          scopedElectricity?.get(p.id),
+          Boolean(scopedElectricity),
+        );
+        debt = pair.debt;
+        overpayment = pair.overpayment;
+      }
+      return {
+        apartmentLabel: apartmentExcelLabel(p),
+        sectionBlock: sectionBlockExcelLabel(p),
+        owner: String(p.owner_name ?? '').trim(),
+        phone: String(p.owner_phone ?? '').trim(),
+        debt,
+        overpayment,
+      };
+    });
+  }
+
+  function domainBalanceTitle(id: DomainBalanceReportId) {
+    if (id === 'sf-balance') return t('admin.reportCatSupportFee');
+    if (id === 'capital-balance') return t('admin.reportCatCapital');
+    if (id === 'water-balance') return t('admin.water');
+    return t('admin.electricityFinance');
+  }
+
+  function runHouseSummaryExcel() {
+    setBusy('summary-xlsx');
+    setPdfError(null);
+    try {
+      const rows = buildHouseSummaryExcelRows({
+        apartments: apts.map((p) => ({
+          id: p.id,
+          label: formatPropertyIdentity(p, t),
+          supportDebt: sfDebt(p),
+          supportOverpayment: supportOverpayment(p.overpayment),
+        })),
+        capitalByProperty: scopedCapitalByProperty,
+        waterByProperty: scopedWater,
+        electricityByProperty: scopedElectricity,
+      });
+      downloadHouseSummaryExcel({
+        rows,
+        labels: {
+          apartment: t('account.apt'),
+          supportFee: t('admin.reportCatSupportFee'),
+          capital: t('admin.reportCatCapital'),
+          water: t('admin.water'),
+          electricity: t('admin.electricityFinance'),
+          debt: t('account.debt'),
+          overpayment: t('account.overpay'),
+          total: t('admin.pdfTotal'),
+          sheetName: t('admin.reportSummary'),
+        },
+        fileBaseName: `mkd-summary-${filterKey}.xlsx`,
+      });
+    } catch (e: unknown) {
+      setPdfError(toUserFacingMessage(e, t, { fallback: t('err.sendShort') }));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function runDomainBalanceExcel(id: DomainBalanceReportId) {
+    setBusy(`${id}-xlsx`);
+    setPdfError(null);
+    try {
+      const domain = domainBalanceTitle(id);
+      downloadDomainBalanceExcel({
+        rows: domainBalanceExcelRowsFor(id),
+        labels: {
+          apartment: t('account.apt'),
+          sectionBlock: t('admin.reportColSectionBlock'),
+          owner: t('form.colOwner'),
+          phone: t('book.changeField_phone'),
+          domain,
+          debt: t('account.debt'),
+          overpayment: t('account.overpay'),
+          total: t('admin.pdfTotal'),
+          sheetName: domain,
+        },
+        fileBaseName: `mkd-${id}-${filterKey}.xlsx`,
+      });
+    } catch (e: unknown) {
+      setPdfError(toUserFacingMessage(e, t, { fallback: t('err.sendShort') }));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function buildDomainBalancePdf(id: DomainBalanceReportId) {
+    const domain = domainBalanceTitle(id);
+    const rows = domainBalanceExcelRowsFor(id);
+    const debtTotal = rows.reduce((s, r) => s + r.debt, 0);
+    const overTotal = rows.reduce((s, r) => s + r.overpayment, 0);
+    const body =
+      `<p style="margin:0 0 12px;color:#64748b;font-size:11px;">${escapeHtml(cardFilterNote(id))}</p>` +
+      table(
+        [
+          t('account.apt'),
+          t('admin.reportColSectionBlock'),
+          t('form.colOwner'),
+          t('book.changeField_phone'),
+          `${domain} · ${t('account.debt')}`,
+          `${domain} · ${t('account.overpay')}`,
+        ],
+        rows.map((r) => [
+          escapeHtml(r.apartmentLabel),
+          escapeHtml(r.sectionBlock || '—'),
+          escapeHtml(r.owner || '—'),
+          escapeHtml(r.phone || '—'),
+          escapeHtml(money(r.debt)),
+          escapeHtml(money(r.overpayment)),
+        ]),
+        rows.length
+          ? [
+              t('admin.pdfTotal'),
+              '',
+              '',
+              '',
+              escapeHtml(money(debtTotal)),
+              escapeHtml(money(overTotal)),
+            ]
+          : undefined,
+      );
+    return wrapReport(
+      t,
+      `${domain} · ${periodLabel}`,
+      generatedLine(),
+      body,
+      t('admin.reportCategoryScopeNote'),
+    );
+  }
+
   function generatedLine() {
     return `${t('admin.pdfGenerated')}: ${formatOwnerDateTime(new Date().toISOString(), locale)} · ${scopeNote}`;
   }
 
   function cardFilterNote(cardId: string) {
     const lines = [scopeNote];
-    if (cardId === 'expenses') {
-      lines.push(`${t('admin.expBudgetCategory')}: ${expenseCatLabel}`);
-      lines.push(t('admin.reportsExpenseAptNa'));
-    } else {
-      lines.push(t('admin.reportsExpenseFilterNa'));
-    }
+    lines.push(t('admin.reportsExpenseFilterNa'));
     if (cardId === 'summary' && propertyScope !== 'all') {
       lines.push(t('admin.reportsStaffFilterNa'));
     }
-    if (cardId === 'capital') {
+    if (cardId === 'capital-balance') {
       lines.push(
         propertyScope === 'all' ? t('admin.reportsCapitalNotCash') : t('admin.reportsCapitalAptNotFund'),
       );
     }
-    if (cardId !== 'fee' && cardId !== 'expenses' && cardId !== 'requests') {
+    if (cardId !== 'requests') {
       lines.push(t('admin.reportsBalancesNotPeriod'));
     }
-    if (cardId === 'fee' || cardId === 'support-fee') {
+    if (cardId === 'sf-balance') {
       lines.push(t('admin.reportsFeeGrossNote'));
     }
     return lines.join(' · ');
+  }
+
+  function apartmentRegistryExcelPayload() {
+    const headers = [
+      t('account.apt'),
+      t('form.colApt'),
+      t('admin.reportColSectionBlock'),
+      t('form.colFloor'),
+      t('form.colArea'),
+      t('admin.reportLivingArea'),
+      t('form.colOwner'),
+      t('book.changeField_phone'),
+      t('book.changeField_email'),
+      t('form.colStatus'),
+      t('admin.reportOwnerType'),
+      t('admin.reportCompanyName'),
+      t('account.occupancy'),
+      t('registry.occupantKind'),
+      t('registry.occupantName'),
+      t('registry.occupantPhone'),
+      t('registry.occupantEmail'),
+      t('book.purpose'),
+      t('book.idealParts'),
+      t('admin.reportOwnershipType'),
+      t('admin.meterNumber'),
+      t('account.pets'),
+      `${t('admin.reportCatSupportFee')} · ${t('account.debt')}`,
+      `${t('admin.reportCatSupportFee')} · ${t('account.overpay')}`,
+      `${t('admin.reportCatCapital')} · ${t('account.debt')}`,
+      `${t('admin.reportCatCapital')} · ${t('account.overpay')}`,
+      `${t('admin.water')} · ${t('account.debt')}`,
+      `${t('admin.water')} · ${t('account.overpay')}`,
+      `${t('admin.electricityFinance')} · ${t('account.debt')}`,
+      `${t('admin.electricityFinance')} · ${t('account.overpay')}`,
+      `${t('admin.internet')} · ${t('account.debt')}`,
+      `${t('admin.internet')} · ${t('account.overpay')}`,
+    ];
+    const rows = apts.map((p) => {
+      const capital = debtOverpaymentFromUtilityBalance(
+        scopedCapitalByProperty?.get(p.id),
+        Boolean(scopedCapitalByProperty),
+      );
+      const water = debtOverpaymentFromUtilityBalance(scopedWater?.get(p.id), Boolean(scopedWater));
+      const electricity = debtOverpaymentFromUtilityBalance(
+        scopedElectricity?.get(p.id),
+        Boolean(scopedElectricity),
+      );
+      const internet = debtOverpaymentFromUtilityBalance(
+        scopedInternet?.get(p.id),
+        Boolean(scopedInternet),
+      );
+      const section = propertySectionCode(p);
+      const block = propertyBlockCode(p);
+      return [
+        formatPropertyIdentity(p, t),
+        String(p.apartment_number ?? ''),
+        section && block ? `${section} / ${block}` : section || block || '',
+        p.floor ?? '',
+        p.area_sqm ?? '',
+        p.living_area_sqm ?? '',
+        String(p.owner_name ?? ''),
+        String(p.owner_phone ?? ''),
+        String(p.owner_email ?? ''),
+        labelListing(p.status, t),
+        labelOwnerType(p.owner_type, t),
+        String(p.company_name ?? ''),
+        labelOccupancy(p.occupancy_status, t),
+        labelOccupantKind(p.occupant_kind, t),
+        String(p.occupant_name ?? ''),
+        String(p.occupant_phone ?? ''),
+        String(p.occupant_email ?? ''),
+        String(p.purpose ?? ''),
+        p.ideal_parts_percent ?? '',
+        String(p.ownership_type ?? ''),
+        String(p.electricity_meter_number ?? ''),
+        String(p.pet_info ?? ''),
+        sfDebt(p),
+        supportOverpayment(p.overpayment),
+        capital.debt,
+        capital.overpayment,
+        water.debt,
+        water.overpayment,
+        electricity.debt,
+        electricity.overpayment,
+        internet.debt,
+        internet.overpayment,
+      ] as (string | number)[];
+    });
+    return { headers, rows };
+  }
+
+  function runApartmentRegistryExcel() {
+    setBusy('apts-xlsx');
+    setPdfError(null);
+    try {
+      const { headers, rows } = apartmentRegistryExcelPayload();
+      downloadApartmentRegistryExcel({
+        headers,
+        rows,
+        sheetName: t('admin.reportApts'),
+        fileBaseName: `mkd-apts-${filterKey}.xlsx`,
+      });
+    } catch (e: unknown) {
+      setPdfError(toUserFacingMessage(e, t, { fallback: t('err.sendShort') }));
+    } finally {
+      setBusy(null);
+    }
   }
 
   function sfDebt(p: Property) {
@@ -638,14 +874,6 @@ export function AdminReports({
         .reduce((s, e) => s + Number(e.amount ?? 0), 0),
     [periodExpenseRows],
   );
-  const periodFeeRows = useMemo(
-    () =>
-      scopedLedger
-        .filter((e) => ledgerInPeriod(e, yearNum, quarter))
-        .sort((a, b) => a.created_at.localeCompare(b.created_at)),
-    [scopedLedger, yearNum, quarter],
-  );
-  const periodDebtRows = useMemo(() => apts.filter((p) => sfDebt(p) > 0), [apts, scopedAssessments, supportAssessmentsLoaded]);
   const periodRequestRows = useMemo(
     () =>
       [...scopedRequests]
@@ -653,40 +881,6 @@ export function AdminReports({
         .sort((a, b) => b.created_at.localeCompare(a.created_at)),
     [scopedRequests, yearNum, quarter],
   );
-  const periodCapitalRows = useMemo(
-    () => scopedCapitalLedger.filter((e) => dateInPeriod(e.created_at, yearNum, quarter)),
-    [scopedCapitalLedger, yearNum, quarter],
-  );
-  const feeMoveKpis = [
-    { label: t('admin.reportSfStandingCharges'), value: money(supportFeeStandingCharges(periodFeeRows)) },
-    { label: t('admin.reportSfStandingPayments'), value: money(supportFeeStandingPayments(periodFeeRows)) },
-    { label: t('admin.reportSfCharges'), value: money(sumLedgerByKind(periodFeeRows, 'charge')) },
-    { label: t('admin.reportSfPayments'), value: money(sumLedgerByKind(periodFeeRows, 'payment')) },
-    { label: t('admin.reportSfReversals'), value: money(sumLedgerByKind(periodFeeRows, 'payment_reversal')) },
-    { label: t('admin.reportSfVoids'), value: money(sumLedgerByKind(periodFeeRows, 'assessment_void')) },
-    { label: t('admin.kindAssessmentRestore'), value: money(sumLedgerByKind(periodFeeRows, 'assessment_restore')) },
-  ];
-  const supportFeeKpis = [
-    { label: t('admin.sfOutstandingLabel'), value: money(sfSnap.outstanding) },
-    { label: t('admin.sfOverpaymentLabel'), value: money(sfSnap.overpayment) },
-    { label: t('admin.reportSfAptsWithDue'), value: String(sfSnap.apartmentsWithOutstanding) },
-    ...feeMoveKpis,
-  ];
-  const capitalKpis =
-    capitalSnap.reliability === 'unavailable'
-      ? [{ label: t('admin.reportCapOutstanding'), value: dash }]
-      : [
-          { label: t('admin.reportCapCharged'), value: money(capitalSnap.charged ?? 0) },
-          { label: t('admin.reportCapPaid'), value: money(capitalSnap.paid ?? 0) },
-          { label: t('admin.reportCapOutstanding'), value: money(capitalSnap.outstanding ?? 0) },
-          { label: t('admin.reportCapDebtApts'), value: String(capitalSnap.apartmentsWithDebt ?? 0) },
-        ];
-  const utilityKpis = [
-    { label: t('admin.water'), value: moneyOrDash(utilitiesSnap.waterOutstanding, money, dash) },
-    { label: t('admin.electricityFinance'), value: moneyOrDash(utilitiesSnap.electricityOutstanding, money, dash) },
-    { label: t('admin.internet'), value: moneyOrDash(utilitiesSnap.internetOutstanding, money, dash) },
-    { label: t('admin.reportUtilitiesDomainSum'), value: moneyOrDash(utilitiesSnap.combinedDomainOutstanding, money, dash) },
-  ];
 
   const cards: ReportCard[] = [
     {
@@ -755,224 +949,99 @@ export function AdminReports({
       },
     },
     {
-      id: 'support-fee',
+      id: 'sf-balance',
       category: 'support_fee',
-      title: t('admin.reportSupportFee'),
-      navLabel: t('admin.reportNavSupportFee'),
-      hint: t('admin.reportSupportFeeHint'),
-      preview: supportFeeKpis,
-      build: () => {
-        const body =
-          `<p style="margin:0 0 12px;color:#64748b;font-size:11px;">${escapeHtml(cardFilterNote('support-fee'))}</p>` +
-          kpiGrid([
-            ...supportFeeKpis,
-            { label: t('admin.reportReliability'), value: t('admin.reportReliabilityD1') },
-          ]) +
-          table(
-            [t('form.colApt'), t('form.colOwner'), t('admin.sfOutstandingLabel'), t('admin.sfOverpaymentLabel')],
-            apts.map((p) => [
-              escapeHtml(formatPropertyIdentity(p, t)),
-              escapeHtml(p.owner_name),
-              escapeHtml(money(sfDebt(p))),
-              escapeHtml(money(supportOverpayment(p.overpayment))),
-            ])
-          );
-        return wrapReport(
-          t,
-          `${t('admin.reportSupportFee')} · ${periodLabel}`,
-          generatedLine(),
-          body,
-          t('admin.reportSupportFeeScope')
-        );
-      },
+      title: t('admin.reportCatSupportFee'),
+      navLabel: t('admin.reportNavSfBalance'),
+      hint: t('admin.reportDomainBalanceHint'),
+      preview: (() => {
+        const rows = domainBalanceExcelRowsFor('sf-balance');
+        return [
+          { label: t('admin.apts'), value: String(rows.length) },
+          {
+            label: t('account.debt'),
+            value: money(rows.reduce((s, r) => s + r.debt, 0)),
+          },
+          {
+            label: t('account.overpay'),
+            value: money(rows.reduce((s, r) => s + r.overpayment, 0)),
+          },
+        ];
+      })(),
+      build: () => buildDomainBalancePdf('sf-balance'),
     },
     {
-      id: 'debt',
-      category: 'support_fee',
-      title: t('admin.reportDebt'),
-      navLabel: t('admin.reportNavDebt'),
-      hint: t('admin.reportDebtHint'),
-      preview: [
-        { label: t('admin.reportSfAptsWithDue'), value: String(periodDebtRows.length) },
-        {
-          label: t('admin.sfOutstandingLabel'),
-          value: money(periodDebtRows.reduce((s, p) => s + sfDebt(p), 0)),
-        },
-      ],
-      build: () => {
-        const rows = periodDebtRows;
-        const total = rows.reduce((s, p) => s + sfDebt(p), 0);
-        const body =
-          `<p style="margin:0 0 12px;color:#64748b;font-size:11px;">${escapeHtml(cardFilterNote('debt'))}</p>` +
-          table(
-            [t('form.colApt'), t('form.colOwner'), t('form.colFloor'), t('admin.sfOutstandingLabel')],
-            rows.map((p) => [
-              escapeHtml(formatPropertyIdentity(p, t)),
-              escapeHtml(p.owner_name),
-              escapeHtml(p.floor ?? '—'),
-              escapeHtml(money(sfDebt(p))),
-            ]),
-            rows.length ? [t('admin.pdfTotal'), '', '', escapeHtml(money(total))] : undefined
-          );
-        return wrapReport(
-          t,
-          `${t('admin.reportDebt')} · ${periodLabel}`,
-          generatedLine(),
-          rows.length
-            ? body
-            : `<p>${escapeHtml(cardFilterNote('debt'))}</p><p>${escapeHtml(t('admin.pdfNoRows'))}</p>`,
-          t('admin.reportSupportFeeScope')
-        );
-      },
-    },
-    {
-      id: 'fee',
-      category: 'support_fee',
-      title: t('admin.reportFee'),
-      navLabel: t('admin.reportFee'),
-      hint: t('admin.reportFeeHint'),
-      preview: feeMoveKpis,
-      build: () => {
-        const rows = periodFeeRows;
-        const body =
-          `<p style="margin:0 0 12px;color:#64748b;font-size:11px;">${escapeHtml(cardFilterNote('fee'))}</p>` +
-          kpiGrid(feeMoveKpis) +
-          table(
-            [t('admin.pdfDate'), t('form.colApt'), t('admin.pdfKind'), t('admin.pdfAmount'), t('admin.pdfNote')],
-            rows.map((e) => {
-              const apt = byId.get(e.property_id);
-              return [
-                escapeHtml(e.created_at.slice(0, 10)),
-                escapeHtml(apt ? formatPropertyIdentity(apt, t) : String(e.property_id)),
-                escapeHtml(t(supportLedgerKindLabelKey(e.kind))),
-                escapeHtml(money(Number(e.amount ?? 0))),
-                escapeHtml(e.note),
-              ];
-            })
-          );
-        return wrapReport(
-          t,
-          `${t('admin.reportFee')} · ${periodLabel}`,
-          generatedLine(),
-          rows.length
-            ? body
-            : `<p>${escapeHtml(cardFilterNote('fee'))}</p><p>${escapeHtml(t('admin.pdfNoRows'))}</p>`,
-          t('admin.reportSupportFeeScope'),
-        );
-      },
-    },
-    {
-      id: 'capital',
+      id: 'capital-balance',
       category: 'capital',
-      title: t('admin.reportCapital'),
-      navLabel: t('admin.reportCapital'),
-      hint: t('admin.reportCapitalHint'),
-      preview: capitalKpis,
-      build: () => {
-        if (capitalSnap.reliability === 'unavailable') {
-          return wrapReport(
-            t,
-            `${t('admin.reportCapital')} · ${periodLabel}`,
-            generatedLine(),
-            `<p>${escapeHtml(cardFilterNote('capital'))}</p><p>${escapeHtml(t('admin.reportCapitalUnavailable'))}</p>`,
-            t('admin.reportCapitalScope')
-          );
-        }
-        const periodRows = periodCapitalRows;
-        const body =
-          `<p style="margin:0 0 12px;color:#64748b;font-size:11px;">${escapeHtml(cardFilterNote('capital'))}</p>` +
-          kpiGrid([
-            ...capitalKpis,
-            { label: t('admin.reportReliability'), value: t('admin.reportReliabilityLedger') },
-          ]) +
-          table(
-            [t('admin.pdfDate'), t('form.colApt'), t('admin.pdfKind'), t('admin.pdfAmount'), t('admin.pdfNote')],
-            periodRows.map((e) => {
-              const apt = byId.get(e.property_id);
-              return [
-                escapeHtml(e.created_at.slice(0, 10)),
-                escapeHtml(apt ? formatPropertyIdentity(apt, t) : String(e.property_id)),
-                escapeHtml(t(capitalOpsHistoryTitleKey(e.kind))),
-                escapeHtml(money(Number(e.amount_eur ?? 0))),
-                escapeHtml(e.note),
-              ];
-            })
-          );
-        return wrapReport(
-          t,
-          `${t('admin.reportCapital')} · ${periodLabel}`,
-          generatedLine(),
-          body,
-          t('admin.reportCapitalScope')
-        );
-      },
+      title: t('admin.reportCatCapital'),
+      navLabel: t('admin.reportNavCapitalBalance'),
+      hint: t('admin.reportDomainBalanceHint'),
+      preview: (() => {
+        const rows = domainBalanceExcelRowsFor('capital-balance');
+        return [
+          { label: t('admin.apts'), value: String(rows.length) },
+          {
+            label: t('account.debt'),
+            value: money(rows.reduce((s, r) => s + r.debt, 0)),
+          },
+          {
+            label: t('account.overpay'),
+            value: money(rows.reduce((s, r) => s + r.overpayment, 0)),
+          },
+        ];
+      })(),
+      build: () => buildDomainBalancePdf('capital-balance'),
     },
     {
-      id: 'utilities',
+      id: 'water-balance',
       category: 'utilities',
-      title: t('admin.reportUtilities'),
-      navLabel: t('admin.reportUtilities'),
-      hint: t('admin.reportUtilitiesHint'),
-      preview: utilityKpis,
-      build: () => {
-        if (utilitiesSnap.reliability === 'unavailable') {
-          return wrapReport(
-            t,
-            `${t('admin.reportUtilities')} · ${periodLabel}`,
-            generatedLine(),
-            `<p>${escapeHtml(cardFilterNote('utilities'))}</p><p>${escapeHtml(t('admin.reportUtilitiesUnavailable'))}</p>`,
-            t('admin.reportUtilitiesScope')
-          );
-        }
-        const body =
-          `<p style="margin:0 0 12px;color:#64748b;font-size:11px;">${escapeHtml(cardFilterNote('utilities'))}</p>` +
-          kpiGrid([
-            ...utilityKpis,
-            { label: t('admin.reportReliability'), value: t('admin.reportReliabilityLedger') },
-          ]) +
-          `<p style="margin:0 0 12px;color:#64748b;font-size:11px;">${escapeHtml(t('admin.reportUtilitiesNotConsumption'))}</p>` +
-          table(
-            [t('form.colApt'), t('admin.water'), t('admin.electricity'), t('admin.internet')],
-            apts.map((p) => [
-              escapeHtml(formatPropertyIdentity(p, t)),
-              escapeHtml(moneyOrDash(scopedWater ? outstandingFromUtilityBalance(scopedWater.get(p.id)) : null, money, dash)),
-              escapeHtml(moneyOrDash(scopedElectricity ? outstandingFromUtilityBalance(scopedElectricity.get(p.id)) : null, money, dash)),
-              escapeHtml(moneyOrDash(scopedInternet ? outstandingFromUtilityBalance(scopedInternet.get(p.id)) : null, money, dash)),
-            ])
-          );
-        const hist = (['water', 'electricity', 'internet'] as const).flatMap((domain) =>
-          scopedUtilityLedgers[domain]
-            .filter((e) => dateInPeriod(e.created_at, yearNum, quarter))
-            .map((e) => {
-              const apt = byId.get(e.property_id);
-              return [
-                escapeHtml(e.created_at.slice(0, 10)),
-                escapeHtml(domain),
-                escapeHtml(apt ? formatPropertyIdentity(apt, t) : String(e.property_id)),
-                escapeHtml(e.kind),
-                escapeHtml(money(Number(e.amount_eur ?? 0))),
-              ];
-            })
-        );
-        const histTable = table(
-          [t('admin.pdfDate'), t('admin.reportCatUtilities'), t('form.colApt'), t('admin.pdfKind'), t('admin.pdfAmount')],
-          hist
-        );
-        return wrapReport(
-          t,
-          `${t('admin.reportUtilities')} · ${periodLabel}`,
-          generatedLine(),
-          body + histTable,
-          t('admin.reportUtilitiesScope')
-        );
-      },
+      title: t('admin.water'),
+      navLabel: t('admin.reportNavWaterBalance'),
+      hint: t('admin.reportDomainBalanceHint'),
+      preview: (() => {
+        const rows = domainBalanceExcelRowsFor('water-balance');
+        return [
+          { label: t('admin.apts'), value: String(rows.length) },
+          {
+            label: t('account.debt'),
+            value: money(rows.reduce((s, r) => s + r.debt, 0)),
+          },
+          {
+            label: t('account.overpay'),
+            value: money(rows.reduce((s, r) => s + r.overpayment, 0)),
+          },
+        ];
+      })(),
+      build: () => buildDomainBalancePdf('water-balance'),
+    },
+    {
+      id: 'electricity-balance',
+      category: 'utilities',
+      title: t('admin.electricityFinance'),
+      navLabel: t('admin.reportNavElectricityBalance'),
+      hint: t('admin.reportDomainBalanceHint'),
+      preview: (() => {
+        const rows = domainBalanceExcelRowsFor('electricity-balance');
+        return [
+          { label: t('admin.apts'), value: String(rows.length) },
+          {
+            label: t('account.debt'),
+            value: money(rows.reduce((s, r) => s + r.debt, 0)),
+          },
+          {
+            label: t('account.overpay'),
+            value: money(rows.reduce((s, r) => s + r.overpayment, 0)),
+          },
+        ];
+      })(),
+      build: () => buildDomainBalancePdf('electricity-balance'),
     },
     {
       id: 'apts',
       category: 'overview',
       title: t('admin.reportApts'),
       navLabel: t('admin.reportNavApts'),
-      hint: t('admin.reportAptsHint'),
+      hint: t('admin.reportAptsExcelHint'),
       preview: [
         { label: t('admin.apts'), value: String(apts.length) },
         { label: t('admin.sfOutstandingLabel'), value: money(sfSnap.outstanding) },
@@ -1019,42 +1088,6 @@ export function AdminReports({
             })
           );
         return wrapReport(t, `${t('admin.reportApts')} · ${periodLabel}`, generatedLine(), body, t('admin.reportCategoryScopeNote'));
-      },
-    },
-    {
-      id: 'expenses',
-      category: 'ops',
-      title: t('admin.reportExpenses'),
-      navLabel: t('admin.reportExpenses'),
-      hint: t('admin.reportExpensesHint'),
-      preview: [
-        { label: t('admin.pdfRows'), value: String(periodExpenseRows.length) },
-        { label: t('admin.published'), value: money(periodExpensePublishedTotal) },
-      ],
-      build: () => {
-        const rows = periodExpenseRows;
-        const body =
-          `<p style="margin:0 0 12px;color:#64748b;font-size:11px;">${escapeHtml(cardFilterNote('expenses'))}</p>` +
-          table(
-            [t('admin.pdfDate'), t('admin.pdfTitle'), t('admin.pdfAmount'), t('form.colStatus')],
-            rows.map((e) => [
-              escapeHtml(e.expense_date.slice(0, 10)),
-              escapeHtml(e.title),
-              escapeHtml(money(Number(e.amount ?? 0))),
-              escapeHtml(isExpensePublished(e) ? t('admin.published') : t('admin.pending')),
-            ]),
-            rows.length
-              ? [t('admin.pdfTotal'), t('admin.published'), escapeHtml(money(periodExpensePublishedTotal)), '']
-              : undefined
-          );
-        return wrapReport(
-          t,
-          `${t('admin.reportExpenses')} · ${periodLabel}`,
-          generatedLine(),
-          rows.length
-            ? body
-            : `<p>${escapeHtml(cardFilterNote('expenses'))}</p><p>${escapeHtml(t('admin.pdfNoRows'))}</p>`,
-        );
       },
     },
     {
@@ -1150,21 +1183,43 @@ export function AdminReports({
                 <h2 className="text-lg font-semibold text-foreground">{selectedCard.title}</h2>
                 <p className="mt-1 text-sm text-muted">{selectedCard.hint}</p>
               </div>
-              <AdminSecondaryButton
-                type="button"
-                disabled={busy !== null}
-                className="!shrink-0 gap-1.5 self-start"
-                onClick={() =>
-                  void run(
-                    selectedCard.id,
-                    `mkd-${selectedCard.id}-${filterKey}.pdf`,
-                    selectedCard.build(),
-                  )
-                }
-              >
-                <Download className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
-                {busy === selectedCard.id ? t('common.preparingPdf') : t('common.downloadPdf')}
-              </AdminSecondaryButton>
+              <div className="flex flex-wrap gap-2 self-start">
+                {reportShowsExcelDownload(selectedCard.id) ? (
+                  <AdminSecondaryButton
+                    type="button"
+                    disabled={busy !== null}
+                    className="!shrink-0 gap-1.5"
+                    onClick={() => {
+                      if (selectedCard.id === 'summary') runHouseSummaryExcel();
+                      else if (selectedCard.id === 'apts') runApartmentRegistryExcel();
+                      else if (isDomainBalanceReportId(selectedCard.id)) {
+                        runDomainBalanceExcel(selectedCard.id);
+                      }
+                    }}
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                    {busy === `${selectedCard.id}-xlsx` ||
+                    (selectedCard.id === 'summary' && busy === 'summary-xlsx')
+                      ? t('common.preparingExcel')
+                      : t('common.downloadExcel')}
+                  </AdminSecondaryButton>
+                ) : null}
+                <AdminSecondaryButton
+                  type="button"
+                  disabled={busy !== null}
+                  className="!shrink-0 gap-1.5"
+                  onClick={() =>
+                    void run(
+                      selectedCard.id,
+                      `mkd-${selectedCard.id}-${filterKey}.pdf`,
+                      selectedCard.build(),
+                    )
+                  }
+                >
+                  <Download className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                  {busy === selectedCard.id ? t('common.preparingPdf') : t('common.downloadPdf')}
+                </AdminSecondaryButton>
+              </div>
             </div>
 
             {reportShowsDebtSeparationNote(selectedCard.id) ? (
@@ -1291,7 +1346,11 @@ export function AdminReports({
               </div>
             </div>
 
-            <p className="mt-4 text-[11px] text-muted">{t('admin.reportsPdfWithSettings')}</p>
+            <p className="mt-4 text-[11px] text-muted">
+              {reportShowsExcelDownload(selectedCard.id)
+                ? t('admin.reportsExcelWithSettings')
+                : t('admin.reportsPdfWithSettings')}
+            </p>
           </div>
         </div>
       </section>

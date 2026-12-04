@@ -11,6 +11,7 @@ import {
   type XlsxListValidationItem,
   type XlsxWholeNumberValidationItem,
 } from '@/lib/importTemplates/xlsxListValidation';
+import { platformDownloadFileName } from '@/lib/platformDownloadFileName';
 
 export const IMPORT_INSTRUCTION_SHEET: Record<ImportTemplateLocale, string> = {
   ru: 'Инструкция',
@@ -374,7 +375,8 @@ export function downloadImportTemplateBuffer(
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = fileBaseName.endsWith('.xlsx') ? fileBaseName : `${fileBaseName}.xlsx`;
+  const withExt = fileBaseName.endsWith('.xlsx') ? fileBaseName : `${fileBaseName}.xlsx`;
+  a.download = platformDownloadFileName(withExt);
   a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();

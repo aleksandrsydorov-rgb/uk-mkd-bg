@@ -17,7 +17,7 @@ describe('ownerAttentionNav', () => {
   });
 
   it('puts unanswered poll badge on ук and never on документы (Собрания)', () => {
-    const counts = { unansweredPolls: 1, unreadChat: 0 };
+    const counts = { unansweredPolls: 1, unreadChat: 0, unseenCleaningDone: 0 };
     expect(ownerMenuBadgeCount('ук', counts)).toBe(1);
     expect(ownerMenuBadgeCount('документы', counts)).toBe(0);
     expect(ownerMenuBadgeTone('ук', counts)).toBe('warning');
@@ -25,9 +25,22 @@ describe('ownerAttentionNav', () => {
   });
 
   it('combines chat + polls on ук; chat wins tone', () => {
-    const counts = { unansweredPolls: 2, unreadChat: 3 };
+    const counts = { unansweredPolls: 2, unreadChat: 3, unseenCleaningDone: 0 };
     expect(ownerMenuBadgeCount('ук', counts)).toBe(5);
     expect(ownerMenuBadgeTone('ук', counts)).toBe('danger');
+  });
+
+  it('puts unseen done cleaning badge on услуги / cleaning tab target', () => {
+    const counts = { unansweredPolls: 0, unreadChat: 0, unseenCleaningDone: 2 };
+    expect(OWNER_ATTENTION_TARGETS.cleaning_done_unseen).toMatchObject({
+      menu: 'услуги',
+      facilityTab: 'уборка',
+    });
+    expect(ownerMenuBadgeCount('услуги', counts)).toBe(2);
+    expect(ownerMenuBadgeTone('услуги', counts)).toBe('warning');
+    expect(ownerAttentionHref('cleaning_done_unseen')).toBe(
+      '/account?section=services&serviceTab=cleaning',
+    );
   });
 
   it('maps communication, UK work and meetings kinds to current menu shell', () => {

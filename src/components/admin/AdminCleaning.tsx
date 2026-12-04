@@ -10,8 +10,11 @@ import { formatOwnerDate, formatOwnerDateTime } from '@/lib/ownerFormat';
 import {
   CLEANING_SERVICE_KINDS,
   CLEANING_TIME_SLOTS,
+  canAccessCleaningOrders,
   canSeeCleaningAdmin,
+  cleaningMinPreferredDate,
   cleaningStatusTone,
+  isCleaningPreferredDateInPast,
   type CleaningOrderAdminRow,
   type CleaningServiceKind,
   type CleaningTimeSlot,
@@ -38,7 +41,7 @@ import { BrushCleaning } from 'lucide-react';
 
 type PropertyOption = ApartmentOption;
 
-type PanelTab = 'orders' | 'new';
+type PanelTab = 'available' | 'mine' | 'orders' | 'new';
 
 export function AdminCleaning({
   supabase,
@@ -50,14 +53,16 @@ export function AdminCleaning({
   staffRole: string;
 }) {
   const { t, locale } = useI18n();
-  const canSee = canSeeCleaningAdmin(staffRole);
+  const canSee = canAccessCleaningOrders(staffRole);
+  const canCreateOrders = canSeeCleaningAdmin(staffRole);
+  const isCleanerOnly = staffRole === 'уборщик';
 
   const sorted = useMemo(
     () => [...properties].sort(comparePropertyIdentityOrder),
     [properties],
   );
 
-  const [panelTab, setPanelTab] = useState<PanelTab>('orders');
+  const [panelTab, setPanelTab] = useState<PanelTab>(isCleanerOnly ? 'available' : 'orders');
   const [rows, setRows] = useState<CleaningOrderAdminRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -146,10 +151,16 @@ export function AdminCleaning({
     };
   }, [canSee, load]);
 
+  const minPreferredDate = cleaningMinPreferredDate();
+
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!propertyId) {
       setError(t('admin.pickProperty'));
+      return;
+    }
+    if (isCleaningPreferredDateInPast(preferredDate)) {
+      setError(t('admin.errCleaningDatePast'));
       return;
     }
     setBusy(true);
@@ -168,7 +179,26 @@ export function AdminCleaning({
       setNote('');
       setPreferredDate('');
       await load();
-      setPanelTab('orders');
+      setPanelTab(isCleanerOnly ? 'available' : 'orders');
+    } catch (err: unknown) {
+      setError(ownerVisibleError(err, t('admin.errGeneric')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleClaim(id: string) {
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const { error: rpcErr } = await supabase.rpc('claim_cleaning_order', {
+        p_order_id: id,
+      });
+      if (rpcErr) throw rpcErr;
+      setSuccess(t('admin.cleanStatusUpdated'));
+      await load();
+      setPanelTab('mine');
     } catch (err: unknown) {
       setError(ownerVisibleError(err, t('admin.errGeneric')));
     } finally {
@@ -193,6 +223,10 @@ export function AdminCleaning({
     const prevSlot = String(row.time_slot ?? '');
     if (draft.date === prevDate && draft.slot === prevSlot) {
       setSuccess(t('admin.cleanScheduleUnchanged'));
+      return;
+    }
+    if (isCleaningPreferredDateInPast(draft.date)) {
+      setError(t('admin.errCleaningDatePast'));
       return;
     }
     setBusy(true);
@@ -281,10 +315,43 @@ export function AdminCleaning({
     );
   }
 
-  const tabItems = [
-    { id: 'orders', label: t('admin.cleanTabOrders') },
-    { id: 'new', label: t('admin.cleanTabNew') },
-  ];
+  const availableRows = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          !r.assigned_staff_id &&
+          (r.status === 'pending' || r.status === 'confirmed'),
+      ),
+    [rows],
+  );
+  const mineRows = useMemo(
+    () => rows.filter((r) => r.assigned_to_me && r.status !== 'cancelled'),
+    [rows],
+  );
+  const visibleRows =
+    panelTab === 'available'
+      ? availableRows
+      : panelTab === 'mine'
+        ? mineRows
+        : rows;
+
+  const tabItems = isCleanerOnly
+    ? [
+        {
+          id: 'available' as const,
+          label: t('admin.cleanTabAvailable'),
+          count: availableRows.length || undefined,
+        },
+        {
+          id: 'mine' as const,
+          label: t('admin.cleanTabMine'),
+          count: mineRows.length || undefined,
+        },
+      ]
+    : [
+        { id: 'orders' as const, label: t('admin.cleanTabOrders') },
+        ...(canCreateOrders ? [{ id: 'new' as const, label: t('admin.cleanTabNew') }] : []),
+      ];
 
   return (
     <div className="space-y-4">
@@ -293,14 +360,16 @@ export function AdminCleaning({
       {success ? <AdminInlineAlert tone="success">{success}</AdminInlineAlert> : null}
 
       <section className={`${adminCardClass} space-y-4 p-3 md:p-4`}>
-        <SectionPanelTabs
-          aria-label={t('admin.cleaning')}
-          value={panelTab}
-          onChange={(id) => setPanelTab(id as PanelTab)}
-          items={tabItems}
-        />
+        {tabItems.length > 1 ? (
+          <SectionPanelTabs
+            aria-label={t('admin.cleaning')}
+            value={panelTab}
+            onChange={(id) => setPanelTab(id as PanelTab)}
+            items={tabItems}
+          />
+        ) : null}
 
-        {panelTab === 'orders' ? (
+        {panelTab !== 'new' ? (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-semibold text-foreground">{t('admin.cleanOrders')}</h3>
@@ -314,13 +383,21 @@ export function AdminCleaning({
             </div>
             {loading ? (
               <p className="text-sm text-muted">{t('common.loading')}</p>
-            ) : rows.length === 0 ? (
+            ) : visibleRows.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
                 <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-accent/10 text-accent">
                   <BrushCleaning className="h-6 w-6" aria-hidden strokeWidth={1.75} />
                 </span>
-                <p className="text-sm font-semibold text-foreground">{t('admin.cleanEmpty')}</p>
-                <p className="max-w-md text-xs text-muted">{t('admin.cleanEmptyHint')}</p>
+                <p className="text-sm font-semibold text-foreground">
+                  {panelTab === 'available'
+                    ? t('admin.cleanAvailableEmpty')
+                    : panelTab === 'mine'
+                      ? t('admin.cleanMineEmpty')
+                      : t('admin.cleanEmpty')}
+                </p>
+                {panelTab === 'orders' ? (
+                  <p className="max-w-md text-xs text-muted">{t('admin.cleanEmptyHint')}</p>
+                ) : null}
               </div>
             ) : (
               <AdminTableShell>
@@ -335,7 +412,11 @@ export function AdminCleaning({
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((row) => (
+                    {visibleRows.map((row) => {
+                      const canOperate =
+                        canCreateOrders || Boolean(row.assigned_to_me);
+                      const inPool = !row.assigned_staff_id;
+                      return (
                       <tr key={row.id} className={adminTableRowClass}>
                         <td className={`${adminTableCellClass} min-w-0 max-w-[18rem]`}>
                           <span className="block whitespace-normal break-words">
@@ -355,11 +436,13 @@ export function AdminCleaning({
                           <div className="text-xs text-muted">{slotLabel(row.time_slot)}</div>
                         </td>
                         <td className={adminTableCellClass}>
-                          {row.status === 'pending' || row.status === 'confirmed' ? (
+                          {canOperate &&
+                          (row.status === 'pending' || row.status === 'confirmed') ? (
                             <div className="flex flex-col gap-1">
                               <input
                                 type="date"
                                 className={adminFieldClass}
+                                min={minPreferredDate}
                                 value={draftFor(row).date}
                                 disabled={busy}
                                 onChange={(e) =>
@@ -415,16 +498,28 @@ export function AdminCleaning({
                         </td>
                         <td className={adminTableCellClass}>
                           <div className="flex flex-wrap gap-2">
-                            {row.status === 'pending' ? (
+                            {inPool &&
+                            (row.status === 'pending' || row.status === 'confirmed') ? (
+                              <AdminPrimaryButton
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleClaim(row.id)}
+                              >
+                                {t('admin.cleanClaim')}
+                              </AdminPrimaryButton>
+                            ) : null}
+                            {canOperate && row.status === 'pending' ? (
                               <>
-                                <button
-                                  type="button"
-                                  className="text-xs text-accent hover:underline"
-                                  disabled={busy}
-                                  onClick={() => void setStatus(row.id, 'confirmed', true)}
-                                >
-                                  {t('admin.cleanConfirmWo')}
-                                </button>
+                                {canCreateOrders ? (
+                                  <button
+                                    type="button"
+                                    className="text-xs text-accent hover:underline"
+                                    disabled={busy}
+                                    onClick={() => void setStatus(row.id, 'confirmed', true)}
+                                  >
+                                    {t('admin.cleanConfirmWo')}
+                                  </button>
+                                ) : null}
                                 <button
                                   type="button"
                                   className="text-xs text-accent hover:underline"
@@ -443,7 +538,7 @@ export function AdminCleaning({
                                 </button>
                               </>
                             ) : null}
-                            {row.status === 'confirmed' ? (
+                            {canOperate && row.status === 'confirmed' ? (
                               <>
                                 <button
                                   type="button"
@@ -466,7 +561,8 @@ export function AdminCleaning({
                           </div>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </AdminTableShell>
@@ -506,6 +602,7 @@ export function AdminCleaning({
                 <input
                   className={adminFieldClass}
                   type="date"
+                  min={minPreferredDate}
                   value={preferredDate}
                   onChange={(e) => setPreferredDate(e.target.value)}
                   disabled={busy}

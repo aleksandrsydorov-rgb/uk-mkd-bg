@@ -1067,6 +1067,8 @@ export interface Database {
           confirmed_at: string | null;
           completed_at: string | null;
           cancelled_at: string | null;
+          owner_completed_seen_at: string | null;
+          assigned_staff_id: number | null;
           created_at: string;
           updated_at: string;
         };
@@ -1086,6 +1088,8 @@ export interface Database {
           confirmed_at?: string | null;
           completed_at?: string | null;
           cancelled_at?: string | null;
+          owner_completed_seen_at?: string | null;
+          assigned_staff_id?: number | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1105,6 +1109,8 @@ export interface Database {
           confirmed_at?: string | null;
           completed_at?: string | null;
           cancelled_at?: string | null;
+          owner_completed_seen_at?: string | null;
+          assigned_staff_id?: number | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1211,6 +1217,7 @@ export interface Database {
           property_id: number | null;
           common_area: boolean;
           receipt_absent: boolean;
+          created_as_role: string | null;
         };
         Insert: {
           id?: number;
@@ -1240,6 +1247,7 @@ export interface Database {
           property_id?: number | null;
           common_area?: boolean;
           receipt_absent?: boolean;
+          created_as_role?: string | null;
         };
         Update: {
           id?: number;
@@ -1269,6 +1277,7 @@ export interface Database {
           property_id?: number | null;
           common_area?: boolean;
           receipt_absent?: boolean;
+          created_as_role?: string | null;
         };
         Relationships: [];
       };
@@ -2388,6 +2397,8 @@ export interface Database {
           replacement_reason: string | null;
           assigned_by_email: string;
           created_at: string;
+          billing_subject: string;
+          billing_subject_confirmed_at: string | null;
         };
         Insert: {
           id?: string;
@@ -2400,6 +2411,8 @@ export interface Database {
           replacement_reason?: string | null;
           assigned_by_email: string;
           created_at?: string;
+          billing_subject?: string;
+          billing_subject_confirmed_at?: string | null;
         };
         Update: {
           id?: string;
@@ -2412,6 +2425,8 @@ export interface Database {
           replacement_reason?: string | null;
           assigned_by_email?: string;
           created_at?: string;
+          billing_subject?: string;
+          billing_subject_confirmed_at?: string | null;
         };
         Relationships: [];
       };
@@ -4970,6 +4985,8 @@ export interface Database {
           p_title: string;
           p_photo_urls?: string[] | null;
           p_receipt_absent?: boolean | null;
+          p_expense_kind?: string | null;
+          p_created_as_role?: string | null;
         };
         Returns: Database['public']['Tables']['uk_expenses']['Row'];
       };
@@ -4985,6 +5002,7 @@ export interface Database {
           p_property_id?: number | null;
           p_common_area?: boolean | null;
           p_receipt_absent?: boolean | null;
+          p_created_as_role?: string | null;
         };
         Returns: Database['public']['Tables']['uk_expenses']['Row'];
       };
@@ -5146,6 +5164,8 @@ export interface Database {
           nearest_future_basis_note: string | null;
           nearest_future_basis_date: string | null;
           nearest_future_published_at: string | null;
+          current_rates_legal: Record<string, number> | null;
+          nearest_future_rates_legal: Record<string, number> | null;
         }[];
       };
       list_tariff_history: {
@@ -5938,6 +5958,97 @@ export interface Database {
           confirmed_at: string;
         }[];
       };
+      admin_get_electricity_legal_month_rate: {
+        Args: {
+          p_year?: number | null;
+          p_month?: number | null;
+        };
+        Returns: {
+          billing_year: number;
+          billing_month: number;
+          day_rate_eur_per_kwh: number | null;
+          night_rate_eur_per_kwh: number | null;
+          approved_at: string | null;
+          approved_by_email: string | null;
+          pending_count: number;
+        }[];
+      };
+      admin_list_electricity_legal_month_rates: {
+        Args: {
+          p_limit?: number;
+        };
+        Returns: {
+          id: string;
+          billing_year: number;
+          billing_month: number;
+          day_rate_eur_per_kwh: number;
+          night_rate_eur_per_kwh: number;
+          approved_at: string;
+          approved_by_email: string;
+          event_kind: string;
+          reason: string | null;
+        }[];
+      };
+      admin_correct_electricity_legal_month_rate: {
+        Args: {
+          p_day_rate: number;
+          p_night_rate: number;
+          p_reason: string;
+          p_year?: number | null;
+          p_month?: number | null;
+        };
+        Returns: {
+          billing_year: number;
+          billing_month: number;
+          day_rate_eur_per_kwh: number;
+          night_rate_eur_per_kwh: number;
+          approved_at: string;
+          charged_count: number;
+          pending_remaining: number;
+        }[];
+      };
+      admin_approve_electricity_legal_month_rate: {
+        Args: {
+          p_day_rate: number;
+          p_night_rate: number;
+          p_year?: number | null;
+          p_month?: number | null;
+          p_idempotency_key?: string | null;
+        };
+        Returns: {
+          billing_year: number;
+          billing_month: number;
+          day_rate_eur_per_kwh: number;
+          night_rate_eur_per_kwh: number;
+          approved_at: string;
+          charged_count: number;
+          pending_remaining: number;
+        }[];
+      };
+      admin_set_electricity_meter_billing_subject: {
+        Args: {
+          p_meter_id: string;
+          p_subject: string;
+          p_reason?: string | null;
+        };
+        Returns: Json;
+      };
+      admin_list_electricity_meter_billing_subject_history: {
+        Args: {
+          p_meter_id: string;
+          p_limit?: number;
+        };
+        Returns: {
+          id: number;
+          meter_id: string;
+          property_id: number;
+          from_subject: string | null;
+          to_subject: string;
+          reason: string;
+          changed_by_email: string;
+          changed_at: string;
+        }[];
+      };
       admin_list_pending_electricity_readings: {
         Args: Record<string, never>;
         Returns: {
@@ -6207,6 +6318,23 @@ export interface Database {
           created_at: string;
         }[];
       };
+      process_internet_debt_disconnects: {
+        Args: { p_grace_days?: number };
+        Returns: {
+          created: number;
+          skipped: number;
+          grace_days: number;
+          sofia_today: string;
+        };
+      };
+      internet_after_payment_work_orders: {
+        Args: { p_property_id: number };
+        Returns: {
+          balance_eur: number;
+          cancelled_debt_disable: boolean;
+          enabled_on_payment: boolean;
+        };
+      };
       get_internet_balance: {
         Args: { p_property_id: number };
         Returns: {
@@ -6439,6 +6567,14 @@ export interface Database {
         Args: { p_order_id: string };
         Returns: Database['public']['Tables']['cleaning_orders']['Row'];
       };
+      owner_count_unseen_done_cleaning_orders: {
+        Args: { p_property_id: number };
+        Returns: number;
+      };
+      owner_mark_cleaning_orders_seen: {
+        Args: { p_property_id: number };
+        Returns: number;
+      };
       admin_list_cleaning_orders: {
         Args: { p_limit?: number };
         Returns: {
@@ -6458,7 +6594,27 @@ export interface Database {
           completed_at: string | null;
           cancelled_at: string | null;
           created_at: string;
+          assigned_staff_id: number | null;
+          assigned_to_me: boolean;
         }[];
+      };
+      list_claimable_cleaning_orders: {
+        Args: Record<string, never>;
+        Returns: {
+          id: string;
+          property_id: number;
+          apartment_number: string;
+          service_kind: string;
+          status: string;
+          preferred_date: string | null;
+          time_slot: string;
+          note: string | null;
+          created_at: string;
+        }[];
+      };
+      claim_cleaning_order: {
+        Args: { p_order_id: string };
+        Returns: Database['public']['Tables']['cleaning_orders']['Row'];
       };
       admin_create_cleaning_order: {
         Args: {

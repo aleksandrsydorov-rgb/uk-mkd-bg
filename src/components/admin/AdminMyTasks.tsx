@@ -6,7 +6,7 @@ import { CheckCircle2, ChevronDown, ChevronUp, CircleDot, Clock } from 'lucide-r
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { labelCategory, labelPriority } from '@/i18n/labels';
-import { formatOwnerDateTime } from '@/lib/ownerFormat';
+import { formatOwnerDate, formatOwnerDateTime } from '@/lib/ownerFormat';
 import { isMissingRelation } from '@/lib/polls';
 import { ownerVisibleError } from '@/lib/ownerError';
 import {
@@ -15,6 +15,7 @@ import {
   type MyWorkOrderRow,
 } from '@/lib/workOrders';
 import type { ClaimableSystemWorkOrder } from '@/lib/internet';
+import type { ClaimableCleaningOrder } from '@/lib/cleaning';
 import {
   AdminCard,
   AdminEmptyState,
@@ -98,6 +99,7 @@ export function AdminMyTasks({
   const [rows, setRows] = useState<MyWorkOrderRow[]>([]);
   const [claimable, setClaimable] = useState<ClaimableRequestRow[]>([]);
   const [systemPool, setSystemPool] = useState<ClaimableSystemWorkOrder[]>([]);
+  const [cleaningPool, setCleaningPool] = useState<ClaimableCleaningOrder[]>([]);
   const [canSelfClaim, setCanSelfClaim] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -182,11 +184,30 @@ export function AdminMyTasks({
       } else {
         setSystemPool((systemRes.data as ClaimableSystemWorkOrder[] | null) ?? []);
       }
+
+      const cleaningRes = await supabase.rpc('list_claimable_cleaning_orders');
+      if (cleaningRes.error) {
+        if (
+          !isMissingRelation(cleaningRes.error, 'list_claimable_cleaning_orders') &&
+          !/not allowed/i.test(cleaningRes.error.message ?? '')
+        ) {
+          throw cleaningRes.error;
+        }
+        setCleaningPool([]);
+      } else {
+        setCleaningPool(
+          ((cleaningRes.data as ClaimableCleaningOrder[] | null) ?? []).map((r) => ({
+            ...r,
+            id: String(r.id),
+          })),
+        );
+      }
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
       setRows([]);
       setClaimable([]);
       setSystemPool([]);
+      setCleaningPool([]);
     } finally {
       setLoading(false);
     }
@@ -203,7 +224,7 @@ export function AdminMyTasks({
     setExpandedId(initialExpandedId);
   }, [initialExpandedId]);
 
-  // Open «Доступные заявки» when there is claimable work and no deep-link override.
+  // Open «Доступные заявки» when there is claimable pool work and no deep-link override.
   useEffect(() => {
     if (loading || autoPanelDone.current) return;
     if (initialPanel === 'tasks' || initialPanel === 'requests') {
@@ -214,7 +235,9 @@ export function AdminMyTasks({
       autoPanelDone.current = true;
       return;
     }
-    if (canSelfClaim && claimable.length > 0) {
+    const poolCount =
+      (canSelfClaim ? claimable.length : 0) + systemPool.length + cleaningPool.length;
+    if (poolCount > 0) {
       setPanelTab('requests');
     }
     autoPanelDone.current = true;
@@ -222,6 +245,8 @@ export function AdminMyTasks({
     loading,
     canSelfClaim,
     claimable.length,
+    systemPool.length,
+    cleaningPool.length,
     initialPanel,
     initialFilter,
     initialExpandedId,
@@ -280,20 +305,27 @@ export function AdminMyTasks({
     [t],
   );
 
+  const myActiveCount = useMemo(
+    () => rows.filter((r) => r.status === 'open' || r.status === 'in_progress').length,
+    [rows],
+  );
+  const availablePoolCount =
+    (canSelfClaim ? claimable.length : 0) + systemPool.length + cleaningPool.length;
+
   const panelTabs = useMemo(
     () => [
       {
         id: 'tasks',
         label: t('admin.myTasks'),
-        count: systemPool.length > 0 ? systemPool.length : undefined,
+        count: myActiveCount > 0 ? myActiveCount : undefined,
       },
       {
         id: 'requests',
         label: t('admin.availableRequests'),
-        count: canSelfClaim && claimable.length > 0 ? claimable.length : undefined,
+        count: availablePoolCount > 0 ? availablePoolCount : undefined,
       },
     ],
-    [t, canSelfClaim, claimable.length, systemPool.length],
+    [t, myActiveCount, availablePoolCount],
   );
 
   async function handleClaim(requestId: number) {
@@ -326,8 +358,29 @@ export function AdminMyTasks({
       });
       if (rpcErr) throw rpcErr;
       await load();
+      setPanelTab('tasks');
       setStatusTab('active');
       setExpandedId(workOrderId);
+    } catch (e: unknown) {
+      setError(ownerVisibleError(e, t('admin.errGeneric')));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleClaimCleaning(orderId: string) {
+    setError(null);
+    setBusyId(`clean-${orderId}`);
+    try {
+      const { data, error: rpcErr } = await supabase.rpc('claim_cleaning_order', {
+        p_order_id: orderId,
+      });
+      if (rpcErr) throw rpcErr;
+      const woId = data && typeof data === 'object' ? (data as { work_order_id?: string | null }).work_order_id : null;
+      await load();
+      setPanelTab('tasks');
+      setStatusTab('active');
+      if (woId) setExpandedId(String(woId));
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
     } finally {
@@ -494,58 +547,19 @@ export function AdminMyTasks({
 
         {panelTab === 'tasks' ? (
           <div className="space-y-4">
-            {canSelfClaim && claimable.length > 0 ? (
+            {availablePoolCount > 0 ? (
               <button
                 type="button"
                 onClick={() => setPanelTab('requests')}
                 className="flex w-full items-center justify-between gap-2 rounded-[12px] border border-warning/40 bg-warning/10 px-3 py-2.5 text-left text-sm text-foreground hover:bg-warning/15"
               >
                 <span>
-                  {t('admin.overviewAvailableClaim')}: {claimable.length}
+                  {t('admin.overviewAvailableClaim')}: {availablePoolCount}
                 </span>
                 <span className="text-xs font-semibold text-accent">
                   {t('admin.availableRequests')} →
                 </span>
               </button>
-            ) : null}
-            {systemPool.length > 0 ? (
-              <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-foreground">
-                  {t('admin.woAvailableTasks')}
-                </h3>
-                <div className="space-y-2">
-                  {systemPool.map((row) => (
-                    <div
-                      key={row.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-border bg-surface-secondary/50 px-3 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-foreground">{row.title}</p>
-                        <p className="mt-0.5 text-xs text-muted">
-                          {priorityLabel(row.priority)}
-                          {row.apartment_number
-                            ? ` · ${formatPropertyIdentityFromList(properties, null, t, row.apartment_number)}`
-                            : ''}
-                        </p>
-                        {instructionsLine(row.instructions) ? (
-                          <p className="mt-0.5 truncate text-xs text-secondary">
-                            {instructionsLine(row.instructions)}
-                          </p>
-                        ) : null}
-                      </div>
-                      <AdminPrimaryButton
-                        type="button"
-                        disabled={busyId === `sys-${row.id}`}
-                        onClick={() => void handleClaimSystem(row.id)}
-                      >
-                        {busyId === `sys-${row.id}`
-                          ? t('common.saving')
-                          : t('admin.woClaimSystem')}
-                      </AdminPrimaryButton>
-                    </div>
-                  ))}
-                </div>
-              </div>
             ) : null}
 
             <div
@@ -771,65 +785,161 @@ export function AdminMyTasks({
           <div className="space-y-3">
             {loading ? (
               <p className="text-sm text-muted">{t('common.loading')}</p>
-            ) : !canSelfClaim ? (
-              <AdminEmptyState
-                title={t('admin.woClaimNoPermission')}
-                text={t('admin.availableRequestsLead')}
-              />
-            ) : claimable.length === 0 ? (
-              <AdminEmptyState title={t('admin.availableRequestsEmpty')} />
+            ) : availablePoolCount === 0 ? (
+              !canSelfClaim && systemPool.length === 0 && cleaningPool.length === 0 ? (
+                <AdminEmptyState
+                  title={t('admin.woClaimNoPermission')}
+                  text={t('admin.availableRequestsLead')}
+                />
+              ) : (
+                <AdminEmptyState title={t('admin.availableRequestsEmpty')} />
+              )
             ) : (
-              <div className="space-y-2">
-                <p className="text-sm text-muted">{t('admin.availableRequestsLead')}</p>
-                {claimable.map((row) => (
-                  <div
-                    key={row.request_id}
-                    className="space-y-3 rounded-[12px] border border-border bg-surface px-3 py-3"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-foreground">
-                          #{row.request_id}
-                          {row.subject ? ` · ${row.subject}` : ''}
-                        </p>
-                        <p className="mt-1 text-xs text-muted">
-                          {row.category ? labelCategory(row.category, t) : '—'}
-                          {row.priority ? ` · ${labelPriority(row.priority, t)}` : ''}
-                          {row.property_id || row.apartment_number
-                            ? ` · ${claimableAptLabel(row)}`
-                            : ''}
-                        </p>
+              <div className="space-y-4">
+                {systemPool.length > 0 ? (
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      {t('admin.woAvailableTasks')}
+                    </h3>
+                    <p className="text-sm text-muted">{t('admin.availableRequestsLead')}</p>
+                    {systemPool.map((row) => (
+                      <div
+                        key={row.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-border bg-surface px-3 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-foreground">
+                            {row.title}
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted">
+                            {priorityLabel(row.priority)}
+                            {row.apartment_number
+                              ? ` · ${formatPropertyIdentityFromList(properties, null, t, row.apartment_number)}`
+                              : ''}
+                          </p>
+                          {instructionsLine(row.instructions) ? (
+                            <p className="mt-0.5 truncate text-xs text-secondary">
+                              {instructionsLine(row.instructions)}
+                            </p>
+                          ) : null}
+                        </div>
+                        <AdminPrimaryButton
+                          type="button"
+                          disabled={busyId === `sys-${row.id}`}
+                          onClick={() => void handleClaimSystem(row.id)}
+                        >
+                          {busyId === `sys-${row.id}`
+                            ? t('common.saving')
+                            : t('admin.woClaimSystem')}
+                        </AdminPrimaryButton>
                       </div>
-                      <p className="text-xs text-muted">
-                        {formatOwnerDateTime(row.created_at, locale)}
-                      </p>
-                    </div>
-                    {row.description ? (
-                      <p className="whitespace-pre-wrap text-sm text-secondary">
-                        {row.description}
-                      </p>
-                    ) : null}
-                    <dl className="grid gap-1 text-sm text-secondary sm:grid-cols-2">
-                      <div>
-                        <dt className="text-xs text-muted">{t('admin.woRequester')}</dt>
-                        <dd>{row.owner_name || '—'}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-muted">{t('admin.woPhone')}</dt>
-                        <dd>{row.owner_phone || '—'}</dd>
-                      </div>
-                    </dl>
-                    <AdminPrimaryButton
-                      type="button"
-                      disabled={busyId === `claim-${row.request_id}`}
-                      onClick={() => void handleClaim(row.request_id)}
-                    >
-                      {busyId === `claim-${row.request_id}`
-                        ? t('common.saving')
-                        : t('admin.woTakeIntoWork')}
-                    </AdminPrimaryButton>
+                    ))}
                   </div>
-                ))}
+                ) : null}
+
+                {cleaningPool.length > 0 ? (
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      {t('admin.cleaning')}
+                    </h3>
+                    <p className="text-sm text-muted">{t('admin.availableRequestsLead')}</p>
+                    {cleaningPool.map((row) => (
+                      <div
+                        key={row.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-border bg-surface px-3 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-foreground">
+                            {t(`admin.cleanKind_${row.service_kind}` as 'admin.cleanKind_standard')}
+                            {row.apartment_number
+                              ? ` · ${formatPropertyIdentityFromList(properties, row.property_id, t, row.apartment_number)}`
+                              : ''}
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted">
+                            {row.preferred_date
+                              ? formatOwnerDate(row.preferred_date, locale)
+                              : t('admin.cleanPreferredDate')}
+                            {' · '}
+                            {t(`admin.cleanSlot_${row.time_slot}` as 'admin.cleanSlot_any')}
+                          </p>
+                          {row.note ? (
+                            <p className="mt-0.5 truncate text-xs text-secondary">{row.note}</p>
+                          ) : null}
+                        </div>
+                        <AdminPrimaryButton
+                          type="button"
+                          disabled={busyId === `clean-${row.id}`}
+                          onClick={() => void handleClaimCleaning(row.id)}
+                        >
+                          {busyId === `clean-${row.id}`
+                            ? t('common.saving')
+                            : t('admin.cleanClaim')}
+                        </AdminPrimaryButton>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                {canSelfClaim && claimable.length > 0 ? (
+                  <div className="space-y-2">
+                    {systemPool.length > 0 ? (
+                      <h3 className="text-sm font-semibold text-foreground">
+                        {t('admin.availableRequests')}
+                      </h3>
+                    ) : (
+                      <p className="text-sm text-muted">{t('admin.availableRequestsLead')}</p>
+                    )}
+                    {claimable.map((row) => (
+                      <div
+                        key={row.request_id}
+                        className="space-y-3 rounded-[12px] border border-border bg-surface px-3 py-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-foreground">
+                              #{row.request_id}
+                              {row.subject ? ` · ${row.subject}` : ''}
+                            </p>
+                            <p className="mt-1 text-xs text-muted">
+                              {row.category ? labelCategory(row.category, t) : '—'}
+                              {row.priority ? ` · ${labelPriority(row.priority, t)}` : ''}
+                              {row.property_id || row.apartment_number
+                                ? ` · ${claimableAptLabel(row)}`
+                                : ''}
+                            </p>
+                          </div>
+                          <p className="text-xs text-muted">
+                            {formatOwnerDateTime(row.created_at, locale)}
+                          </p>
+                        </div>
+                        {row.description ? (
+                          <p className="whitespace-pre-wrap text-sm text-secondary">
+                            {row.description}
+                          </p>
+                        ) : null}
+                        <dl className="grid gap-1 text-sm text-secondary sm:grid-cols-2">
+                          <div>
+                            <dt className="text-xs text-muted">{t('admin.woRequester')}</dt>
+                            <dd>{row.owner_name || '—'}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-xs text-muted">{t('admin.woPhone')}</dt>
+                            <dd>{row.owner_phone || '—'}</dd>
+                          </div>
+                        </dl>
+                        <AdminPrimaryButton
+                          type="button"
+                          disabled={busyId === `claim-${row.request_id}`}
+                          onClick={() => void handleClaim(row.request_id)}
+                        >
+                          {busyId === `claim-${row.request_id}`
+                            ? t('common.saving')
+                            : t('admin.woTakeIntoWork')}
+                        </AdminPrimaryButton>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             )}
           </div>

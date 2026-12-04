@@ -3,22 +3,34 @@ import {
   computeSupportFeeObligationBreakdown,
   decodeSupportFeeAdminTerms,
   encodeSupportFeeAdminTerms,
+  supportFeeIsPreBillingYearStart,
   supportFeeTermsUnlockedClient,
 } from '@/lib/supportFeeTerms';
 
 describe('supportFeeTermsUnlockedClient', () => {
-  it('locks before 01 Jan Sofia of billing year', () => {
-    // 2027-12-31 21:30Z = still 31 Dec 23:30 Sofia
+  it('is always unlocked (policy/admin editable before year start)', () => {
     expect(
       supportFeeTermsUnlockedClient(2028, new Date('2027-12-31T21:30:00.000Z')),
-    ).toBe(false);
-  });
-
-  it('unlocks at 01 Jan 00:00 Sofia', () => {
-    // 2027-12-31 22:00Z = 01 Jan 00:00 Sofia
+    ).toBe(true);
     expect(
       supportFeeTermsUnlockedClient(2028, new Date('2027-12-31T22:00:00.000Z')),
     ).toBe(true);
+  });
+});
+
+describe('supportFeeIsPreBillingYearStart', () => {
+  it('is true before 01 Jan Sofia of billing year', () => {
+    // 2027-12-31 21:30Z = still 31 Dec 23:30 Sofia
+    expect(
+      supportFeeIsPreBillingYearStart(2028, new Date('2027-12-31T21:30:00.000Z')),
+    ).toBe(true);
+  });
+
+  it('is false from 01 Jan 00:00 Sofia', () => {
+    // 2027-12-31 22:00Z = 01 Jan 00:00 Sofia
+    expect(
+      supportFeeIsPreBillingYearStart(2028, new Date('2027-12-31T22:00:00.000Z')),
+    ).toBe(false);
   });
 });
 

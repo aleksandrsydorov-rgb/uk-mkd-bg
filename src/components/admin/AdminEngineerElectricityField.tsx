@@ -16,6 +16,7 @@ import { AdminElectricity } from '@/components/admin/AdminElectricity';
 import { AdminElectricityMetersRegister } from '@/components/admin/AdminElectricityMetersRegister';
 import { AdminElectricityReadingsRegister } from '@/components/admin/AdminElectricityReadingsRegister';
 import { AdminElectricityReadingSubmitForm } from '@/components/admin/AdminElectricityReadingSubmitForm';
+import { ElectricityMeterBillingSubjectPanel } from '@/components/admin/ElectricityMeterBillingSubjectPanel';
 import {
   AdminEmptyState,
   AdminInlineAlert,
@@ -44,6 +45,8 @@ type MeterRow = {
   installed_at?: string | null;
   initial_day_reading?: number | null;
   initial_night_reading?: number | null;
+  billing_subject?: string | null;
+  billing_subject_confirmed_at?: string | null;
 };
 
 /**
@@ -98,7 +101,7 @@ export function AdminEngineerElectricityField({
     const { data } = await supabase
       .from('electricity_meters')
       .select(
-        'id,property_id,meter_number,retired_at,installed_at,initial_day_reading,initial_night_reading',
+        'id,property_id,meter_number,retired_at,installed_at,initial_day_reading,initial_night_reading,billing_subject,billing_subject_confirmed_at',
       )
       .is('retired_at', null)
       .order('property_id', { ascending: true });
@@ -435,6 +438,30 @@ export function AdminEngineerElectricityField({
                   </div>
                 </div>
               )}
+              {detailMeter ? (
+                <ElectricityMeterBillingSubjectPanel
+                  supabase={supabase}
+                  meterId={detailMeter.id}
+                  billingSubject={detailMeter.billing_subject}
+                  billingSubjectConfirmed={Boolean(detailMeter.billing_subject_confirmed_at)}
+                  canEdit={canAssignMeter || canOperate}
+                  onChanged={(next, confirmed) => {
+                    setMeters((prev) =>
+                      prev.map((m) =>
+                        m.id === detailMeter.id
+                          ? {
+                              ...m,
+                              billing_subject: next,
+                              billing_subject_confirmed_at: confirmed
+                                ? m.billing_subject_confirmed_at ?? new Date().toISOString()
+                                : null,
+                            }
+                          : m,
+                      ),
+                    );
+                  }}
+                />
+              ) : null}
               {canAssignMeter && !detailMeter ? (
                 <div className="flex flex-wrap gap-2">
                   <AdminPrimaryButton

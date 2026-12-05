@@ -65,22 +65,26 @@ function writeLf(rel, content) {
   if (fs.readFileSync(abs).includes(0x0d)) throw new Error(`CRLF detected in ${rel}`);
 }
 
+function copyTextLf(srcAbs, rel) {
+  if (!fs.existsSync(srcAbs)) throw new Error(`missing text source for ${rel}: ${srcAbs}`);
+  writeLf(rel, fs.readFileSync(srcAbs, 'utf8'));
+}
+
 fs.rmSync(pkgDir, { recursive: true, force: true });
 fs.mkdirSync(pkgDir, { recursive: true });
 
 const tarSrc = path.join(root, 'tmp', tarName);
 if (!fs.existsSync(tarSrc)) throw new Error(`missing docker tar: ${tarSrc}`);
 fs.copyFileSync(tarSrc, path.join(pkgDir, tarName));
-fs.copyFileSync(
+copyTextLf(
   path.join(root, 'distribution', 'universal-fresh', 'compose.universal.yaml'),
-  path.join(pkgDir, 'compose.universal.yaml'),
+  'compose.universal.yaml',
 );
 
 for (const name of MIGS) {
   const src = path.join(root, 'supabase', 'migrations', name);
   if (!fs.existsSync(src)) throw new Error(`missing migration ${name}`);
-  fs.mkdirSync(path.join(pkgDir, 'migrations'), { recursive: true });
-  fs.copyFileSync(src, path.join(pkgDir, 'migrations', name));
+  copyTextLf(src, `migrations/${name}`);
 }
 
 const imageMeta = `PRODUCT=DOM CONTROL V1.0.0
@@ -405,9 +409,9 @@ writeLf('sql/upgrade_precheck.sql', precheck);
 writeLf('sql/upgrade_postcheck.sql', postcheck);
 writeLf('sql/record_schema_migrations_upgrade.sql', recordSql);
 writeLf('scripts/apply_migrations_safe.sh', applySh);
-fs.copyFileSync(
+copyTextLf(
   path.join(root, 'scripts', 'release', 'wrap-migration-atomic.mjs'),
-  path.join(pkgDir, 'scripts', 'wrap-migration-atomic.mjs'),
+  'scripts/wrap-migration-atomic.mjs',
 );
 writePackageUtf8Gate(pkgDir);
 writeLf('UPGRADE.md', upgradeMd);

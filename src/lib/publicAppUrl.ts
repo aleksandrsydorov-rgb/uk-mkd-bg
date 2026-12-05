@@ -51,6 +51,23 @@ function runtimeSiteUrl(): string {
 }
 
 function resolveEnv(override?: EnvProbe): EnvProbe {
+  /**
+   * When the caller passes an explicit env probe (tests, invite builders with
+   * installation overrides), that probe is authoritative for site URL keys.
+   * Do not seed NEXT_PUBLIC_SITE_URL / APP_URL from process/runtime first —
+   * otherwise a local stand SITE_URL (e.g. http://127.0.0.1:3078) shadows
+   * an intentional APP_URL-only override and skips the production missing-URL
+   * guard.
+   */
+  if (override) {
+    return {
+      NEXT_PUBLIC_VERCEL_ENV: INLINE_VERCEL_ENV,
+      VERCEL_ENV: INLINE_VERCEL_ENV,
+      NEXT_PUBLIC_VERCEL_URL: INLINE_VERCEL_URL,
+      VERCEL_URL: INLINE_VERCEL_URL,
+      ...override,
+    };
+  }
   const site = runtimeSiteUrl();
   return {
     NEXT_PUBLIC_SITE_URL: site || undefined,
@@ -59,7 +76,6 @@ function resolveEnv(override?: EnvProbe): EnvProbe {
     VERCEL_ENV: INLINE_VERCEL_ENV,
     NEXT_PUBLIC_VERCEL_URL: INLINE_VERCEL_URL,
     VERCEL_URL: INLINE_VERCEL_URL,
-    ...(override ?? {}),
   };
 }
 
@@ -122,8 +138,11 @@ export function getPublicAppOrigin(
 }
 
 function allowLocalhostInvitesFromEnv(env?: EnvProbe): boolean {
+  // Explicit probe wins (including empty string = deny); otherwise process.env.
   const raw = String(
-    env?.EMAIL_ALLOW_LOCALHOST_INVITES ?? process.env.EMAIL_ALLOW_LOCALHOST_INVITES ?? '',
+    env && Object.prototype.hasOwnProperty.call(env, 'EMAIL_ALLOW_LOCALHOST_INVITES')
+      ? env.EMAIL_ALLOW_LOCALHOST_INVITES
+      : (process.env.EMAIL_ALLOW_LOCALHOST_INVITES ?? ''),
   )
     .trim()
     .toLowerCase();
@@ -137,6 +156,10 @@ export function isPublicInviteUrl(url: string, envOverride?: EnvProbe): boolean 
   try {
     const u = new URL(raw);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    const env = resolveEnv(envOverride);
+    // Never allow localhost/private invite links on a production deploy flag,
+    // even if EMAIL_ALLOW_LOCALHOST_INVITES leaked from a local stand .env.
+    if (isLocalhostOrigin(u.origin) && isProductionDeploy(env)) return false;
     const localOk = allowLocalhostInvitesFromEnv(envOverride);
     if (isLocalhostOrigin(u.origin) && !localOk) return false;
     // Owner PB1 or staff workplace invite routes — never a bare login page.
@@ -180,6 +203,6 @@ export function buildStaffInviteAbsoluteUrl(
 }
 
 /** True when an absolute URL is unsafe to send (localhost / private / empty). */
-export function isNonPublicInviteUrl(url: string): boolean {
-  return !isPublicInviteUrl(url);
+export function isNonPublicInviteUrl(url: string, envOverride?: EnvProbe): boolean {
+  return !isPublicInviteUrl(url, envOverride);
 }

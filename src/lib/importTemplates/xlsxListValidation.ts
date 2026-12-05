@@ -235,7 +235,7 @@ function renderDataValidationXml(item: XlsxDataValidationItem): string {
 }
 
 function applyDataValidationsXml(xml: string, items: XlsxDataValidationItem[]): string {
-  let out = xml.replace(/<dataValidations\b[\s\S]*?<\/dataValidations>/gi, '');
+  const out = xml.replace(/<dataValidations\b[\s\S]*?<\/dataValidations>/gi, '');
   if (!items.length) return out;
   const body = items.map(renderDataValidationXml).join('');
   const block = `<dataValidations count="${items.length}">${body}</dataValidations>`;

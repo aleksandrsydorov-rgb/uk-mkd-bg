@@ -49,7 +49,7 @@ describe('Email Core · Lettermint adapter', () => {
       http: { fetch: fetchMock as unknown as typeof fetch },
     });
     const res = await adapter.send(sendInput);
-    expect(res).toEqual({ ok: true, providerMessageId: 'msg_1' });
+    expect(res).toEqual({ ok: true, providerMessageId: 'msg_1', status: 202 });
     expect(honestyFromDeliveryState({ status: 'sent' })).toBe('ACCEPTED');
     expect(honestyFromDeliveryState({ status: 'sent', latestEventType: 'pending' })).not.toBe(
       'SENT'
@@ -325,7 +325,7 @@ function readySupabase(provider: 'resend' | 'lettermint' = 'resend') {
             {
               id: 4,
               idempotency_key: 'outbox:pb1:1',
-              module_key: 'system',
+              module_key: 'email_test',
               template_key: 'email_test',
               locale: 'en',
               to_email: 'owner@example.com',

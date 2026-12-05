@@ -172,7 +172,7 @@ export function parseModuleXlsxBuffer(
       n === 'meta'
     );
   };
-  let sheetName =
+  const sheetName =
     book.SheetNames.find((n) => n.trim().toLowerCase() === want) ??
     book.SheetNames.find((n) => !isInstruction(n)) ??
     book.SheetNames[0] ??

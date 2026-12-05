@@ -1074,7 +1074,7 @@ export function AdminSupportFeeWorkplace({
     const kind = meterKindFromSignedAmount(parsed.value);
     const abs = Math.abs(parsed.value);
     let assessed = 0;
-    let paid = 0;
+    const paid = 0;
     let remaining = 0;
     let over = 0;
     if (kind === 'debt') {

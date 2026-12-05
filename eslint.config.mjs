@@ -25,6 +25,8 @@ const eslintConfig = defineConfig([
     "tmp-*.txt",
     "scripts/_*/**",
     "scripts/_*.mjs",
+    // Packaged distribution copies (not product source; lint the repo originals instead):
+    "distribution/**",
   ]),
 ]);
 

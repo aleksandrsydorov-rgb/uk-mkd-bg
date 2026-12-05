@@ -393,8 +393,8 @@ export function StaffInventory({
           },
         );
         if (err) throw new Error(err.message);
-        let itemId = editingItem.id;
-        let rowVersion = data ? Number((data as InventorySessionItemRow).row_version) : editingItem.row_version + 1;
+        const itemId = editingItem.id;
+        const rowVersion = data ? Number((data as InventorySessionItemRow).row_version) : editingItem.row_version + 1;
         if (asSubmit) {
           const sub = await inventoryRpc(supabase, 'inventory_submit_session_item', {
             p_item_id: itemId,

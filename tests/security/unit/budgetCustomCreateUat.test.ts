@@ -46,7 +46,6 @@ describe('budget custom structure create-on-confirm', () => {
     'Amadeus filled plan: 21 articles, 85500 EUR, create once, reimport no dupes',
     () => {
       const propsBefore = Number(psql('select count(*) from properties'));
-      const catsBefore = Number(psql('select count(*) from budget_categories'));
       const lines2026 = Number(
         psql(
           `select count(*) from budget_lines where year_id=(select id from budget_years where calendar_year=2026)`,
@@ -76,9 +75,13 @@ describe('budget custom structure create-on-confirm', () => {
       });
       expect(validated.issues).toEqual([]);
       expect(validated.articles).toHaveLength(21);
-      expect(validated.previewRows.filter((r) => r.willCreate).length).toBe(21);
+      // Create-preview against an empty catalog (live catalog may already contain these articles).
+      const validatedFresh = validateBudgetPlanAgainstCatalog(parsed, [], 'ru', {
+        subgroupColumnPresent: true,
+      });
+      expect(validatedFresh.previewRows.filter((r) => r.willCreate).length).toBe(21);
 
-      const enriched = enrichBudgetPreviewWithExisting(validated, new Map());
+      const enriched = enrichBudgetPreviewWithExisting(validatedFresh, new Map());
       const grouped = buildBudgetPreviewGroups(enriched.previewRows);
       // File uses two distinct group labels (ст 50 block + management block) — do not invent more.
       expect(grouped.groups.length).toBe(2);
@@ -88,11 +91,17 @@ describe('budget custom structure create-on-confirm', () => {
       psql(`
         delete from budget_lines where year_id in (select id from budget_years where calendar_year=${TEST_YEAR});
         delete from budget_years where calendar_year=${TEST_YEAR};
+        delete from budget_lines where category_id in (select id from budget_categories where code like 'usr_%');
+        delete from budget_adjustments where category_id in (select id from budget_categories where code like 'usr_%');
+        delete from uk_expense_opening_imports where budget_category_id in (select id from budget_categories where code like 'usr_%')
+           or expense_id in (select id from uk_expenses where budget_category_id in (select id from budget_categories where code like 'usr_%'));
+        delete from uk_expenses where budget_category_id in (select id from budget_categories where code like 'usr_%');
         delete from budget_categories where code like 'usr_%';
       `);
+      const catsBefore = Number(psql('select count(*) from budget_categories'));
 
       const rowsJson = JSON.stringify(
-        validated.articles.map((a) => ({
+        validatedFresh.articles.map((a) => ({
           row: a.row,
           code: a.code || '',
           name: a.name,
@@ -159,6 +168,11 @@ describe('budget custom structure create-on-confirm', () => {
       psql(`
         delete from budget_lines where year_id in (select id from budget_years where calendar_year=${TEST_YEAR});
         delete from budget_years where calendar_year=${TEST_YEAR};
+        delete from budget_lines where category_id in (select id from budget_categories where code like 'usr_%');
+        delete from budget_adjustments where category_id in (select id from budget_categories where code like 'usr_%');
+        delete from uk_expense_opening_imports where budget_category_id in (select id from budget_categories where code like 'usr_%')
+           or expense_id in (select id from uk_expenses where budget_category_id in (select id from budget_categories where code like 'usr_%'));
+        delete from uk_expenses where budget_category_id in (select id from budget_categories where code like 'usr_%');
         delete from budget_categories where code like 'usr_%';
       `);
 

@@ -42,7 +42,7 @@ describe('AMADEUS 11 · outbound mail Bulgarian-only', () => {
       payload: { invite_link: 'https://example.test/invite' },
     });
     expect(invite.subject).toMatch(/покана в кабинета/i);
-    expect(invite.html).toMatch(/Отвори поканата/);
+    expect(invite.html).toMatch(/Приеми поканата/);
     expect(invite.html).toMatch(/Здравейте/);
 
     const test = renderTransactionalEmail({

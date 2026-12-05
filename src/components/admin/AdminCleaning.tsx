@@ -306,15 +306,7 @@ export function AdminCleaning({
     }
   }
 
-  if (!canSee) {
-    return (
-      <div className="space-y-4">
-        <p className="text-sm text-secondary">{t('admin.cleaningLead')}</p>
-        <AdminInlineAlert tone="warning">{t('admin.errNoAccess')}</AdminInlineAlert>
-      </div>
-    );
-  }
-
+  // Hooks must run unconditionally (before any canSee early-return).
   const availableRows = useMemo(
     () =>
       rows.filter(
@@ -352,6 +344,15 @@ export function AdminCleaning({
         { id: 'orders' as const, label: t('admin.cleanTabOrders') },
         ...(canCreateOrders ? [{ id: 'new' as const, label: t('admin.cleanTabNew') }] : []),
       ];
+
+  if (!canSee) {
+    return (
+      <div className="space-y-4">
+        <p className="text-sm text-secondary">{t('admin.cleaningLead')}</p>
+        <AdminInlineAlert tone="warning">{t('admin.errNoAccess')}</AdminInlineAlert>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

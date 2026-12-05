@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "lint:no-new": "node scripts/release/eslint-no-new-errors.mjs",
+    "lint:no-new:selftest": "node scripts/release/eslint-no-new-errors.selftest.mjs",
     "schema:pull": "node scripts/fetch-schema.mjs",
     "gate:migrations-utf8": "node scripts/check-migrations-utf8.mjs",
     "pretest": "npm run gate:migrations-utf8",

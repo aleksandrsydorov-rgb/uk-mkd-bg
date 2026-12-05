@@ -62,7 +62,7 @@ describe('Email Core · Lettermint acceptance', () => {
             {
               id: 11,
               idempotency_key: 'outbox:accept:1',
-              module_key: 'system',
+              module_key: 'email_test',
               template_key: 'email_test',
               locale: 'ru',
               to_email: 'owner@example.com',
@@ -159,7 +159,7 @@ describe('Email Core · Lettermint acceptance', () => {
               {
                 id: 21,
                 idempotency_key: 'outbox:timeout:1',
-                module_key: 'system',
+                module_key: 'email_test',
                 template_key: 'email_test',
                 locale: 'en',
                 to_email: 'owner@example.com',
@@ -179,7 +179,7 @@ describe('Email Core · Lettermint acceptance', () => {
               {
                 id: 21,
                 idempotency_key: 'outbox:timeout:1',
-                module_key: 'system',
+                module_key: 'email_test',
                 template_key: 'email_test',
                 locale: 'en',
                 to_email: 'owner@example.com',
@@ -198,7 +198,7 @@ describe('Email Core · Lettermint acceptance', () => {
             {
               id: 21,
               idempotency_key: 'outbox:timeout:1',
-              module_key: 'system',
+              module_key: 'email_test',
               template_key: 'email_test',
               locale: 'en',
               to_email: 'owner@example.com',
@@ -287,7 +287,7 @@ describe('Email Core · Lettermint acceptance', () => {
             {
               id: 31,
               idempotency_key: 'outbox:old:1',
-              module_key: 'system',
+              module_key: 'email_test',
               template_key: 'email_test',
               locale: 'bg',
               to_email: 'owner@example.com',
@@ -330,17 +330,31 @@ describe('Email Core · Lettermint acceptance', () => {
         RESEND_API_KEY: resendKey,
         EMAIL_WORKER_SECRET: 'worker_secret_value',
       })
-    ).toEqual({ provider: 'lettermint' });
-    expect(emailProviderUiPayload({ RESEND_API_KEY: resendKey })).toEqual({ provider: 'resend' });
+    ).toEqual({
+      provider: 'lettermint',
+      host_sending_enabled: true,
+      encryption_configured: false,
+    });
+    expect(emailProviderUiPayload({ RESEND_API_KEY: resendKey })).toEqual({
+      provider: 'resend',
+      host_sending_enabled: true,
+      encryption_configured: false,
+    });
     expect(emailProviderUiPayload({ EMAIL_MAIL_PROVIDER: 'smtp', RESEND_API_KEY: resendKey })).toEqual({
       provider: 'invalid',
+      host_sending_enabled: true,
+      encryption_configured: false,
     });
     const payload = emailProviderUiPayload({
       EMAIL_MAIL_PROVIDER: 'lettermint',
       LETTERMINT_PROJECT_TOKEN: token,
       RESEND_API_KEY: resendKey,
     });
-    expect(Object.keys(payload)).toEqual(['provider']);
+    expect(Object.keys(payload).sort()).toEqual([
+      'encryption_configured',
+      'host_sending_enabled',
+      'provider',
+    ]);
     expect(JSON.stringify(payload)).not.toContain(token);
     expect(JSON.stringify(payload)).not.toContain(resendKey);
 
@@ -350,7 +364,7 @@ describe('Email Core · Lettermint acceptance', () => {
     try {
       const { GET } = await import('@/app/api/email/provider/route');
       const response = GET();
-      expect(await response.json()).toEqual({ provider: 'lettermint' });
+      expect(await response.json()).toMatchObject({ provider: 'lettermint' });
       const route = readFileSync('src/app/api/email/provider/route.ts', 'utf8');
       expect(route).not.toContain('LETTERMINT_PROJECT_TOKEN');
       expect(route).not.toContain('RESEND_API_KEY');
@@ -380,7 +394,7 @@ describe('Email Core · Lettermint acceptance', () => {
             {
               id: 41,
               idempotency_key: 'outbox:resend:1',
-              module_key: 'system',
+              module_key: 'email_test',
               template_key: 'email_test',
               locale: 'en',
               to_email: 'owner@example.com',

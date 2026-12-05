@@ -416,6 +416,7 @@ export function AdminInventory({
 
       {!loading && view === 'overview' ? (
         <div className="space-y-4">
+          <p className="text-sm text-secondary">{t('admin.invNoFinance')}</p>
           <div className="grid grid-cols-2 gap-0 overflow-hidden rounded-[12px] border border-border md:grid-cols-4">
             {(
               [

@@ -898,7 +898,7 @@ export function AdminCapital({
       return;
     }
     let assessed = 0;
-    let paid = 0;
+    const paid = 0;
     let remaining = 0;
     let over = 0;
     if (signed > 0.0001) {

@@ -315,21 +315,26 @@ cd ${vpsPkg}
 bash scripts/apply_migrations_safe.sh
 \`\`\`
 
-Скрипт: UTF-8 gate → precheck → для каждой версии APPLY затем RECORD → postcheck с RAISE.
-Уже записанные версии: \`SKIP_ALREADY_APPLIED\`. Ошибка: \`STOPPED_AT=<version>\`, следующая миграция **не** запускается.
+Скрипт: UTF-8 gate → precheck → для каждой версии **атомарный** APPLY+RECORD (одна транзакция через \`wrap-migration-atomic.mjs\`) → postcheck с RAISE.
+Уже записанные версии: \`SKIP_ALREADY_APPLIED\`. Ошибка: \`STOPPED_AT=<version>\`, следующая миграция **не** запускается; при ошибке внутри миграции registry **не** получает ложную запись.
 Ожидание: count **376**, \`POSTCHECK_OK\`, \`properties_active=115\`.
 
-## 5) Load image + проверка
+## 5) Load image + сверка ID с IMAGE_META
 
 \`\`\`bash
 cd ${vpsPkg}
 docker load -i ${tarName}
-docker image inspect ${tag} --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+META_ID="$(grep '^IMAGE_ID=' IMAGE_META.txt | cut -d= -f2-)"
+LOADED_ID="$(docker image inspect ${tag} --format '{{.Id}}')"
+ARCH="$(docker image inspect ${tag} --format '{{.Os}}/{{.Architecture}}')"
+test "$LOADED_ID" = "$META_ID"
+test "$ARCH" = "linux/amd64"
+echo "IMAGE_LOAD_OK $LOADED_ID $ARCH"
 \`\`\`
 
 Ожидание: \`${imageId} linux/amd64\`.
 
-## 6) Переключение ENV + обновление app и email-worker
+## 6) Сохранить env → заменить только DOM_CONTROL_APP_IMAGE → compose up (чистое окружение)
 
 \`\`\`bash
 env -i HOME="$HOME" PATH="$PATH" USER="$USER" bash --noprofile --norc
@@ -342,6 +347,7 @@ sudo cp -a "$ENV_FILE" "\${ENV_FILE}.bak-$(date -u +%Y%m%dT%H%M%SZ)"
 sudo sed -i "s|^DOM_CONTROL_APP_IMAGE=.*|DOM_CONTROL_APP_IMAGE=\${CANDIDATE}|" "$ENV_FILE"
 grep '^DOM_CONTROL_APP_IMAGE=' "$ENV_FILE"
 cd "$LIVE"
+docker compose -p "$COMPOSE_PROJECT" -f compose.universal.yaml --env-file "$ENV_FILE" config --images
 docker compose -p "$COMPOSE_PROJECT" -f compose.universal.yaml --env-file "$ENV_FILE" up -d dom-control-app dom-control-email-worker
 docker compose -p "$COMPOSE_PROJECT" -f compose.universal.yaml --env-file "$ENV_FILE" ps
 APP_CID="$(docker compose -p "$COMPOSE_PROJECT" -f compose.universal.yaml --env-file "$ENV_FILE" ps -q dom-control-app)"
@@ -387,7 +393,8 @@ curl -fsS https://check.amadeus11.online/api/health
 | \`sql/upgrade_precheck.sql\` | precheck 372 / 115 + RAISE |
 | \`sql/upgrade_postcheck.sql\` | postcheck 376 / 115 + RAISE |
 | \`sql/record_schema_migrations_upgrade.sql\` | аварийная bulk-запись (только после ручной проверки) |
-| \`scripts/apply_migrations_safe.sh\` | apply+record per migration, resume-safe |
+| \`scripts/apply_migrations_safe.sh\` | атомарный apply+record per migration, resume-safe |
+| \`scripts/wrap-migration-atomic.mjs\` | wrapper одной транзакции APPLY+RECORD |
 | \`scripts/check-migrations-utf8.mjs\` | UTF-8 gate пакета |
 | \`compose.universal.yaml\` | справочный |
 | \`IMAGE_META.txt\` / \`SHA256SUMS\` / \`UPGRADE.md\` | метаданные |
@@ -398,6 +405,10 @@ writeLf('sql/upgrade_precheck.sql', precheck);
 writeLf('sql/upgrade_postcheck.sql', postcheck);
 writeLf('sql/record_schema_migrations_upgrade.sql', recordSql);
 writeLf('scripts/apply_migrations_safe.sh', applySh);
+fs.copyFileSync(
+  path.join(root, 'scripts', 'release', 'wrap-migration-atomic.mjs'),
+  path.join(pkgDir, 'scripts', 'wrap-migration-atomic.mjs'),
+);
 writePackageUtf8Gate(pkgDir);
 writeLf('UPGRADE.md', upgradeMd);
 

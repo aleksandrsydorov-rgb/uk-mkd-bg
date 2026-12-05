@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import * as XLSX from 'xlsx';
 import { bg, en, ru } from '@/i18n/messages';
 import {
   bootstrapModuleSetupAdapters,
@@ -108,7 +109,6 @@ describe('INV-6 · XLSX template & validation', () => {
   });
 
   it('parses filled rows from a localized template and keeps legacy aliases working', () => {
-    const XLSX = require('xlsx');
     const wb = XLSX.read(buildInventoryOpeningTemplateBuffer('bg'), { type: 'array' });
     XLSX.utils.sheet_add_aoa(wb.Sheets[wb.SheetNames[0]], [['Оборудване', 'Инструменти', 'Къртач', 'INV-1', '', '', 'CONDOMINIUM']], {
       origin: 'A2',
@@ -144,7 +144,6 @@ describe('INV-6 · XLSX template & validation', () => {
   });
 
   it('rejects unsupported schema version', () => {
-    const XLSX = require('xlsx');
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
       wb,

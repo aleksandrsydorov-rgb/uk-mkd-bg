@@ -65,7 +65,8 @@ describe.runIf(dockerUp())('budget three-level firstrun UAT', () => {
       `select calendar_year||'|'||status from budget_years where calendar_year=2026`,
     );
     expect(propsBefore).toBe(115);
-    expect(year2026).toMatch(/2026\|draft/);
+    // Stand may already have published/adopted 2026; exercise uses throwaway TEST_YEAR only.
+    expect(year2026).toMatch(/2026\|(draft|adopted|published|closed)/);
 
     const catalog = JSON.parse(
       psql(`select coalesce(json_agg(json_build_object(

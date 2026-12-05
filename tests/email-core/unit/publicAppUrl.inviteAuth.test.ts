@@ -51,9 +51,12 @@ describe('publicAppUrl · installation origin', () => {
 
   it('detects non-public invite URLs', () => {
     expect(isLocalhostOrigin('http://localhost:3001')).toBe(true);
+    // Explicit deny: local stand may export EMAIL_ALLOW_LOCALHOST_INVITES=true;
+    // default contract without that opt-in is that localhost invites are unsafe.
     expect(
       isNonPublicInviteUrl(
-        'http://localhost:3001/auth/invite?token=example_local_token_not_for_use'
+        'http://localhost:3001/auth/invite?token=example_local_token_not_for_use',
+        { EMAIL_ALLOW_LOCALHOST_INVITES: '' },
       )
     ).toBe(true);
     expect(isNonPublicInviteUrl('https://amadeus11.online/auth/invite?token=x')).toBe(false);

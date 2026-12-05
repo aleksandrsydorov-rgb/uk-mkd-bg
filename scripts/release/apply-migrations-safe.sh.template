@@ -113,9 +113,20 @@ test "$HAS_BASE" = 't' || {
   exit 1
 }
 
+# Serialize upgrades (blocks a second parallel apply on the same DB).
+echo "ADVISORY_LOCK"
+psql_prod -Atc "select pg_advisory_lock(872650376);" >/dev/null
+trap 'psql_prod -Atc "select pg_advisory_unlock(872650376);" >/dev/null || true' EXIT
+
 MIGS=(
 __MIG_LINES__
 )
+
+WRAP_JS="${PKG_ROOT}/scripts/wrap-migration-atomic.mjs"
+test -f "$WRAP_JS" || {
+  echo "STOPPED_AT=missing_wrap_migration_atomic" >&2
+  exit 1
+}
 
 for entry in "${MIGS[@]}"; do
   ver="${entry%%:*}"
@@ -126,29 +137,26 @@ for entry in "${MIGS[@]}"; do
     exit 1
   }
 
-  # Detect bare COMMIT/BEGIN that break outer atomic wrappers; still apply file as-is.
-  if grep -Eqi '^[[:space:]]*(begin|commit|rollback)[[:space:]]*;' "$file"; then
-    echo "NOTE ${ver} contains explicit transaction control; apply is statement-level stop-on-error only"
-  fi
-
   if test "$(version_applied "$ver")" = 't'; then
     echo "SKIP_ALREADY_APPLIED ${ver}"
     continue
   fi
 
-  echo "APPLY ${ver}"
-  if ! psql_prod -f "$file"; then
-    echo "STOPPED_AT=${ver} file=${name} phase=apply" >&2
-    echo "RESUME: fix SQL, then re-run this script; applied versions stay recorded and are skipped." >&2
+  echo "APPLY_ATOMIC ${ver}"
+  # One transaction: migration body + schema_migrations insert. Outer BEGIN/COMMIT
+  # of the source file are stripped by the wrapper (nested txn control → refuse).
+  if ! node "$WRAP_JS" "$ver" "$file" | psql_prod -f -; then
+    echo "STOPPED_AT=${ver} file=${name} phase=apply_atomic" >&2
+    echo "RESUME: fix SQL, then re-run this script; failed txn rolled back (no partial registry)." >&2
     exit 1
   fi
 
-  echo "RECORD ${ver}"
-  if ! record_version "$ver"; then
-    echo "STOPPED_AT=${ver} file=${name} phase=record" >&2
-    echo "Schema for ${ver} may already be applied; record manually after verification, then resume." >&2
+  if test "$(version_applied "$ver")" != 't'; then
+    echo "STOPPED_AT=${ver} file=${name} phase=verify_record" >&2
+    echo "Atomic apply finished but version not recorded — refuse to continue." >&2
     exit 1
   fi
+  echo "RECORDED ${ver}"
 done
 
 echo "POSTCHECK"

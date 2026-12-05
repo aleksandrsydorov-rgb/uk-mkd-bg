@@ -1,5 +1,5 @@
 /**
- * Safe-env test of apply+record stop/resume (throwaway DB, not firstrun/prod).
+ * Safe-env tests for atomic apply+record and stop/resume (throwaway DB).
  * Does not mutate the working firstrun database.
  */
 import fs from 'node:fs';
@@ -12,6 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const DB_CONTAINER = process.env.REHEARSAL_DB_CONTAINER || 'supabase_db_amadeus11-rc8-firstrun-e2e';
 const DB = 'apply_resume_harness';
 const work = path.join(root, 'tmp', 'apply_resume_harness_pkg');
+const wrapJs = path.join(root, 'scripts', 'release', 'wrap-migration-atomic.mjs');
 
 function sh(args, input) {
   return execFileSync('docker', args, {
@@ -29,12 +30,9 @@ function psql(db, sql) {
 }
 
 function psqlAt(db, sql) {
-  return sh(
-    ['exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', db, '-Atc', sql],
-  ).trim();
+  return sh(['exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', db, '-Atc', sql]).trim();
 }
 
-// 1) Packer placeholder substitution must leave no __MIG_LINES__
 const rendered = renderSafeApplyScript({
   templatePath: path.join(root, 'scripts', 'release', 'apply-migrations-safe.sh.template'),
   expectedRef: 'qxtvybxcctqplhxjtyhh',
@@ -49,90 +47,121 @@ const rendered = renderSafeApplyScript({
     '20261130355300_fix_first_run_publish_quantity_basis.sql',
   ],
 });
-if (rendered.includes('__MIG_LINES__') || !rendered.includes('20261130355000_fix_complex_branding_storage_rls.sql')) {
-  throw new Error('renderSafeApplyScript placeholder failure');
+if (rendered.includes('__MIG_LINES__') || !rendered.includes('wrap-migration-atomic.mjs')) {
+  throw new Error('renderSafeApplyScript missing atomic wrap wiring');
 }
 console.log('PLACEHOLDER_OK');
 
-// 2) Throwaway DB: stop-on-error + skip resume
-sh(['exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c',
-  `select pg_terminate_backend(pid) from pg_stat_activity where datname='${DB}' and pid <> pg_backend_pid();`]);
-sh(['exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c',
-  `drop database if exists ${DB};`]);
-sh(['exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c',
-  `create database ${DB};`]);
+sh([
+  'exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c',
+  `select pg_terminate_backend(pid) from pg_stat_activity where datname='${DB}' and pid <> pg_backend_pid();`,
+]);
+sh([
+  'exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c',
+  `drop database if exists ${DB};`,
+]);
+sh([
+  'exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c',
+  `create database ${DB};`,
+]);
 
 psql(
   DB,
   `
 create schema if not exists supabase_migrations;
-create table supabase_migrations.schema_migrations (
-  version text primary key
-);
+create table supabase_migrations.schema_migrations (version text primary key);
 create table public.marker(id int primary key, note text);
 `,
 );
 
 fs.rmSync(work, { recursive: true, force: true });
 fs.mkdirSync(path.join(work, 'migrations'), { recursive: true });
-fs.writeFileSync(
-  path.join(work, 'migrations', '20260101000001_ok.sql'),
+fs.mkdirSync(path.join(work, 'scripts'), { recursive: true });
+fs.copyFileSync(wrapJs, path.join(work, 'scripts', 'wrap-migration-atomic.mjs'));
+
+function writeMig(name, body) {
+  fs.writeFileSync(path.join(work, 'migrations', name), body, 'utf8');
+}
+
+writeMig(
+  '20260101000001_ok.sql',
   `begin;\ninsert into public.marker(id, note) values (1, 'ok');\ncommit;\n`,
 );
-fs.writeFileSync(
-  path.join(work, 'migrations', '20260101000002_fail.sql'),
-  `begin;\ninsert into public.marker(id, note) values (2, 'should-not-commit');\nselect 1/0;\ncommit;\n`,
+writeMig(
+  '20260101000002_fail.sql',
+  `begin;\ninsert into public.marker(id, note) values (2, 'should-rollback');\nselect 1/0;\ncommit;\n`,
 );
-
-const MIGS = [
-  '20260101000001:20260101000001_ok.sql',
-  '20260101000002:20260101000002_fail.sql',
-];
 
 function versionApplied(ver) {
   return psqlAt(DB, `select exists(select 1 from supabase_migrations.schema_migrations where version='${ver}')`);
 }
 
-function applyLoop() {
-  for (const entry of MIGS) {
-    const ver = entry.split(':')[0];
-    const name = entry.split(':')[1];
-    if (versionApplied(ver) === 't') {
-      console.log('SKIP_ALREADY_APPLIED', ver);
-      continue;
-    }
-    console.log('APPLY', ver);
-    try {
-      psql(DB, fs.readFileSync(path.join(work, 'migrations', name), 'utf8'));
-    } catch {
-      console.log(`STOPPED_AT=${ver} phase=apply`);
-      return { stoppedAt: ver };
-    }
-    psql(DB, `insert into supabase_migrations.schema_migrations(version) values ('${ver}') on conflict do nothing;`);
-    console.log('RECORD', ver);
+function applyAtomic(ver, name) {
+  const wrapped = execFileSync(process.execPath, [path.join(work, 'scripts', 'wrap-migration-atomic.mjs'), ver, path.join(work, 'migrations', name)], {
+    encoding: 'utf8',
+  });
+  try {
+    psql(DB, wrapped);
+    return { ok: true };
+  } catch {
+    return { ok: false };
   }
-  return { stoppedAt: null };
 }
 
-const first = applyLoop();
-if (first.stoppedAt !== '20260101000002') throw new Error(`expected stop at fail mig, got ${first.stoppedAt}`);
+console.log('APPLY_ATOMIC 20260101000001');
+if (!applyAtomic('20260101000001', '20260101000001_ok.sql').ok) throw new Error('ok mig failed');
 if (versionApplied('20260101000001') !== 't') throw new Error('ok mig not recorded');
-if (versionApplied('20260101000002') !== 'f') throw new Error('fail mig must not be recorded');
-if (psqlAt(DB, `select count(*) from public.marker`) !== '1') throw new Error('fail mig leaked rows');
 
-// Fix fail migration, resume
-fs.writeFileSync(
-  path.join(work, 'migrations', '20260101000002_fail.sql'),
+console.log('APPLY_ATOMIC 20260101000002 (expect fail+rollback)');
+if (applyAtomic('20260101000002', '20260101000002_fail.sql').ok) throw new Error('fail mig should not succeed');
+if (versionApplied('20260101000002') !== 'f') throw new Error('fail mig must not be recorded');
+if (psqlAt(DB, `select count(*) from public.marker`) !== '1') {
+  throw new Error('fail mig leaked rows — atomic rollback broken');
+}
+
+writeMig(
+  '20260101000002_fail.sql',
   `begin;\ninsert into public.marker(id, note) values (2, 'fixed');\ncommit;\n`,
 );
-const second = applyLoop();
-if (second.stoppedAt !== null) throw new Error(`resume should complete, stoppedAt=${second.stoppedAt}`);
+console.log('RESUME SKIP + APPLY fixed');
+if (versionApplied('20260101000001') !== 't') throw new Error('ok mig lost');
+console.log('SKIP_ALREADY_APPLIED 20260101000001');
+if (!applyAtomic('20260101000002', '20260101000002_fail.sql').ok) throw new Error('fixed mig failed');
 if (versionApplied('20260101000002') !== 't') throw new Error('fixed mig not recorded');
 if (psqlAt(DB, `select count(*) from public.marker`) !== '2') throw new Error('expected 2 marker rows');
 
-sh(['exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c',
-  `select pg_terminate_backend(pid) from pg_stat_activity where datname='${DB}' and pid <> pg_backend_pid();`]);
-sh(['exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c',
-  `drop database if exists ${DB};`]);
+// False registration: wrap inserts on conflict do nothing — version without schema change refused by verify in real script.
+const falseReg = execFileSync(
+  process.execPath,
+  [path.join(work, 'scripts', 'wrap-migration-atomic.mjs'), '20260101000003', path.join(work, 'migrations', '20260101000001_ok.sql')],
+  { encoding: 'utf8' },
+);
+// Body inserts id=1 again → unique violation → whole txn including record rolls back.
+writeMig(
+  '20260101000003_dup.sql',
+  `begin;\ninsert into public.marker(id, note) values (1, 'dup');\ncommit;\n`,
+);
+const dup = applyAtomic('20260101000003', '20260101000003_dup.sql');
+if (dup.ok) throw new Error('dup should fail');
+if (versionApplied('20260101000003') !== 'f') throw new Error('false registration occurred');
 
-console.log(JSON.stringify({ ok: true, recovery: 'stop-on-error + SKIP_ALREADY_APPLIED resume' }, null, 2));
+sh([
+  'exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c',
+  `select pg_terminate_backend(pid) from pg_stat_activity where datname='${DB}' and pid <> pg_backend_pid();`,
+]);
+sh([
+  'exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c',
+  `drop database if exists ${DB};`,
+]);
+
+console.log(
+  JSON.stringify(
+    {
+      ok: true,
+      recovery: 'atomic apply+record rollback + SKIP resume + no false registry',
+      wrapChecked: Boolean(falseReg && falseReg.includes('insert into supabase_migrations')),
+    },
+    null,
+    2,
+  ),
+);

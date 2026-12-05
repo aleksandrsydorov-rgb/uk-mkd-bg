@@ -220,7 +220,7 @@ export function mapSimpleSfOpeningRow(
   }
 
   let assessed = '0';
-  let paid = '0';
+  const paid = '0';
   let remaining = '0';
   let over = '';
   if (kind === 'debt' && amountAbs > 0) {

@@ -287,7 +287,10 @@ curl -fsS https://check.amadeus11.online/api/health
 
 Ожидание: образ \`${prevTag}\`, health ok, \`release":"DOM CONTROL V1.0.0"\`.
 
-## 2) Backup + проверка читаемости
+## 2) Backup + проверка читаемости (postgres:17)
+
+На VPS часто установлен клиент PostgreSQL **16**, а production — **17**. Не использовать хостовый \`pg_dump\`/\`pg_restore\` 16.
+Пароль только в \`PGPASSWORD\` (уже выставлен при bind); **не** передавать \`DATABASE_URL\` и не печатать пароль.
 
 \`\`\`bash
 set -euo pipefail
@@ -295,10 +298,18 @@ TS="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP_DIR=/var/backups/dom-control/amadeus11
 sudo install -d -m 700 "$BACKUP_DIR"
 BACKUP_FILE="\${BACKUP_DIR}/pre-mig-upgrade-${short7}-\${TS}.dump"
-# custom-format dump через тот же bind, что и psql_prod
-pg_dump -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -Fc -f "$BACKUP_FILE"
+# custom-format dump через postgres:17; пароль только из env PGPASSWORD
+docker run --rm \\
+  -e PGPASSWORD \\
+  -e PGSSLMODE \\
+  -v "\${BACKUP_DIR}:/backup" \\
+  postgres:17 \\
+  pg_dump -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -Fc -f "/backup/pre-mig-upgrade-${short7}-\${TS}.dump"
 test -s "$BACKUP_FILE"
-pg_restore -l "$BACKUP_FILE" | head
+docker run --rm \\
+  -v "\${BACKUP_DIR}:/backup:ro" \\
+  postgres:17 \\
+  pg_restore -l "/backup/pre-mig-upgrade-${short7}-\${TS}.dump" | head
 echo "BACKUP_OK $BACKUP_FILE"
 \`\`\`
 

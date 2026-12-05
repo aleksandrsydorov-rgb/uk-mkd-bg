@@ -38,9 +38,12 @@ if (nested) {
 }
 
 const body = bodyLines.join('\n').replace(/\s+$/, '');
+// Session advisory locks cannot span docker run --rm / separate psql invocations.
+// Hold a transaction-scoped lock for the duration of this atomic apply+record.
 const out = `-- atomic apply+record for ${version}
 -- Generated wrapper: outer BEGIN/COMMIT of source stripped; registry insert in same txn.
 begin;
+select pg_advisory_xact_lock(872650376);
 
 ${body}
 

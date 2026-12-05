@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Safe sequential apply for an existing-complex upgrade package.
 # - Pre-validates UTF-8 (via host node gate when available)
-# - Applies each migration file only if its version is not yet recorded
-# - Records each version immediately after a successful apply
+# - Applies each migration atomically (schema change + registry INSERT in one txn)
 # - Stops on first error with a clear STOPPED_AT marker
 # - Skips already-applied versions (safe resume)
+# - Parallel runs: flock on the host + pg_advisory_xact_lock inside each apply txn
 #
 # Placeholders replaced by the packer (see upgradePackLib.renderSafeApplyScript):
 #   EXPECTED_REF / COUNT_BEFORE / COUNT_AFTER / PROPS / BASE_VERSION / MIGS array body
@@ -16,16 +16,30 @@ EXPECTED_COUNT_AFTER=__EXPECTED_COUNT_AFTER__
 EXPECTED_PROPS=__EXPECTED_PROPS__
 BASE_VERSION=__BASE_VERSION__
 PKG_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# When apply runs inside a container that itself calls `docker run postgres:17`,
+# Docker bind mounts are resolved on the *engine host*. Pass the host-visible
+# package path via DOM_CONTROL_PKG_HOST_PATH (VPS host runs leave this unset).
+DOCKER_PKG_MOUNT="${DOM_CONTROL_PKG_HOST_PATH:-$PKG_ROOT}"
+# Host flock path (not under PKG_ROOT): package dir may be mounted read-only.
+LOCK_FILE="${TMPDIR:-/tmp}/dom-control-apply-${EXPECTED_REF}.lock"
 
-test "${PGUSER:?}" = "postgres.${EXPECTED_REF}"
-case "${PGHOST:?}" in *.pooler.supabase.com) ;; *)
-  echo "REFUSAL_BAD_PGHOST" >&2
-  exit 1
-  ;;
-esac
-test "${PGPORT:?}" = '5432'
-test "${PGDATABASE:?}" = 'postgres'
-test -n "${PGPASSWORD:-}"
+if [[ "${DOM_CONTROL_UPGRADE_HARNESS:-}" == "1" ]]; then
+  echo "HARNESS_MODE: production PGUSER/PGHOST guards skipped"
+  test -n "${PGHOST:?}"
+  test -n "${PGUSER:?}"
+  test -n "${PGDATABASE:?}"
+  test -n "${PGPASSWORD:-}"
+else
+  test "${PGUSER:?}" = "postgres.${EXPECTED_REF}"
+  case "${PGHOST:?}" in *.pooler.supabase.com) ;; *)
+    echo "REFUSAL_BAD_PGHOST" >&2
+    exit 1
+    ;;
+  esac
+  test "${PGPORT:?}" = '5432'
+  test "${PGDATABASE:?}" = 'postgres'
+  test -n "${PGPASSWORD:-}"
+fi
 
 require_pg_client_17() {
   local bin="$1" ver maj
@@ -35,48 +49,96 @@ require_pg_client_17() {
   test -n "$maj" && test "$maj" -ge 17
 }
 
+# Map host package SQL paths into the postgres:17 container mount at /pkg.
+# Critical: "-f -" means stdin — must stay "-f -" and docker must use -i.
+map_psql_args_for_docker() {
+  local -a args=("$@")
+  local -a mapped=()
+  local i=0
+  local f
+  while [[ $i -lt ${#args[@]} ]]; do
+    if [[ "${args[$i]}" == "-f" ]]; then
+      mapped+=("-f")
+      i=$((i + 1))
+      if [[ $i -ge ${#args[@]} ]]; then
+        echo "REFUSAL_PSQL_F_MISSING_PATH" >&2
+        exit 1
+      fi
+      f="${args[$i]}"
+      if [[ "$f" == "-" ]]; then
+        mapped+=("-")
+      elif [[ "$f" == "$PKG_ROOT"/* ]]; then
+        mapped+=("/pkg/${f#"$PKG_ROOT"/}")
+      elif [[ "$f" == /* ]]; then
+        echo "REFUSAL_ABS_SQL_PATH_OUTSIDE_PKG: $f" >&2
+        exit 1
+      else
+        mapped+=("/pkg/${f#./}")
+      fi
+    else
+      mapped+=("${args[$i]}")
+    fi
+    i=$((i + 1))
+  done
+  # Print NUL-separated for safe reassembly by caller via mapfile -d ''.
+  printf '%s\0' "${mapped[@]}"
+}
+
 psql_prod() {
   if require_pg_client_17 psql; then
-    psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -v ON_ERROR_STOP=1 "$@"
-  else
-    local -a mapped=()
-    local i=0
-    local args=("$@")
-    while [[ $i -lt ${#args[@]} ]]; do
-      if [[ "${args[$i]}" == "-f" ]]; then
-        mapped+=("-f")
-        i=$((i + 1))
-        local f="${args[$i]}"
-        if [[ "$f" == "$PKG_ROOT"/* ]]; then
-          mapped+=("/pkg/${f#"$PKG_ROOT"/}")
-        elif [[ "$f" == /* ]]; then
-          echo "REFUSAL_ABS_SQL_PATH_OUTSIDE_PKG: $f" >&2
-          exit 1
-        else
-          mapped+=("/pkg/${f#./}")
-        fi
-      else
-        mapped+=("${args[$i]}")
-      fi
-      i=$((i + 1))
-    done
-    docker run --rm \
-      -e PGPASSWORD \
-      -e PGSSLMODE \
-      -v "${PKG_ROOT}:/pkg:ro" \
-      postgres:17 \
-      psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -v ON_ERROR_STOP=1 "${mapped[@]}"
+    psql -h "$PGHOST" -p "${PGPORT:-5432}" -U "$PGUSER" -d "$PGDATABASE" -v ON_ERROR_STOP=1 "$@"
+    return
   fi
+
+  local -a args=("$@")
+  local need_stdin=0
+  local i=0
+  while [[ $i -lt ${#args[@]} ]]; do
+    if [[ "${args[$i]}" == "-f" ]]; then
+      i=$((i + 1))
+      if [[ $i -lt ${#args[@]} && "${args[$i]}" == "-" ]]; then
+        need_stdin=1
+      fi
+    fi
+    i=$((i + 1))
+  done
+
+  local -a mapped=()
+  if [[ ${#args[@]} -gt 0 ]]; then
+    mapfile -d '' -t mapped < <(map_psql_args_for_docker "${args[@]}")
+  fi
+
+  # Refuse the historical bug: treating stdin "-" as a package-relative path.
+  local m
+  for m in "${mapped[@]+"${mapped[@]}"}"; do
+    if [[ "$m" == "/pkg/-" ]]; then
+      echo "REFUSAL_STDIN_MAPPED_TO_PKG_DASH" >&2
+      exit 1
+    fi
+  done
+
+  local -a docker_args=(
+    run --rm
+    -e PGPASSWORD
+    -e PGSSLMODE
+    -v "${DOCKER_PKG_MOUNT}:/pkg:ro"
+  )
+  if [[ "$need_stdin" -eq 1 ]]; then
+    docker_args+=(-i)
+  fi
+  docker_args+=(
+    postgres:17
+    psql -h "$PGHOST" -p "${PGPORT:-5432}" -U "$PGUSER" -d "$PGDATABASE" -v ON_ERROR_STOP=1
+  )
+  if [[ ${#mapped[@]} -gt 0 ]]; then
+    docker_args+=("${mapped[@]}")
+  fi
+  docker "${docker_args[@]}"
 }
 
 version_applied() {
   local ver="$1"
   psql_prod -Atc "select exists(select 1 from supabase_migrations.schema_migrations where version='${ver}')"
-}
-
-record_version() {
-  local ver="$1"
-  psql_prod -v ON_ERROR_STOP=1 -c "insert into supabase_migrations.schema_migrations(version) values ('${ver}') on conflict do nothing;"
 }
 
 echo "VALIDATE_PACKAGE"
@@ -113,10 +175,21 @@ test "$HAS_BASE" = 't' || {
   exit 1
 }
 
-# Serialize upgrades (blocks a second parallel apply on the same DB).
-echo "ADVISORY_LOCK"
-psql_prod -Atc "select pg_advisory_lock(872650376);" >/dev/null
-trap 'psql_prod -Atc "select pg_advisory_unlock(872650376);" >/dev/null || true' EXIT
+# Host-level mutual exclusion for the whole apply. Session PG advisory locks cannot
+# span docker run --rm / separate psql connections; do not pretend they do.
+if command -v flock >/dev/null 2>&1; then
+  echo "FLOCK ${LOCK_FILE}"
+  exec 9>"${LOCK_FILE}"
+  if ! flock -n 9; then
+    echo "STOPPED_AT=parallel_apply_flock lock=${LOCK_FILE}" >&2
+    echo "Another apply_migrations_safe.sh holds the lock; wait or stop the other run." >&2
+    exit 1
+  fi
+else
+  echo "STOPPED_AT=flock_unavailable" >&2
+  echo "flock is required to prevent parallel apply (install util-linux)." >&2
+  exit 1
+fi
 
 MIGS=(
 __MIG_LINES__
@@ -143,8 +216,9 @@ for entry in "${MIGS[@]}"; do
   fi
 
   echo "APPLY_ATOMIC ${ver}"
-  # One transaction: migration body + schema_migrations insert. Outer BEGIN/COMMIT
-  # of the source file are stripped by the wrapper (nested txn control → refuse).
+  # One transaction: xact advisory lock + migration body + schema_migrations insert.
+  # Outer BEGIN/COMMIT of the source file are stripped by the wrapper.
+  # Stdin must remain "-f -" (never rewritten to /pkg/-); docker path uses -i.
   if ! node "$WRAP_JS" "$ver" "$file" | psql_prod -f -; then
     echo "STOPPED_AT=${ver} file=${name} phase=apply_atomic" >&2
     echo "RESUME: fix SQL, then re-run this script; failed txn rolled back (no partial registry)." >&2

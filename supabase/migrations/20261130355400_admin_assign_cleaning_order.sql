@@ -1,3 +1,5 @@
+begin;
+
 -- Admin may assign a pending/confirmed cleaning order to a responsible staff
 -- (cleaner or other work-order assignee), not only claim it for themselves.
 
@@ -142,3 +144,5 @@ grant execute on function public.admin_assign_cleaning_order(uuid, integer, bool
 
 comment on function public.admin_assign_cleaning_order(uuid, integer, boolean) is
   'Complex admin: assign cleaning order to a responsible staff member (and optionally create/link work order).';
+
+commit;

@@ -1,3 +1,5 @@
+begin;
+
 -- When a staff member claims a resident request into a work order, move the
 -- request out of «новая» so Заявки / badges reflect that work has an owner.
 -- Mirrors create_work_order_from_request → mark_request_in_progress_for_work_order.
@@ -111,3 +113,5 @@ update public.requests as r
         and wo.status in ('open', 'in_progress')
         and wo.assigned_staff_id is not null
    );
+
+commit;

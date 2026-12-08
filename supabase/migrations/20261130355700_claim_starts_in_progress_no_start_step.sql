@@ -1,3 +1,5 @@
+begin;
+
 -- Self-claim = already «in work»: WO starts as in_progress so field staff
 -- only need Complete (no separate Start step).
 
@@ -180,3 +182,5 @@ update public.work_orders as wo
        updated_at = now()
  where wo.status = 'open'
    and wo.assigned_staff_id is not null;
+
+commit;

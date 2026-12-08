@@ -1,3 +1,5 @@
+begin;
+
 -- Display names for meter reading history «Источник» (staff card name by email).
 -- Field staff may only SELECT their own staff row; this RPC returns name+email only.
 
@@ -36,3 +38,5 @@ grant execute on function public.lookup_staff_display_names(text[]) to authentic
 
 comment on function public.lookup_staff_display_names(text[]) is
   'Staff display names by email for reading history source column. Active staff only; no salary/roles.';
+
+commit;

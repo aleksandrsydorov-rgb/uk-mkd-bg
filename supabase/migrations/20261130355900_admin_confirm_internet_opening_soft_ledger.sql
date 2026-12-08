@@ -1,3 +1,5 @@
+begin;
+
 -- Soft inventarisation often left internet_ledger payments without a subscription.
 -- admin_confirm_internet_opening then failed with «conflict existing ledger» (UI: «данные
 -- изменены другим пользователем»). Allow confirm when money exists but connection status
@@ -304,3 +306,5 @@ comment on function public.admin_confirm_internet_opening(
   bigint, text, date, date, date, numeric, numeric, text, text
 ) is
   'Admin inventarisation confirm for internet connection state. Handles soft ledger-without-subscription and existing unconfirmed subscriptions without false conflict.';
+
+commit;

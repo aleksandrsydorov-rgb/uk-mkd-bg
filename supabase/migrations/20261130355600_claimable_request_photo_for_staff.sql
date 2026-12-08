@@ -1,3 +1,5 @@
+begin;
+
 -- Let field staff see request photos before claiming (claimable pool) and after
 -- assignment. Previously only admin / owner / guest could createSignedUrl.
 
@@ -283,3 +285,5 @@ $fn$;
 
 revoke all on function public.list_my_work_orders() from public, anon;
 grant execute on function public.list_my_work_orders() to authenticated;
+
+commit;

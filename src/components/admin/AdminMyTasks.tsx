@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { CheckCircle2, ChevronDown, ChevronUp, CircleDot, Clock } from 'lucide-react';
+import { CheckCircle2, CircleDot, Clock } from 'lucide-react';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { labelCategory, labelPriority } from '@/i18n/labels';
@@ -17,7 +17,6 @@ import {
 import type { ClaimableSystemWorkOrder } from '@/lib/internet';
 import type { ClaimableCleaningOrder } from '@/lib/cleaning';
 import {
-  AdminCard,
   AdminEmptyState,
   AdminInlineAlert,
   AdminPrimaryButton,
@@ -26,9 +25,11 @@ import {
   adminFieldClass,
   adminFormPanelClass,
 } from '@/components/admin/AdminUi';
+import { AdminModal } from '@/components/admin/AdminModal';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 import { AppFilePicker } from '@/components/ui/AppFilePicker';
+import { SignedStorageImage, SignedStorageLink } from '@/components/SignedStorageMedia';
 import {
   formatPropertyIdentityFromList,
   type PropertyIdentityFields,
@@ -51,24 +52,28 @@ function statusTone(status: string): 'warning' | 'info' | 'success' | 'danger' |
 type PanelTab = 'tasks' | 'requests';
 type StatusTab = 'active' | 'completed' | 'all';
 
-function TaskStatusIcon({ status }: { status: string }) {
+function TaskStatusIcon({ status, compact = false }: { status: string; compact?: boolean }) {
+  const box = compact
+    ? 'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full'
+    : 'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full';
+  const icon = compact ? 'h-3.5 w-3.5' : 'h-4 w-4';
   if (status === 'completed') {
     return (
-      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-success-bg text-success">
-        <CheckCircle2 className="h-4 w-4" aria-hidden strokeWidth={1.75} />
+      <span className={`${box} bg-success-bg text-success`}>
+        <CheckCircle2 className={icon} aria-hidden strokeWidth={1.75} />
       </span>
     );
   }
   if (status === 'in_progress') {
     return (
-      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent-bg text-accent">
-        <Clock className="h-4 w-4" aria-hidden strokeWidth={1.75} />
+      <span className={`${box} bg-accent-bg text-accent`}>
+        <Clock className={icon} aria-hidden strokeWidth={1.75} />
       </span>
     );
   }
   return (
-    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-secondary text-secondary">
-      <CircleDot className="h-4 w-4" aria-hidden strokeWidth={1.75} />
+    <span className={`${box} bg-surface-secondary text-secondary`}>
+      <CircleDot className={icon} aria-hidden strokeWidth={1.75} />
     </span>
   );
 }
@@ -80,7 +85,15 @@ export function AdminMyTasks({
   initialExpandedId = null,
   initialPanel = null,
   initialFilter = null,
-  onAddExpense,
+  onAddExpense: _onAddExpense,
+  /** Field cabinets only. Complex admin sees new resident requests in «Заявки». */
+  showAvailablePool = true,
+  /** Standalone «Доступные заявки» menu: pool only, no assigned-tasks tabs. */
+  poolOnly = false,
+  /** After a successful claim from the pool section — open «Мои задачи». */
+  onClaimedNavigateToTasks,
+  /** Display name of the signed-in staff (shown as исполнитель on task cards). */
+  selfAssigneeName = null,
 }: {
   supabase: SupabaseClient<Database>;
   locale: string;
@@ -94,6 +107,10 @@ export function AdminMyTasks({
   initialFilter?: 'in_progress' | 'attention' | string | null;
   /** Open shared «Мои расходы» form with this work order preselected. */
   onAddExpense?: (workOrderId: string) => void;
+  showAvailablePool?: boolean;
+  poolOnly?: boolean;
+  onClaimedNavigateToTasks?: () => void;
+  selfAssigneeName?: string | null;
 }) {
   const { t } = useI18n();
   const [rows, setRows] = useState<MyWorkOrderRow[]>([]);
@@ -106,27 +123,48 @@ export function AdminMyTasks({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [completeId, setCompleteId] = useState<string | null>(null);
   const [completionNote, setCompletionNote] = useState('');
-  const [laborCost, setLaborCost] = useState('');
+  const [laborCost, setLaborCost] = useState('0');
   const [panelTab, setPanelTab] = useState<PanelTab>(
-    initialPanel === 'requests' ? 'requests' : 'tasks',
+    poolOnly || (showAvailablePool && initialPanel === 'requests') ? 'requests' : 'tasks',
   );
   const [statusTab, setStatusTab] = useState<StatusTab>('active');
   const [listFilter, setListFilter] = useState<string | null>(initialFilter ?? null);
   const [expandedId, setExpandedId] = useState<string | null>(initialExpandedId);
+  /** Work order id for «Добавить расход» popup. */
+  const [expenseModalWoId, setExpenseModalWoId] = useState<string | null>(null);
   const autoPanelDone = useRef(false);
+  const completeFormRef = useRef<HTMLFormElement | null>(null);
 
   useEffect(() => {
+    if (!completeId) return;
+    completeFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [completeId]);
+
+  useEffect(() => {
+    if (poolOnly) {
+      setPanelTab('requests');
+      return;
+    }
+    if (!showAvailablePool) {
+      setPanelTab('tasks');
+      return;
+    }
     if (initialPanel === 'requests') setPanelTab('requests');
     else if (initialPanel === 'tasks') setPanelTab('tasks');
-  }, [initialPanel]);
+    else if (initialPanel == null) {
+      // Nav into section without panel= — show assigned tasks, not a leftover pool tab.
+      setPanelTab('tasks');
+    }
+  }, [initialPanel, showAvailablePool, poolOnly]);
 
   useEffect(() => {
     setListFilter(initialFilter ?? null);
+    if (poolOnly) return;
     if (initialFilter === 'in_progress' || initialFilter === 'attention') {
       setPanelTab('tasks');
       setStatusTab('active');
     }
-  }, [initialFilter]);
+  }, [initialFilter, poolOnly]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -158,7 +196,7 @@ export function AdminMyTasks({
         setRows((tasksRes.data as MyWorkOrderRow[] | null) ?? []);
       }
 
-      if (selfClaim) {
+      if (showAvailablePool && selfClaim) {
         const claimRes = await supabase.rpc('list_claimable_requests');
         if (claimRes.error) {
           if (!isMissingRelation(claimRes.error, 'list_claimable_requests')) {
@@ -172,46 +210,51 @@ export function AdminMyTasks({
         setClaimable([]);
       }
 
-      const systemRes = await supabase.rpc('list_claimable_system_work_orders');
-      if (systemRes.error) {
-        if (
-          !isMissingRelation(systemRes.error, 'list_claimable_system_work_orders') &&
-          !/not allowed/i.test(systemRes.error.message ?? '')
-        ) {
-          throw systemRes.error;
+      if (showAvailablePool) {
+        const systemRes = await supabase.rpc('list_claimable_system_work_orders');
+        if (systemRes.error) {
+          if (
+            !isMissingRelation(systemRes.error, 'list_claimable_system_work_orders') &&
+            !/not allowed/i.test(systemRes.error.message ?? '')
+          ) {
+            throw systemRes.error;
+          }
+          setSystemPool([]);
+        } else {
+          setSystemPool((systemRes.data as ClaimableSystemWorkOrder[] | null) ?? []);
         }
-        setSystemPool([]);
-      } else {
-        setSystemPool((systemRes.data as ClaimableSystemWorkOrder[] | null) ?? []);
-      }
 
-      const cleaningRes = await supabase.rpc('list_claimable_cleaning_orders');
-      if (cleaningRes.error) {
-        if (
-          !isMissingRelation(cleaningRes.error, 'list_claimable_cleaning_orders') &&
-          !/not allowed/i.test(cleaningRes.error.message ?? '')
-        ) {
-          throw cleaningRes.error;
+        const cleaningRes = await supabase.rpc('list_claimable_cleaning_orders');
+        if (cleaningRes.error) {
+          if (
+            !isMissingRelation(cleaningRes.error, 'list_claimable_cleaning_orders') &&
+            !/not allowed/i.test(cleaningRes.error.message ?? '')
+          ) {
+            throw cleaningRes.error;
+          }
+          setCleaningPool([]);
+        } else {
+          setCleaningPool(
+            ((cleaningRes.data as ClaimableCleaningOrder[] | null) ?? []).map((r) => ({
+              ...r,
+              id: String(r.id),
+            })),
+          );
         }
-        setCleaningPool([]);
       } else {
-        setCleaningPool(
-          ((cleaningRes.data as ClaimableCleaningOrder[] | null) ?? []).map((r) => ({
-            ...r,
-            id: String(r.id),
-          })),
-        );
+        setSystemPool([]);
+        setCleaningPool([]);
       }
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
-      setRows([]);
+      // Keep already-loaded assigned tasks — a claimable-pool failure must not blank the list.
       setClaimable([]);
       setSystemPool([]);
       setCleaningPool([]);
     } finally {
       setLoading(false);
     }
-  }, [supabase, t]);
+  }, [showAvailablePool, supabase, t]);
 
   useEffect(() => {
     void load();
@@ -224,26 +267,49 @@ export function AdminMyTasks({
     setExpandedId(initialExpandedId);
   }, [initialExpandedId]);
 
-  // Open «Доступные заявки» when there is claimable pool work and no deep-link override.
+  // Prefer assigned tasks when the engineer already has active work.
+  // Only auto-open the in-section pool tab when the assigned list is empty
+  // (legacy combined view). Standalone pool menu always stays on requests.
   useEffect(() => {
     if (loading || autoPanelDone.current) return;
+    if (poolOnly) {
+      setPanelTab('requests');
+      autoPanelDone.current = true;
+      return;
+    }
+    if (!showAvailablePool) {
+      setPanelTab('tasks');
+      autoPanelDone.current = true;
+      return;
+    }
     if (initialPanel === 'tasks' || initialPanel === 'requests') {
       autoPanelDone.current = true;
       return;
     }
     if (initialFilter === 'in_progress' || initialFilter === 'attention' || initialExpandedId) {
+      setPanelTab('tasks');
       autoPanelDone.current = true;
       return;
     }
+    const activeAssigned = rows.filter(
+      (r) => r.status === 'open' || r.status === 'in_progress',
+    ).length;
     const poolCount =
       (canSelfClaim ? claimable.length : 0) + systemPool.length + cleaningPool.length;
-    if (poolCount > 0) {
+    if (activeAssigned > 0) {
+      setPanelTab('tasks');
+    } else if (poolCount > 0) {
       setPanelTab('requests');
+    } else {
+      setPanelTab('tasks');
     }
     autoPanelDone.current = true;
   }, [
     loading,
+    poolOnly,
+    showAvailablePool,
     canSelfClaim,
+    rows,
     claimable.length,
     systemPool.length,
     cleaningPool.length,
@@ -284,49 +350,85 @@ export function AdminMyTasks({
       startToday.setHours(0, 0, 0, 0);
       const soon = startToday.getTime() + 2 * 24 * 60 * 60 * 1000;
       list = list.filter((r) => {
-        if (r.priority === 'high') return true;
         if (r.status !== 'open' && r.status !== 'in_progress') return false;
-        if (!r.scheduled_for) return r.status === 'open';
+        if (r.priority === 'high') return true;
+        // Unscheduled active work still needs attention (do not hide in_progress).
+        if (!r.scheduled_for) return true;
         const due = new Date(r.scheduled_for).getTime();
-        if (Number.isNaN(due)) return r.status === 'open';
+        if (Number.isNaN(due)) return true;
         return due < soon;
       });
     }
     return list;
   }, [rows, statusTab, listFilter]);
 
-  const statusTabs = useMemo(
-    () =>
-      [
-        { id: 'active' as const, label: t('admin.woTabActive') },
-        { id: 'completed' as const, label: t('admin.woTabCompleted') },
-        { id: 'all' as const, label: t('admin.woTabAll') },
-      ] as const,
-    [t],
-  );
+  // Stale overview deep-link filter must not leave an empty list while actives exist.
+  useEffect(() => {
+    if (loading || !listFilter) return;
+    if (visibleTasks.length > 0) return;
+    const hasActive = rows.some((r) => r.status === 'open' || r.status === 'in_progress');
+    if (hasActive) setListFilter(null);
+  }, [loading, listFilter, visibleTasks.length, rows]);
 
   const myActiveCount = useMemo(
     () => rows.filter((r) => r.status === 'open' || r.status === 'in_progress').length,
     [rows],
   );
+  const myCompletedCount = useMemo(
+    () => rows.filter((r) => r.status === 'completed').length,
+    [rows],
+  );
+  const statusPanelTabs = useMemo(
+    () => [
+      {
+        id: 'active' as const,
+        label: t('admin.woTabActive'),
+        count: myActiveCount > 0 ? myActiveCount : undefined,
+      },
+      {
+        id: 'completed' as const,
+        label: t('admin.woTabCompleted'),
+        count: myCompletedCount > 0 ? myCompletedCount : undefined,
+      },
+      {
+        id: 'all' as const,
+        label: t('admin.woTabAll'),
+        count: rows.length > 0 ? rows.length : undefined,
+      },
+    ],
+    [t, myActiveCount, myCompletedCount, rows.length],
+  );
   const availablePoolCount =
     (canSelfClaim ? claimable.length : 0) + systemPool.length + cleaningPool.length;
 
-  const panelTabs = useMemo(
-    () => [
+  const panelTabs = useMemo(() => {
+    if (poolOnly) return [];
+    const tabs: Array<{ id: PanelTab; label: string; count?: number }> = [
       {
         id: 'tasks',
         label: t('admin.myTasks'),
         count: myActiveCount > 0 ? myActiveCount : undefined,
       },
-      {
+    ];
+    if (showAvailablePool) {
+      tabs.push({
         id: 'requests',
         label: t('admin.availableRequests'),
         count: availablePoolCount > 0 ? availablePoolCount : undefined,
-      },
-    ],
-    [t, myActiveCount, availablePoolCount],
-  );
+      });
+    }
+    return tabs;
+  }, [t, myActiveCount, availablePoolCount, showAvailablePool, poolOnly]);
+
+  function afterClaimSuccess(workOrderId?: string | null) {
+    if (onClaimedNavigateToTasks) {
+      onClaimedNavigateToTasks();
+      return;
+    }
+    setPanelTab('tasks');
+    setStatusTab('active');
+    if (workOrderId) setExpandedId(workOrderId);
+  }
 
   async function handleClaim(requestId: number) {
     setError(null);
@@ -340,8 +442,7 @@ export function AdminMyTasks({
         throw key ? new Error(t(key)) : rpcErr;
       }
       await load();
-      setPanelTab('tasks');
-      setStatusTab('active');
+      afterClaimSuccess();
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
     } finally {
@@ -358,9 +459,7 @@ export function AdminMyTasks({
       });
       if (rpcErr) throw rpcErr;
       await load();
-      setPanelTab('tasks');
-      setStatusTab('active');
-      setExpandedId(workOrderId);
+      afterClaimSuccess(workOrderId);
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
     } finally {
@@ -378,9 +477,7 @@ export function AdminMyTasks({
       if (rpcErr) throw rpcErr;
       const woId = data && typeof data === 'object' ? (data as { work_order_id?: string | null }).work_order_id : null;
       await load();
-      setPanelTab('tasks');
-      setStatusTab('active');
-      if (woId) setExpandedId(String(woId));
+      afterClaimSuccess(woId ? String(woId) : null);
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
     } finally {
@@ -388,18 +485,49 @@ export function AdminMyTasks({
     }
   }
 
-  async function handleStart(id: string) {
+  function resetCompleteForm() {
+    setCompleteId(null);
+    setCompletionNote('');
+    setLaborCost('0');
+  }
+
+  function openTaskDetail(row: MyWorkOrderRow) {
+    setExpandedId(row.id);
+    resetCompleteForm();
+  }
+
+  function closeTaskDetail() {
+    setExpandedId(null);
+    resetCompleteForm();
+  }
+
+  /** Open complete form in task popup; auto-start if the WO is still `open`. */
+  async function beginComplete(row: MyWorkOrderRow) {
     setError(null);
-    setBusyId(id);
-    try {
-      const { error: rpcErr } = await supabase.rpc('start_work_order', { p_work_order_id: id });
-      if (rpcErr) throw rpcErr;
-      await load();
-    } catch (e: unknown) {
-      setError(ownerVisibleError(e, t('admin.errGeneric')));
-    } finally {
-      setBusyId(null);
+    setExpandedId(row.id);
+    if (row.status === 'open') {
+      setBusyId(row.id);
+      try {
+        const { error: rpcErr } = await supabase.rpc('start_work_order', {
+          p_work_order_id: row.id,
+        });
+        if (rpcErr) throw rpcErr;
+        await load();
+      } catch (e: unknown) {
+        setError(ownerVisibleError(e, t('admin.errGeneric')));
+        setBusyId(null);
+        return;
+      } finally {
+        setBusyId(null);
+      }
     }
+    setCompleteId(row.id);
+    setCompletionNote('');
+    setLaborCost('0');
+  }
+
+  function openExpenseModal(workOrderId: string) {
+    setExpenseModalWoId(workOrderId);
   }
 
   async function handleComplete(e: React.FormEvent) {
@@ -448,9 +576,7 @@ export function AdminMyTasks({
           )
           .catch(() => undefined);
       }
-      setCompleteId(null);
-      setCompletionNote('');
-      setLaborCost('');
+      resetCompleteForm();
       await load();
     } catch (err: unknown) {
       setError(ownerVisibleError(err, t('admin.errGeneric')));
@@ -488,66 +614,46 @@ export function AdminMyTasks({
     return formatOwnerDateTime(row.created_at, locale);
   }
 
+  const showPoolPanel = poolOnly || (showAvailablePool && panelTab === 'requests');
+  const showTasksPanel = !poolOnly && (!showAvailablePool || panelTab === 'tasks');
+  const detailRow = useMemo(
+    () => (expandedId ? rows.find((r) => r.id === expandedId) ?? null : null),
+    [expandedId, rows],
+  );
+  const expenseModalTask = useMemo(
+    () => (expenseModalWoId ? rows.find((r) => r.id === expenseModalWoId) ?? null : null),
+    [expenseModalWoId, rows],
+  );
+
   return (
     <div className="min-w-0 space-y-4">
-      <p className="text-sm text-secondary">{t('admin.myTasksLead')}</p>
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
 
-      {completeId ? (
-        <AdminCard className={adminFormPanelClass}>
-          <h3 className="text-sm font-semibold text-foreground">{t('admin.woCompleteTitle')}</h3>
-          <form onSubmit={handleComplete} className="mt-3 space-y-3">
-            <label className="grid gap-1 text-sm text-secondary">
-              {t('admin.woLaborCost')}
-              <input
-                className={adminFieldClass}
-                inputMode="decimal"
-                value={laborCost}
-                onChange={(e) => setLaborCost(e.target.value)}
-                placeholder="0"
-                required
-              />
-              <span className="text-xs text-muted">{t('admin.woLaborCostHint')}</span>
-            </label>
-            <label className="grid gap-1 text-sm text-secondary">
-              {t('admin.woCompletionNote')}
-              <textarea
-                className={adminFieldClass}
-                rows={3}
-                value={completionNote}
-                onChange={(e) => setCompletionNote(e.target.value)}
-              />
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <AdminPrimaryButton type="submit" disabled={busyId === completeId}>
-                {busyId === completeId ? t('common.saving') : t('admin.woComplete')}
-              </AdminPrimaryButton>
-              <AdminSecondaryButton
-                type="button"
-                onClick={() => {
-                  setCompleteId(null);
-                  setCompletionNote('');
-                  setLaborCost('');
-                }}
-              >
-                {t('common.cancel')}
-              </AdminSecondaryButton>
-            </div>
-          </form>
-        </AdminCard>
+      {showTasksPanel ? (
+        <SectionPanelTabs
+          aria-label={t('admin.status')}
+          value={statusTab}
+          onChange={(id) => {
+            setListFilter(null);
+            setStatusTab(id as StatusTab);
+          }}
+          items={statusPanelTabs}
+        />
       ) : null}
 
-      <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+      {!poolOnly && showAvailablePool ? (
         <SectionPanelTabs
           aria-label={t('admin.myTasks')}
           value={panelTab}
           onChange={(id) => setPanelTab(id as PanelTab)}
           items={panelTabs}
         />
+      ) : null}
 
-        {panelTab === 'tasks' ? (
+      <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
+        {showTasksPanel ? (
           <div className="space-y-4">
-            {availablePoolCount > 0 ? (
+            {showAvailablePool && availablePoolCount > 0 ? (
               <button
                 type="button"
                 onClick={() => setPanelTab('requests')}
@@ -562,35 +668,6 @@ export function AdminMyTasks({
               </button>
             ) : null}
 
-            <div
-              role="tablist"
-              aria-label={t('admin.status')}
-              className="flex flex-wrap gap-2"
-            >
-              {statusTabs.map((tab) => {
-                const active = statusTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => {
-                      setListFilter(null);
-                      setStatusTab(tab.id);
-                    }}
-                    className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
-                      active
-                        ? 'bg-accent text-white'
-                        : 'border border-border bg-surface text-secondary hover:bg-hover'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-
             {loading ? (
               <p className="text-sm text-muted">{t('common.loading')}</p>
             ) : visibleTasks.length === 0 ? (
@@ -598,183 +675,94 @@ export function AdminMyTasks({
                 title={statusTab === 'all' ? t('admin.woMyEmpty') : t('admin.woEmptyFilter')}
               />
             ) : (
-              <div className="space-y-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {visibleTasks.map((row) => {
-                  const open = expandedId === row.id;
                   const place = placeLine(row);
+                  const instrPreview = String(row.instructions ?? '')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                  const canAct = row.status === 'open' || row.status === 'in_progress';
                   return (
                     <div
                       key={row.id}
-                      className="overflow-hidden rounded-[12px] border border-border bg-surface"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => openTaskDetail(row)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openTaskDetail(row);
+                        }
+                      }}
+                      className="cursor-pointer overflow-hidden rounded-[12px] border border-border bg-surface transition-colors hover:border-accent/40 hover:bg-hover/40"
                     >
-                      <button
-                        type="button"
-                        aria-expanded={open}
-                        onClick={() => setExpandedId(open ? null : row.id)}
-                        className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-hover/40"
-                      >
-                        <TaskStatusIcon status={row.status} />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-foreground">
-                            {row.title}
-                          </p>
-                          <p className="mt-0.5 truncate text-xs text-muted">
-                            {priorityLabel(row.priority)}
-                            {place ? ` · ${place}` : ''}
-                          </p>
-                        </div>
-                        <StatusBadge
-                          label={statusLabel(row.status)}
-                          tone={statusTone(row.status)}
-                        />
-                        <span className="hidden shrink-0 text-xs text-muted sm:inline">
-                          {rowTimestamp(row)}
-                        </span>
-                        {open ? (
-                          <ChevronUp
-                            className="h-4 w-4 shrink-0 text-muted"
-                            aria-hidden
-                            strokeWidth={1.75}
+                      <div className="flex gap-2 p-2.5">
+                        {row.request_photo_url ? (
+                          <SignedStorageImage
+                            stored={row.request_photo_url}
+                            alt=""
+                            className="h-14 w-14 shrink-0 rounded-lg border border-border object-cover"
                           />
                         ) : (
-                          <ChevronDown
-                            className="h-4 w-4 shrink-0 text-muted"
-                            aria-hidden
-                            strokeWidth={1.75}
-                          />
+                          <div className="shrink-0">
+                            <TaskStatusIcon status={row.status} compact />
+                          </div>
                         )}
-                      </button>
-
-                      {open ? (
-                        <div className="space-y-3 border-t border-border px-3 py-3">
-                          <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                            <div className="sm:col-span-2">
-                              <dt className="text-xs text-muted">{t('admin.woInstructions')}</dt>
-                              <dd className="mt-0.5 whitespace-pre-wrap text-secondary">
-                                {row.instructions?.trim() || '—'}
-                              </dd>
-                            </div>
-                            <div>
-                              <dt className="text-xs text-muted">{t('admin.aptGroupObject')}</dt>
-                              <dd className="mt-0.5 text-secondary">{place || '—'}</dd>
-                            </div>
-                            <div>
-                              <dt className="text-xs text-muted">
-                                {t('admin.woSourceRequestLabel')}
-                              </dt>
-                              <dd className="mt-0.5 text-secondary">
-                                {row.request_id != null ? (
-                                  <span className="text-accent">
-                                    №{row.request_id}
-                                    {row.request_subject ? ` · ${row.request_subject}` : ''}
-                                  </span>
-                                ) : (
-                                  '—'
-                                )}
-                              </dd>
-                            </div>
-                            {row.requester_name || row.requester_phone ? (
-                              <>
-                                <div>
-                                  <dt className="text-xs text-muted">{t('admin.woRequester')}</dt>
-                                  <dd className="mt-0.5 text-secondary">
-                                    {row.requester_name || '—'}
-                                  </dd>
-                                </div>
-                                <div>
-                                  <dt className="text-xs text-muted">{t('admin.woPhone')}</dt>
-                                  <dd className="mt-0.5 text-secondary">
-                                    {row.requester_phone || '—'}
-                                  </dd>
-                                </div>
-                              </>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start gap-1.5">
+                            <p className="min-w-0 flex-1 line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+                              {row.title}
+                            </p>
+                            <StatusBadge
+                              label={statusLabel(row.status)}
+                              tone={statusTone(row.status)}
+                            />
+                          </div>
+                          <p className="mt-0.5 truncate text-[11px] text-muted">
+                            {priorityLabel(row.priority)}
+                            {place ? ` · ${place}` : ''}
+                            {row.requester_phone ? ` · ${row.requester_phone}` : ''}
+                          </p>
+                          {instrPreview ? (
+                            <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-secondary">
+                              {instrPreview}
+                            </p>
+                          ) : null}
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] tabular-nums text-muted">
+                              {rowTimestamp(row)}
+                            </span>
+                            {row.request_id != null ? (
+                              <span className="text-[11px] text-accent">№{row.request_id}</span>
                             ) : null}
-                            {row.scheduled_for ? (
-                              <div>
-                                <dt className="text-xs text-muted">{t('admin.woSchedule')}</dt>
-                                <dd className="mt-0.5 text-secondary">
-                                  {formatOwnerDateTime(row.scheduled_for, locale)}
-                                </dd>
-                              </div>
-                            ) : null}
-                            {row.completed_at ? (
-                              <div>
-                                <dt className="text-xs text-muted">
-                                  {t('admin.woCompletedAt')}
-                                </dt>
-                                <dd className="mt-0.5 text-secondary">
-                                  {formatOwnerDateTime(row.completed_at, locale)}
-                                </dd>
-                              </div>
-                            ) : null}
-                            {row.labor_cost_eur != null ? (
-                              <div>
-                                <dt className="text-xs text-muted">{t('admin.woLaborCost')}</dt>
-                                <dd className="mt-0.5 text-secondary tabular-nums">
-                                  {formatEur(Number(row.labor_cost_eur))}
-                                </dd>
-                              </div>
-                            ) : null}
-                            {row.completion_note ? (
-                              <div className="sm:col-span-2">
-                                <dt className="text-xs text-muted">
-                                  {t('admin.woCompletionNote')}
-                                </dt>
-                                <dd className="mt-0.5 whitespace-pre-wrap text-secondary">
-                                  {row.completion_note}
-                                </dd>
-                              </div>
-                            ) : null}
-                          </dl>
-
-                          {row.status === 'open' || row.status === 'in_progress' ? (
-                            <div className="flex flex-wrap gap-2 sticky bottom-0 z-[1] bg-surface/95 py-2 backdrop-blur-sm supports-[backdrop-filter]:bg-surface/80">
-                              {row.status === 'open' ? (
-                                <AdminPrimaryButton
+                            <div
+                              className="ml-auto flex flex-wrap items-center gap-1.5"
+                              onClick={(e) => e.stopPropagation()}
+                              onKeyDown={(e) => e.stopPropagation()}
+                            >
+                              {canAct ? (
+                                <AdminSecondaryButton
                                   type="button"
-                                  disabled={busyId === row.id}
-                                  onClick={() => void handleStart(row.id)}
+                                  className="!min-h-8 !px-2.5 !py-1 !text-xs"
+                                  onClick={() => openExpenseModal(row.id)}
                                 >
-                                  {t('admin.woStart')}
-                                </AdminPrimaryButton>
+                                  {t('admin.woExpenseOpenForm')}
+                                </AdminSecondaryButton>
                               ) : null}
-                              {row.status === 'in_progress' ? (
+                              {canAct ? (
                                 <AdminPrimaryButton
                                   type="button"
+                                  className="!min-h-8 !px-2.5 !py-1 !text-xs"
                                   disabled={busyId === row.id}
-                                  onClick={() => {
-                                    setCompleteId(row.id);
-                                    setCompletionNote('');
-                                    setLaborCost('');
-                                  }}
+                                  onClick={() => void beginComplete(row)}
                                 >
                                   {t('admin.woComplete')}
                                 </AdminPrimaryButton>
                               ) : null}
                             </div>
-                          ) : null}
-
-                          {row.status === 'open' || row.status === 'in_progress' ? (
-                            onAddExpense ? (
-                              <div className={`${adminFormPanelClass} space-y-2`}>
-                                <p className="text-sm font-semibold text-foreground">
-                                  {t('admin.woExpenseTitle')}
-                                </p>
-                                <p className="text-xs text-muted">{t('admin.woExpenseLead')}</p>
-                                <AdminPrimaryButton type="button" onClick={() => onAddExpense(row.id)}>
-                                  {t('admin.woExpenseOpenForm')}
-                                </AdminPrimaryButton>
-                              </div>
-                            ) : (
-                              <WorkOrderExpenseForm
-                                supabase={supabase}
-                                workOrderId={row.id}
-                                onDone={() => void load()}
-                              />
-                            )
-                          ) : null}
+                          </div>
                         </div>
-                      ) : null}
+                      </div>
                     </div>
                   );
                 })}
@@ -801,39 +789,48 @@ export function AdminMyTasks({
                     <h3 className="text-sm font-semibold text-foreground">
                       {t('admin.woAvailableTasks')}
                     </h3>
-                    <p className="text-sm text-muted">{t('admin.availableRequestsLead')}</p>
-                    {systemPool.map((row) => (
-                      <div
-                        key={row.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-border bg-surface px-3 py-2.5"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-foreground">
-                            {row.title}
-                          </p>
-                          <p className="mt-0.5 text-xs text-muted">
-                            {priorityLabel(row.priority)}
-                            {row.apartment_number
-                              ? ` · ${formatPropertyIdentityFromList(properties, null, t, row.apartment_number)}`
-                              : ''}
-                          </p>
-                          {instructionsLine(row.instructions) ? (
-                            <p className="mt-0.5 truncate text-xs text-secondary">
-                              {instructionsLine(row.instructions)}
-                            </p>
-                          ) : null}
-                        </div>
-                        <AdminPrimaryButton
-                          type="button"
-                          disabled={busyId === `sys-${row.id}`}
-                          onClick={() => void handleClaimSystem(row.id)}
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {systemPool.map((row) => (
+                        <div
+                          key={row.id}
+                          className="overflow-hidden rounded-[12px] border border-border bg-surface"
                         >
-                          {busyId === `sys-${row.id}`
-                            ? t('common.saving')
-                            : t('admin.woClaimSystem')}
-                        </AdminPrimaryButton>
-                      </div>
-                    ))}
+                          <div className="flex gap-2 p-2.5">
+                            <div className="shrink-0">
+                              <TaskStatusIcon status="open" compact />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+                                {row.title}
+                              </p>
+                              <p className="mt-0.5 truncate text-[11px] text-muted">
+                                {priorityLabel(row.priority)}
+                                {row.apartment_number
+                                  ? ` · ${formatPropertyIdentityFromList(properties, null, t, row.apartment_number)}`
+                                  : ''}
+                              </p>
+                              {instructionsLine(row.instructions) ? (
+                                <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-secondary">
+                                  {instructionsLine(row.instructions)}
+                                </p>
+                              ) : null}
+                              <div className="mt-1.5 flex justify-end">
+                                <AdminPrimaryButton
+                                  type="button"
+                                  className="!min-h-8 !px-2.5 !py-1 !text-xs"
+                                  disabled={busyId === `sys-${row.id}`}
+                                  onClick={() => void handleClaimSystem(row.id)}
+                                >
+                                  {busyId === `sys-${row.id}`
+                                    ? t('common.saving')
+                                    : t('admin.woClaimSystem')}
+                                </AdminPrimaryButton>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 ) : null}
 
@@ -842,102 +839,129 @@ export function AdminMyTasks({
                     <h3 className="text-sm font-semibold text-foreground">
                       {t('admin.cleaning')}
                     </h3>
-                    <p className="text-sm text-muted">{t('admin.availableRequestsLead')}</p>
-                    {cleaningPool.map((row) => (
-                      <div
-                        key={row.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-border bg-surface px-3 py-2.5"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-foreground">
-                            {t(`admin.cleanKind_${row.service_kind}` as 'admin.cleanKind_standard')}
-                            {row.apartment_number
-                              ? ` · ${formatPropertyIdentityFromList(properties, row.property_id, t, row.apartment_number)}`
-                              : ''}
-                          </p>
-                          <p className="mt-0.5 text-xs text-muted">
-                            {row.preferred_date
-                              ? formatOwnerDate(row.preferred_date, locale)
-                              : t('admin.cleanPreferredDate')}
-                            {' · '}
-                            {t(`admin.cleanSlot_${row.time_slot}` as 'admin.cleanSlot_any')}
-                          </p>
-                          {row.note ? (
-                            <p className="mt-0.5 truncate text-xs text-secondary">{row.note}</p>
-                          ) : null}
-                        </div>
-                        <AdminPrimaryButton
-                          type="button"
-                          disabled={busyId === `clean-${row.id}`}
-                          onClick={() => void handleClaimCleaning(row.id)}
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {cleaningPool.map((row) => (
+                        <div
+                          key={row.id}
+                          className="overflow-hidden rounded-[12px] border border-border bg-surface"
                         >
-                          {busyId === `clean-${row.id}`
-                            ? t('common.saving')
-                            : t('admin.cleanClaim')}
-                        </AdminPrimaryButton>
-                      </div>
-                    ))}
+                          <div className="flex gap-2 p-2.5">
+                            <div className="shrink-0">
+                              <TaskStatusIcon status="open" compact />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+                                {t(`admin.cleanKind_${row.service_kind}` as 'admin.cleanKind_standard')}
+                                {row.apartment_number
+                                  ? ` · ${formatPropertyIdentityFromList(properties, row.property_id, t, row.apartment_number)}`
+                                  : ''}
+                              </p>
+                              <p className="mt-0.5 truncate text-[11px] text-muted">
+                                {row.preferred_date
+                                  ? formatOwnerDate(row.preferred_date, locale)
+                                  : t('admin.cleanPreferredDate')}
+                                {' · '}
+                                {t(`admin.cleanSlot_${row.time_slot}` as 'admin.cleanSlot_any')}
+                              </p>
+                              {row.note ? (
+                                <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-secondary">
+                                  {row.note}
+                                </p>
+                              ) : null}
+                              <div className="mt-1.5 flex justify-end">
+                                <AdminPrimaryButton
+                                  type="button"
+                                  className="!min-h-8 !px-2.5 !py-1 !text-xs"
+                                  disabled={busyId === `clean-${row.id}`}
+                                  onClick={() => void handleClaimCleaning(row.id)}
+                                >
+                                  {busyId === `clean-${row.id}`
+                                    ? t('common.saving')
+                                    : t('admin.cleanClaim')}
+                                </AdminPrimaryButton>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 ) : null}
 
                 {canSelfClaim && claimable.length > 0 ? (
                   <div className="space-y-2">
-                    {systemPool.length > 0 ? (
+                    {systemPool.length > 0 || cleaningPool.length > 0 ? (
                       <h3 className="text-sm font-semibold text-foreground">
                         {t('admin.availableRequests')}
                       </h3>
-                    ) : (
-                      <p className="text-sm text-muted">{t('admin.availableRequestsLead')}</p>
-                    )}
-                    {claimable.map((row) => (
-                      <div
-                        key={row.request_id}
-                        className="space-y-3 rounded-[12px] border border-border bg-surface px-3 py-3"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-foreground">
-                              #{row.request_id}
-                              {row.subject ? ` · ${row.subject}` : ''}
-                            </p>
-                            <p className="mt-1 text-xs text-muted">
-                              {row.category ? labelCategory(row.category, t) : '—'}
-                              {row.priority ? ` · ${labelPriority(row.priority, t)}` : ''}
-                              {row.property_id || row.apartment_number
-                                ? ` · ${claimableAptLabel(row)}`
-                                : ''}
-                            </p>
+                    ) : null}
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {claimable.map((row) => {
+                        const descPreview = String(row.description ?? '')
+                          .replace(/\s+/g, ' ')
+                          .trim();
+                        return (
+                          <div
+                            key={row.request_id}
+                            className="overflow-hidden rounded-[12px] border border-border bg-surface"
+                          >
+                            <div className="flex gap-2 p-2.5">
+                              {row.photo_url ? (
+                                <SignedStorageImage
+                                  stored={row.photo_url}
+                                  alt=""
+                                  className="h-14 w-14 shrink-0 rounded-lg border border-border object-cover"
+                                />
+                              ) : (
+                                <div className="shrink-0">
+                                  <TaskStatusIcon status="open" compact />
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-start gap-1.5">
+                                  <p className="min-w-0 flex-1 line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+                                    {row.subject?.trim() || `#${row.request_id}`}
+                                  </p>
+                                  <span className="shrink-0 text-[11px] text-accent">
+                                    №{row.request_id}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 truncate text-[11px] text-muted">
+                                  {row.category ? labelCategory(row.category, t) : '—'}
+                                  {row.priority ? ` · ${labelPriority(row.priority, t)}` : ''}
+                                  {row.property_id || row.apartment_number
+                                    ? ` · ${claimableAptLabel(row)}`
+                                    : ''}
+                                  {row.owner_phone ? ` · ${row.owner_phone}` : ''}
+                                </p>
+                                {descPreview ? (
+                                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-secondary">
+                                    {descPreview}
+                                  </p>
+                                ) : null}
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[11px] tabular-nums text-muted">
+                                    {formatOwnerDateTime(row.created_at, locale)}
+                                  </span>
+                                  <div className="ml-auto">
+                                    <AdminPrimaryButton
+                                      type="button"
+                                      className="!min-h-8 !px-2.5 !py-1 !text-xs"
+                                      disabled={busyId === `claim-${row.request_id}`}
+                                      onClick={() => void handleClaim(row.request_id)}
+                                    >
+                                      {busyId === `claim-${row.request_id}`
+                                        ? t('common.saving')
+                                        : t('admin.woTakeIntoWork')}
+                                    </AdminPrimaryButton>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
                           </div>
-                          <p className="text-xs text-muted">
-                            {formatOwnerDateTime(row.created_at, locale)}
-                          </p>
-                        </div>
-                        {row.description ? (
-                          <p className="whitespace-pre-wrap text-sm text-secondary">
-                            {row.description}
-                          </p>
-                        ) : null}
-                        <dl className="grid gap-1 text-sm text-secondary sm:grid-cols-2">
-                          <div>
-                            <dt className="text-xs text-muted">{t('admin.woRequester')}</dt>
-                            <dd>{row.owner_name || '—'}</dd>
-                          </div>
-                          <div>
-                            <dt className="text-xs text-muted">{t('admin.woPhone')}</dt>
-                            <dd>{row.owner_phone || '—'}</dd>
-                          </div>
-                        </dl>
-                        <AdminPrimaryButton
-                          type="button"
-                          disabled={busyId === `claim-${row.request_id}`}
-                          onClick={() => void handleClaim(row.request_id)}
-                        >
-                          {busyId === `claim-${row.request_id}`
-                            ? t('common.saving')
-                            : t('admin.woTakeIntoWork')}
-                        </AdminPrimaryButton>
-                      </div>
-                    ))}
+                        );
+                      })}
+                    </div>
                   </div>
                 ) : null}
               </div>
@@ -945,6 +969,207 @@ export function AdminMyTasks({
           </div>
         )}
       </section>
+
+      <AdminModal
+        open={detailRow != null}
+        size="lg"
+        title={detailRow?.title || t('admin.myTasks')}
+        titleMeta={
+          detailRow
+            ? [
+                statusLabel(detailRow.status),
+                priorityLabel(detailRow.priority),
+                placeLine(detailRow) || null,
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : null
+        }
+        closeLabel={t('common.close')}
+        onClose={closeTaskDetail}
+        onRequestClose={closeTaskDetail}
+        entityKey={detailRow ? `wo-detail-${detailRow.id}` : 'wo-detail'}
+        footer={
+          detailRow &&
+          (detailRow.status === 'open' || detailRow.status === 'in_progress') ? (
+            <div className="flex flex-wrap justify-end gap-2">
+              <AdminSecondaryButton
+                type="button"
+                onClick={() => openExpenseModal(detailRow.id)}
+              >
+                {t('admin.woExpenseOpenForm')}
+              </AdminSecondaryButton>
+              {completeId !== detailRow.id ? (
+                <AdminPrimaryButton
+                  type="button"
+                  disabled={busyId === detailRow.id}
+                  onClick={() => void beginComplete(detailRow)}
+                >
+                  {t('admin.woComplete')}
+                </AdminPrimaryButton>
+              ) : null}
+            </div>
+          ) : undefined
+        }
+      >
+        {detailRow ? (
+          <div className="space-y-3">
+            <dl className="grid gap-2 text-sm sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-muted">{t('admin.woInstructions')}</dt>
+                <dd className="mt-0.5 whitespace-pre-wrap text-secondary">
+                  {detailRow.instructions?.trim() || '—'}
+                </dd>
+              </div>
+              {detailRow.request_photo_url ? (
+                <div className="sm:col-span-2 space-y-1.5">
+                  <dt className="text-xs text-muted">{t('admin.reqPhoto')}</dt>
+                  <dd>
+                    <SignedStorageImage
+                      stored={detailRow.request_photo_url}
+                      alt={t('admin.reqPhoto')}
+                      className="max-h-56 w-auto max-w-full rounded-lg border border-border object-contain"
+                    />
+                    <SignedStorageLink
+                      stored={detailRow.request_photo_url}
+                      className="mt-1 inline-block text-sm text-accent hover:underline"
+                    >
+                      {t('account.viewPhoto')}
+                    </SignedStorageLink>
+                  </dd>
+                </div>
+              ) : null}
+              <div>
+                <dt className="text-xs text-muted">{t('admin.aptGroupObject')}</dt>
+                <dd className="mt-0.5 text-secondary">{placeLine(detailRow) || '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted">{t('admin.woSourceRequestLabel')}</dt>
+                <dd className="mt-0.5 text-secondary">
+                  {detailRow.request_id != null ? (
+                    <span className="text-accent">
+                      №{detailRow.request_id}
+                      {detailRow.request_subject ? ` · ${detailRow.request_subject}` : ''}
+                    </span>
+                  ) : (
+                    '—'
+                  )}
+                </dd>
+              </div>
+              {detailRow.requester_name || detailRow.requester_phone ? (
+                <>
+                  <div>
+                    <dt className="text-xs text-muted">{t('admin.woRequester')}</dt>
+                    <dd className="mt-0.5 text-secondary">{detailRow.requester_name || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted">{t('admin.woPhone')}</dt>
+                    <dd className="mt-0.5 text-secondary">{detailRow.requester_phone || '—'}</dd>
+                  </div>
+                </>
+              ) : null}
+              {detailRow.scheduled_for ? (
+                <div>
+                  <dt className="text-xs text-muted">{t('admin.woSchedule')}</dt>
+                  <dd className="mt-0.5 text-secondary">
+                    {formatOwnerDateTime(detailRow.scheduled_for, locale)}
+                  </dd>
+                </div>
+              ) : null}
+              {detailRow.completed_at ? (
+                <div>
+                  <dt className="text-xs text-muted">{t('admin.woCompletedAt')}</dt>
+                  <dd className="mt-0.5 text-secondary">
+                    {formatOwnerDateTime(detailRow.completed_at, locale)}
+                  </dd>
+                </div>
+              ) : null}
+              {detailRow.labor_cost_eur != null ? (
+                <div>
+                  <dt className="text-xs text-muted">{t('admin.woLaborCost')}</dt>
+                  <dd className="mt-0.5 text-secondary tabular-nums">
+                    {formatEur(Number(detailRow.labor_cost_eur))}
+                  </dd>
+                </div>
+              ) : null}
+              {detailRow.completion_note ? (
+                <div className="sm:col-span-2">
+                  <dt className="text-xs text-muted">{t('admin.woCompletionNote')}</dt>
+                  <dd className="mt-0.5 whitespace-pre-wrap text-secondary">
+                    {detailRow.completion_note}
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+
+            {completeId === detailRow.id ? (
+              <form
+                ref={completeFormRef}
+                onSubmit={handleComplete}
+                className={`${adminFormPanelClass} space-y-3`}
+              >
+                <h3 className="text-sm font-semibold text-foreground">
+                  {t('admin.woCompleteTitle')}
+                </h3>
+                <label className="grid gap-1 text-sm text-secondary">
+                  {t('admin.woLaborCost')}
+                  <input
+                    className={adminFieldClass}
+                    inputMode="decimal"
+                    value={laborCost}
+                    onChange={(e) => setLaborCost(e.target.value)}
+                    placeholder="0"
+                    required
+                    autoFocus
+                  />
+                  <span className="text-xs text-muted">{t('admin.woLaborCostHint')}</span>
+                </label>
+                <label className="grid gap-1 text-sm text-secondary">
+                  {t('admin.woCompletionNote')}
+                  <textarea
+                    className={adminFieldClass}
+                    rows={3}
+                    value={completionNote}
+                    onChange={(e) => setCompletionNote(e.target.value)}
+                  />
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <AdminPrimaryButton type="submit" disabled={busyId === completeId}>
+                    {busyId === completeId ? t('common.saving') : t('admin.woComplete')}
+                  </AdminPrimaryButton>
+                  <AdminSecondaryButton type="button" onClick={resetCompleteForm}>
+                    {t('common.cancel')}
+                  </AdminSecondaryButton>
+                </div>
+              </form>
+            ) : null}
+          </div>
+        ) : null}
+      </AdminModal>
+
+      <AdminModal
+        open={expenseModalWoId != null}
+        size="lg"
+        title={t('admin.woExpenseTitle')}
+        titleMeta={expenseModalTask?.title || null}
+        closeLabel={t('common.close')}
+        onClose={() => setExpenseModalWoId(null)}
+        onRequestClose={() => setExpenseModalWoId(null)}
+        entityKey={expenseModalWoId ? `wo-exp-${expenseModalWoId}` : 'wo-exp'}
+      >
+        {expenseModalWoId ? (
+          <WorkOrderExpenseForm
+            key={expenseModalWoId}
+            supabase={supabase}
+            workOrderId={expenseModalWoId}
+            embedded
+            onDone={() => {
+              setExpenseModalWoId(null);
+              void load();
+            }}
+          />
+        ) : null}
+      </AdminModal>
     </div>
   );
 }
@@ -953,10 +1178,12 @@ function WorkOrderExpenseForm({
   supabase,
   workOrderId,
   onDone,
+  embedded = false,
 }: {
   supabase: SupabaseClient<Database>;
   workOrderId: string;
   onDone: () => void;
+  embedded?: boolean;
 }) {
   const { t } = useI18n();
   const [title, setTitle] = useState('');
@@ -967,11 +1194,23 @@ function WorkOrderExpenseForm({
   const [receiptAbsent, setReceiptAbsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [receiptFieldError, setReceiptFieldError] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
+  const errorAlertRef = useRef<HTMLDivElement | null>(null);
+  const receiptSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!error) return;
+    const target = receiptFieldError
+      ? receiptSectionRef.current ?? errorAlertRef.current
+      : errorAlertRef.current;
+    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [error, receiptFieldError]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setReceiptFieldError(false);
     setOk(null);
     const amt = Number(String(amount).replace(',', '.'));
     if (!title.trim() || !Number.isFinite(amt) || amt <= 0) {
@@ -983,6 +1222,7 @@ function WorkOrderExpenseForm({
       return;
     }
     if (!receiptAbsent && files.length < 1) {
+      setReceiptFieldError(true);
       setError(t('admin.woExpenseNeedReceipt'));
       return;
     }
@@ -1023,12 +1263,18 @@ function WorkOrderExpenseForm({
   }
 
   return (
-    <form onSubmit={(e) => void handleSubmit(e)} className={`${adminFormPanelClass} space-y-3`}>
-      <div>
-        <p className="text-sm font-semibold text-foreground">{t('admin.woExpenseTitle')}</p>
-        <p className="mt-1 text-xs text-muted">{t('admin.woExpenseLead')}</p>
-      </div>
-      {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
+    <form
+      onSubmit={(e) => void handleSubmit(e)}
+      className={embedded ? 'space-y-3' : `${adminFormPanelClass} space-y-3`}
+    >
+      {!embedded ? (
+        <div>
+          <p className="text-sm font-semibold text-foreground">{t('admin.woExpenseTitle')}</p>
+          <p className="mt-1 text-xs text-muted">{t('admin.woExpenseLead')}</p>
+        </div>
+      ) : (
+        <p className="text-xs text-muted">{t('admin.woExpenseLead')}</p>
+      )}
       {ok ? <AdminInlineAlert tone="success">{ok}</AdminInlineAlert> : null}
       <label className="block space-y-1 text-sm">
         <span className="text-muted">{t('admin.expTitlePh')}</span>
@@ -1075,30 +1321,44 @@ function WorkOrderExpenseForm({
           />
         </label>
       </div>
-      <label className="flex items-start gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="mt-0.5"
-          checked={receiptAbsent}
-          onChange={(e) => {
-            setReceiptAbsent(e.target.checked);
-            if (e.target.checked) setFiles([]);
-          }}
-        />
-        <span>
-          <span className="font-medium text-foreground">{t('admin.engExpReceiptAbsent')}</span>
-          <span className="mt-0.5 block text-xs text-muted">{t('admin.engExpReceiptAbsentHint')}</span>
-        </span>
-      </label>
-      {!receiptAbsent ? (
-        <div className="space-y-1 text-sm">
-          <AppFilePicker
-            label={t('admin.woExpenseReceipt')}
-            files={files}
-            onChange={setFiles}
-            accept="image/*,.pdf"
-            multiple
+      <div
+        ref={receiptSectionRef}
+        className={`space-y-3 rounded-md ${receiptFieldError ? 'ring-2 ring-danger/40 p-2' : ''}`}
+      >
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={receiptAbsent}
+            onChange={(e) => {
+              setReceiptAbsent(e.target.checked);
+              setReceiptFieldError(false);
+              if (e.target.checked) setFiles([]);
+            }}
           />
+          <span>
+            <span className="font-medium text-foreground">{t('admin.engExpReceiptAbsent')}</span>
+            <span className="mt-0.5 block text-xs text-muted">{t('admin.engExpReceiptAbsentHint')}</span>
+          </span>
+        </label>
+        {!receiptAbsent ? (
+          <div className="space-y-1 text-sm">
+            <AppFilePicker
+              label={t('admin.woExpenseReceipt')}
+              files={files}
+              onChange={(next) => {
+                setFiles(next);
+                setReceiptFieldError(false);
+              }}
+              accept="image/*,.pdf"
+              multiple
+            />
+          </div>
+        ) : null}
+      </div>
+      {error ? (
+        <div ref={errorAlertRef}>
+          <AdminInlineAlert tone="danger">{error}</AdminInlineAlert>
         </div>
       ) : null}
       <div className="sticky bottom-0 flex justify-end bg-surface/95 py-1">

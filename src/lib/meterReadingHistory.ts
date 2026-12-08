@@ -25,6 +25,8 @@ export type MeterReadingHistoryEntry = {
   consumptionPrimary: number | null;
   consumptionSecondary: number | null;
   source: MeterReadingSourceCode | null;
+  /** Email / login of who submitted (staff or owner); used to resolve staff card name. */
+  submittedBy: string | null;
   status: MeterReadingStatusCode;
   readingKind: string | null;
   rowStatus: string | null;
@@ -45,6 +47,7 @@ export type WaterHistoryInput = {
   status?: string | null;
   reading_kind?: string | null;
   submitted_via?: string | null;
+  submitted_by_email?: string | null;
   reversal_reason?: string | null;
   source_reference?: string | null;
   photo_url?: string | null;
@@ -60,6 +63,7 @@ export type ElectricityHistoryPairInput = {
   consumptionDay: number | null;
   consumptionNight: number | null;
   source: string | null;
+  submitted_by?: string | null;
   electricity_meter_id: string | null;
   meter_number: string | null;
   day_reading_id: number | null;
@@ -134,6 +138,7 @@ export function buildWaterHistoryEntries(
     consumptionPrimary: waterHistoryConsumption(row),
     consumptionSecondary: null,
     source: sourceFromRaw(row.submitted_via, row.reading_kind),
+    submittedBy: row.submitted_by_email?.trim() || null,
     status: presentMeterReadingStatus({
       readingKind: row.reading_kind,
       rowStatus: row.status,
@@ -175,6 +180,7 @@ export function buildElectricityHistoryEntries(
       consumptionPrimary: isOpening ? null : pair.consumptionDay,
       consumptionSecondary: isOpening ? null : pair.consumptionNight,
       source: sourceFromRaw(pair.source, pair.reading_kind),
+      submittedBy: pair.submitted_by?.trim() || null,
       status: presentMeterReadingStatus({
         readingKind: pair.reading_kind,
         rowStatus: pair.status,
@@ -187,6 +193,29 @@ export function buildElectricityHistoryEntries(
       actionKey: pair.key,
     };
   });
+}
+
+/** Source column: staff → card name when known, else email, else generic «Сотрудник». */
+export function presentMeterReadingSourceLabel(
+  entry: Pick<MeterReadingHistoryEntry, 'source' | 'submittedBy'>,
+  t: (key: string) => string,
+  staffNameByEmail?: ReadonlyMap<string, string> | Readonly<Record<string, string>> | null,
+): string {
+  if (entry.source === 'system') return t('admin.meterHistSourceInitial');
+  if (entry.source === 'owner') return t('admin.meterHistSourceOwner');
+  if (entry.source === 'staff') {
+    const email = entry.submittedBy?.trim().toLowerCase() ?? '';
+    if (email && staffNameByEmail) {
+      const name =
+        staffNameByEmail instanceof Map
+          ? staffNameByEmail.get(email)
+          : (staffNameByEmail as Readonly<Record<string, string>>)[email];
+      if (name?.trim()) return name.trim();
+    }
+    if (entry.submittedBy?.trim()) return entry.submittedBy.trim();
+    return t('admin.meterHistSourceStaff');
+  }
+  return '—';
 }
 
 export function filterHistoryByPeriod(

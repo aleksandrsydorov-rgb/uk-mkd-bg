@@ -40,6 +40,7 @@ import {
   Plus,
   Receipt,
   Search,
+  Shield,
   Trash2,
   Archive,
   Wallet,
@@ -138,6 +139,7 @@ import {
   type ApartmentFinanceMoneyCell,
   type ApartmentFinanceSectionKey,
 } from '@/lib/apartmentFinanceSummary';
+import { AdminApartmentFinanceHistoryShell } from '@/components/admin/AdminApartmentFinanceHistoryShell';
 import {
   APARTMENT_CARD_PROPERTY_PARAM,
   APARTMENT_CARD_SECTION,
@@ -200,6 +202,7 @@ import {
   adminAssignableBudgetCategories,
   expenseNeedsAdminArticleAssignment,
   findOperationalExpenseDuplicate,
+  isClientExpenseCategory,
   isComplexBudgetUkExpense,
   isComplexUnassignedCategory,
 } from '@/lib/budget';
@@ -306,7 +309,11 @@ import { getModuleAdapter } from '@/lib/moduleCore/registry';
 import { bootstrapModuleSetupAdapters } from '@/lib/moduleCore/bootstrap';
 import { canSeeInternetAdmin } from '@/lib/internet';
 import { canSeeServiceLockAdmin } from '@/lib/serviceLock';
-import { canSeeSecurityAdmin, isGuardRole } from '@/lib/security';
+import {
+  canSeeSecurityAdmin,
+  isGuardRole,
+  isOpenSecurityRequestStatus,
+} from '@/lib/security';
 import { canAccessCleaningOrders } from '@/lib/cleaning';
 import {
   emptyInventoryStaffCapabilities,
@@ -508,6 +515,7 @@ type AdminSection =
   | 'чат'
   | 'рабочие_задачи'
   | 'мои_задачи'
+  | 'доступные_заявки'
   | 'платформа'
   | 'активация'
   | 'начальная_настройка';
@@ -548,6 +556,7 @@ const ADMIN_SECTIONS: readonly AdminSection[] = [
   'чат',
   'рабочие_задачи',
   'мои_задачи',
+  'доступные_заявки',
   'платформа',
   'активация',
   'начальная_настройка',
@@ -617,6 +626,7 @@ function AdminPortal() {
           ['заявки', 'admin.requests'],
           ['рабочие_задачи', 'admin.workOrders'],
           ['мои_задачи', 'admin.myTasks'],
+          ['доступные_заявки', 'admin.availableRequests'],
           ['счётчики', 'admin.meters'],
           ['вода', 'admin.water'],
           ['показания', 'admin.readingsNav'],
@@ -868,8 +878,11 @@ function AdminPortal() {
       isEngineerPrimary,
       isCleanerPrimary,
       showMyTasks,
+      showAvailableRequests: showMyTasks && !canManageCriticalAccess,
       showInventoryStaff,
-      showApartments: canManageCriticalAccess || canReadPropertyDirectory,
+      // Engineer workplace uses «Показания» only — no «Объекты» directory.
+      showApartments:
+        canManageCriticalAccess || (canReadPropertyDirectory && !isEngineerRole),
       showBook: canManageCriticalAccess,
       showTransfers: canManageCriticalAccess,
       showServiceLock: canManageCriticalAccess && showServiceLock,
@@ -1043,6 +1056,11 @@ function AdminPortal() {
 
   // ---------- ДЕТАЛЬНЫЙ ПРОСМОТР КВАРТИРЫ ----------
   const [detailProperty, setDetailProperty] = useState<Property | null>(null);
+  /** Finance summary → journal card (no navigation into History section). */
+  const [aptFinanceHistoryShell, setAptFinanceHistoryShell] = useState<{
+    property: Property;
+    key: ApartmentFinanceSectionKey;
+  } | null>(null);
   /** Book roster by property id — SSOT for apartments list/card owners (not properties.owner_*). */
   const [bookOwnersByProperty, setBookOwnersByProperty] = useState<
     Map<number, ApartmentBookOwnerRow[]>
@@ -1079,12 +1097,17 @@ function AdminPortal() {
   const [internetOpenTasks, setInternetOpenTasks] = useState<number | null>(null);
   const [serviceLockActiveCount, setServiceLockActiveCount] = useState<number | null>(null);
   const [pendingCleaningOrdersCount, setPendingCleaningOrdersCount] = useState(0);
+  const [pendingSecurityRequestsCount, setPendingSecurityRequestsCount] = useState(0);
   const [overviewCardPrefs, setOverviewCardPrefs] = useState<OverviewCardPrefs>(() =>
     defaultOverviewCardPrefs(),
   );
   const [overviewTasks, setOverviewTasks] = useState<MyWorkOrderRow[]>([]);
   const [overviewTasksLoading, setOverviewTasksLoading] = useState(false);
   const [overviewClaimableCount, setOverviewClaimableCount] = useState(0);
+  /** Active work orders assigned to the current staff (open / in_progress). */
+  const [myActiveTasksCount, setMyActiveTasksCount] = useState(0);
+  /** request_id → assignee display name from linked work orders (Заявки list). */
+  const [requestAssigneeById, setRequestAssigneeById] = useState<Record<number, string>>({});
   const [focusWorkOrderId, setFocusWorkOrderId] = useState<string | null>(null);
   const [ukChatSeen, setUkChatSeen] = useState<Record<string, string>>({});
 
@@ -1210,6 +1233,15 @@ function AdminPortal() {
   const [staffListTab, setStaffListTab] = useState<'active' | 'archive'>('active');
   const [expenseCategoryFilter, setExpenseCategoryFilter] = useState<string>('all');
   const [expenseDetailId, setExpenseDetailId] = useState<number | null>(null);
+  /** Inline per-row category assign while reviewing pending expenses. */
+  const [expenseCategorySavingId, setExpenseCategorySavingId] = useState<number | null>(null);
+  /** In-app note dialog for publish / return-to-engineer (not window.prompt). */
+  const [expenseNoteModal, setExpenseNoteModal] = useState<null | {
+    kind: 'return' | 'approve';
+    expenseId: number;
+    note: string;
+    busy: boolean;
+  }>(null);
   const [expenseForm, setExpenseForm] = useState({
     expense_date: new Date().toISOString().slice(0, 10),
     amount: '',
@@ -1333,7 +1365,7 @@ function AdminPortal() {
               .select('id, name, role, phone, email, active')
               .eq('id', Number(staffId ?? 0) || -1)
               .order('name', { ascending: true }),
-        canManageCriticalAccess || isAccountantRole || isEngineerRole
+        canManageCriticalAccess || isAccountantRole || isEngineerRole || isGardenerRole || isCleanerRole
           ? supabase.from('uk_expenses').select('*').order('expense_date', { ascending: false })
           : emptyList<UkExpense>(),
         supabase.from('meter_readings').select('*').order('reading_date', { ascending: false }),
@@ -1456,6 +1488,40 @@ function AdminPortal() {
       setRequests((reqsRes.data as Request[]) ?? []);
       setAnnouncements((annsRes.data as Announcement[]) ?? []);
       setStaff(staffRows);
+
+      if (canManageCriticalAccess) {
+        const woRes = await supabase.rpc('list_work_orders_admin');
+        if (woRes.error) {
+          if (!isMissingRelation(woRes.error, 'list_work_orders_admin')) {
+            // Non-fatal — Заявки still render without assignee column data.
+          }
+          setRequestAssigneeById({});
+        } else {
+          type WoAssigneeRow = {
+            request_id?: number | null;
+            status?: string | null;
+            assignee_name?: string | null;
+          };
+          const best = new Map<number, { name: string; active: boolean }>();
+          for (const raw of (woRes.data as WoAssigneeRow[] | null) ?? []) {
+            const rid = Number(raw.request_id);
+            if (!Number.isFinite(rid) || rid <= 0) continue;
+            const name = String(raw.assignee_name ?? '').trim();
+            if (!name) continue;
+            const st = String(raw.status ?? '');
+            const active = st === 'open' || st === 'in_progress';
+            const cur = best.get(rid);
+            if (!cur || (active && !cur.active)) {
+              best.set(rid, { name, active });
+            }
+          }
+          const next: Record<number, string> = {};
+          for (const [rid, info] of best) next[rid] = info.name;
+          setRequestAssigneeById(next);
+        }
+      } else {
+        setRequestAssigneeById({});
+      }
       if (canManageCriticalAccess) {
         const act = await supabase.rpc('list_staff_with_activation');
         if (!act.error && Array.isArray(act.data)) {
@@ -1672,7 +1738,7 @@ function AdminPortal() {
     const leaveAdminShell = () => {
       clearAdminClientState();
       if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
-        redirectAfterVerifiedLogout('/');
+        redirectAfterVerifiedLogout();
       }
     };
     const {
@@ -1746,7 +1812,7 @@ function AdminPortal() {
       return;
     }
     clearAdminClientState();
-    redirectAfterVerifiedLogout('/');
+    redirectAfterVerifiedLogout();
   }
 
   // R1-RC8: gate re-evaluated on every admin entry (persists across re-login / any ?section=).
@@ -1926,9 +1992,9 @@ function AdminPortal() {
     isGardenerRole,
   ]);
 
-  // Claimable pool for sidebar / mobile «Мои задачи» badge — keep fresh on any section.
+  // Field overview card: claimable pool size (nav badge uses active tasks only).
   useEffect(() => {
-    if (!allowed || !showMyTasks) {
+    if (!allowed || !showMyTasks || canManageCriticalAccess) {
       setOverviewClaimableCount(0);
       return;
     }
@@ -1959,6 +2025,35 @@ function AdminPortal() {
       cancelled = true;
       window.clearInterval(id);
     };
+  }, [allowed, showMyTasks, canManageCriticalAccess, supabase, activeMenu]);
+
+  // Badge for assigned work: active after claim/assign (admin + field).
+  useEffect(() => {
+    if (!allowed || !showMyTasks) {
+      setMyActiveTasksCount(0);
+      return;
+    }
+    let cancelled = false;
+    const refreshMine = async () => {
+      const { data, error: rpcErr } = await supabase.rpc('list_my_work_orders');
+      if (cancelled) return;
+      if (rpcErr) {
+        setMyActiveTasksCount(0);
+        return;
+      }
+      const n = ((data as MyWorkOrderRow[] | null) ?? []).filter(
+        (r) => r.status === 'open' || r.status === 'in_progress',
+      ).length;
+      setMyActiveTasksCount(n);
+    };
+    void refreshMine();
+    const id = window.setInterval(() => {
+      void refreshMine();
+    }, 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
   }, [allowed, showMyTasks, supabase, activeMenu]);
 
   useEffect(() => {
@@ -1967,7 +2062,8 @@ function AdminPortal() {
       return;
     }
     let cancelled = false;
-    void supabase.rpc('get_internet_open_task_counts').then(({ data, error: rpcErr }) => {
+    const refreshInternetOpen = async () => {
+      const { data, error: rpcErr } = await supabase.rpc('get_internet_open_task_counts');
       if (cancelled) return;
       if (rpcErr) {
         setInternetOpenTasks(null);
@@ -1975,9 +2071,14 @@ function AdminPortal() {
       }
       const row = Array.isArray(data) ? data[0] : data;
       setInternetOpenTasks(row?.open_total != null ? Number(row.open_total) : 0);
-    });
+    };
+    void refreshInternetOpen();
+    const id = window.setInterval(() => {
+      void refreshInternetOpen();
+    }, 15000);
     return () => {
       cancelled = true;
+      window.clearInterval(id);
     };
   }, [allowed, showInternetOverviewCard, supabase, activeMenu]);
 
@@ -2039,6 +2140,38 @@ function AdminPortal() {
       window.clearInterval(id);
     };
   }, [allowed, showCleaning, supabase, activeMenu]);
+
+  useEffect(() => {
+    if (!allowed || !showSecurity) {
+      setPendingSecurityRequestsCount(0);
+      return;
+    }
+    let cancelled = false;
+    const loadPendingSecurity = async () => {
+      const { data, error: rpcErr } = await supabase.rpc('admin_list_security_requests', {
+        p_limit: 100,
+      });
+      if (cancelled) return;
+      if (rpcErr) {
+        setPendingSecurityRequestsCount(0);
+        return;
+      }
+      const rows = Array.isArray(data) ? data : [];
+      setPendingSecurityRequestsCount(
+        rows.filter((r) =>
+          isOpenSecurityRequestStatus(String((r as { status?: string }).status ?? '')),
+        ).length,
+      );
+    };
+    void loadPendingSecurity();
+    const id = window.setInterval(() => {
+      void loadPendingSecurity();
+    }, 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [allowed, showSecurity, supabase, activeMenu]);
 
   useEffect(() => {
     if (!allowed || !showBudget) {
@@ -2127,6 +2260,13 @@ function AdminPortal() {
         params.set('section', key);
         params.delete('tab');
         params.delete('property');
+        // Fresh «Мои задачи» from nav: show assigned actives, not a stale filter/pool panel.
+        if (key === 'мои_задачи') {
+          params.delete('filter');
+          params.delete('panel');
+          params.delete('wo');
+          setFocusWorkOrderId(null);
+        }
         clearApartmentCardParams(params);
         const qs = params.toString();
         if (qs !== searchParams.toString()) {
@@ -2228,6 +2368,33 @@ function AdminPortal() {
     },
     [closeMobileNav, pathname, router, searchParams, visibleSectionSet],
   );
+
+  // Claimable pool deep-links: admin → «Заявки»; field staff → «Доступные заявки».
+  useEffect(() => {
+    if (!allowed || !authReady) return;
+    if (sectionQuery !== 'мои_задачи') return;
+    if (searchParams.get('panel') !== 'requests') return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('panel');
+    params.delete('filter');
+    params.delete('wo');
+    if (canManageCriticalAccess) {
+      params.set('section', 'заявки');
+      router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+      setReqStatusFilter('новая');
+      return;
+    }
+    params.set('section', 'доступные_заявки');
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  }, [
+    allowed,
+    authReady,
+    canManageCriticalAccess,
+    pathname,
+    router,
+    searchParams,
+    sectionQuery,
+  ]);
 
   useEffect(() => {
     if (!allowed || !authReady || loading) return;
@@ -2713,6 +2880,11 @@ function AdminPortal() {
     () => ukExpenses.filter((e) => !isExpensePublished(e)),
     [ukExpenses]
   );
+  /** Field «Мои расходы»: expenses admin sent back for revision (own rows via RLS). */
+  const returnedUkExpenses = useMemo(
+    () => ukExpenses.filter((e) => isExpenseReturned(e)),
+    [ukExpenses],
+  );
   const currentCalendarYear = new Date().getFullYear();
   const expenseYears = useMemo(() => {
     const years = new Set<number>();
@@ -2816,6 +2988,32 @@ function AdminPortal() {
     clearApartmentCardParams(params);
     const qs = params.toString();
     router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }
+
+  /** Finance summary row → open journal card for this apartment (stay on current section). */
+  async function openFinanceHistoryFromApartment(
+    propertyId: number,
+    key: ApartmentFinanceSectionKey,
+  ) {
+    const property =
+      detailProperty?.id === propertyId
+        ? detailProperty
+        : properties.find((p) => p.id === propertyId) ?? null;
+    if (!property) return;
+    const ok = await confirmLeaveApartmentCard();
+    if (!ok) return;
+    apartmentCardDirtyRef.current = false;
+    setDetailProperty(null);
+    // Drop apartment-card overlay params only — do not jump into module History.
+    if (typeof window !== 'undefined') {
+      const live = window.location.search.replace(/^\?/, '');
+      const params = new URLSearchParams(live);
+      clearApartmentCardParams(params);
+      const qs = params.toString();
+      const url = qs ? `${pathname}?${qs}` : pathname;
+      window.history.replaceState(window.history.state, '', url);
+    }
+    setAptFinanceHistoryShell({ property, key });
   }
 
   async function closeApartmentCard() {
@@ -4226,7 +4424,37 @@ function AdminPortal() {
     }
   }
 
-  async function handleApproveExpense(exp: UkExpense) {
+  /** Assign budget article on one pending expense only (does not touch other rows). */
+  async function assignExpenseBudgetCategory(expId: number, categoryId: string) {
+    if (!canApproveUkExpenses(staffRole) || !showBudget) return;
+    const trimmed = categoryId.trim();
+    const selected = trimmed
+      ? budgetCategories.find((c) => c.id === trimmed) ?? null
+      : null;
+    if (!trimmed || isComplexUnassignedCategory(selected)) {
+      setError(t('admin.expBudgetCategoryRequired'));
+      return;
+    }
+    setExpenseCategorySavingId(expId);
+    setError(null);
+    try {
+      const { error } = await supabase
+        .from('uk_expenses')
+        .update({ budget_category_id: trimmed })
+        .eq('id', expId);
+      if (error) throw error;
+      if (editingExpense?.id === expId) {
+        setExpenseForm((prev) => ({ ...prev, budget_category_id: trimmed }));
+      }
+      await loadAll();
+    } catch (err: unknown) {
+      setError(toUserFacingMessage(err, t, { fallback: t('admin.errGeneric') }));
+    } finally {
+      setExpenseCategorySavingId(null);
+    }
+  }
+
+  function openApproveExpenseNote(exp: UkExpense) {
     if (!canApproveUkExpenses(staffRole)) {
       setError(t('err.onlyAdminPublish'));
       return;
@@ -4236,61 +4464,92 @@ function AdminPortal() {
       startEditExpense(exp);
       return;
     }
-    const noteRaw = window.prompt(t('admin.expApprovalNotePrompt'), exp.approval_note ?? '');
-    if (noteRaw == null) return;
-    const approvalNote = noteRaw.trim();
-    if (!approvalNote) {
-      setError(t('admin.expApprovalNoteRequired'));
-      return;
-    }
-    try {
-      const { error } = await supabase.from('uk_expenses').update({
-        status: EXPENSE_PUBLISHED,
-        approved_by: sessionEmail,
-        approved_at: new Date().toISOString(),
-        approval_note: approvalNote,
-      }).eq('id', exp.id);
-      if (error) {
-        const receiptKey = expenseReceiptServerErrorKey(error.message);
-        if (receiptKey) throw new Error(t(receiptKey));
-        if (error.message?.includes('status')) {
-          throw new Error(t('err.expenseSql'));
-        }
-        throw error;
-      }
-      void import('@/lib/email/eventProducers')
-        .then(({ notifyAdminsExpenseApproved }) =>
-          notifyAdminsExpenseApproved(supabase, { expenseId: exp.id })
-        )
-        .catch(() => undefined);
-      await loadAll();
-    } catch (err: any) {
-      setError(toUserFacingMessage(err, t, { fallback: t('admin.errGeneric') }));
-    }
+    setError(null);
+    setExpenseNoteModal({
+      kind: 'approve',
+      expenseId: exp.id,
+      note: exp.approval_note ?? '',
+      busy: false,
+    });
   }
 
-  async function handleReturnExpense(exp: UkExpense) {
+  function openReturnExpenseNote(exp: UkExpense) {
     if (!canApproveUkExpenses(staffRole)) {
       setError(t('admin.errNoAccess'));
       return;
     }
     if (isExpensePublished(exp) || isExpenseReturned(exp)) return;
-    const note = window.prompt(t('admin.expReturnNote'), '');
-    if (note == null) return;
-    const trimmed = note.trim();
+    setError(null);
+    setExpenseNoteModal({
+      kind: 'return',
+      expenseId: exp.id,
+      note: '',
+      busy: false,
+    });
+  }
+
+  async function submitExpenseNoteModal() {
+    const modal = expenseNoteModal;
+    if (!modal || modal.busy) return;
+    const trimmed = modal.note.trim();
     if (!trimmed) {
-      setError(t('admin.expReturnNote'));
+      setError(
+        modal.kind === 'approve'
+          ? t('admin.expApprovalNoteRequired')
+          : t('admin.expReturnNote'),
+      );
       return;
     }
+    setExpenseNoteModal({ ...modal, busy: true });
     try {
-      const { error } = await supabase.rpc('admin_return_uk_expense', {
-        p_expense_id: exp.id,
-        p_review_note: trimmed,
-      });
-      if (error) throw error;
+      if (modal.kind === 'approve') {
+        const { error } = await supabase
+          .from('uk_expenses')
+          .update({
+            status: EXPENSE_PUBLISHED,
+            approved_by: sessionEmail,
+            approved_at: new Date().toISOString(),
+            approval_note: trimmed,
+          })
+          .eq('id', modal.expenseId);
+        if (error) {
+          const receiptKey = expenseReceiptServerErrorKey(error.message);
+          if (receiptKey) throw new Error(t(receiptKey));
+          if (error.message?.includes('status')) {
+            throw new Error(t('err.expenseSql'));
+          }
+          throw error;
+        }
+        void import('@/lib/email/eventProducers')
+          .then(({ notifyAdminsExpenseApproved }) =>
+            notifyAdminsExpenseApproved(supabase, { expenseId: modal.expenseId }),
+          )
+          .catch(() => undefined);
+      } else {
+        const returned = ukExpenses.find((e) => e.id === modal.expenseId);
+        const { error } = await supabase.rpc('admin_return_uk_expense', {
+          p_expense_id: modal.expenseId,
+          p_review_note: trimmed,
+        });
+        if (error) throw error;
+        const creatorEmail = String(returned?.created_by ?? '').trim();
+        if (creatorEmail) {
+          void import('@/lib/email/eventProducers')
+            .then(({ notifyExpenseReturnedToCreator }) =>
+              notifyExpenseReturnedToCreator(supabase, {
+                expenseId: modal.expenseId,
+                toEmail: creatorEmail,
+                reviewNote: trimmed,
+              }),
+            )
+            .catch(() => undefined);
+        }
+      }
       setError(null);
+      setExpenseNoteModal(null);
       await loadAll();
     } catch (err: unknown) {
+      setExpenseNoteModal((prev) => (prev ? { ...prev, busy: false } : null));
       setError(toUserFacingMessage(err, t, { fallback: t('admin.errGeneric') }));
     }
   }
@@ -4858,6 +5117,9 @@ function AdminPortal() {
         onRegisterElectricityPayment={() => {
           void openUtilityPaymentFromApartment(detailProperty.id, 'электроэнергия');
         }}
+        onOpenFinanceHistory={(key) => {
+          void openFinanceHistoryFromApartment(detailProperty.id, key);
+        }}
         enabledModules={{
           support_fee: isBuildingModuleEnabled(buildingModules, 'support_fee'),
           capital_repair: isBuildingModuleEnabled(buildingModules, 'capital_repair'),
@@ -4883,7 +5145,15 @@ function AdminPortal() {
           id: string;
           title: string;
           tone: 'danger' | 'warning' | 'info';
-          icon: 'chat' | 'transfer' | 'expense' | 'internet' | 'lock' | 'request' | 'cleaning';
+          icon:
+            | 'chat'
+            | 'transfer'
+            | 'expense'
+            | 'internet'
+            | 'lock'
+            | 'request'
+            | 'cleaning'
+            | 'security';
           onOpen: () => void;
         };
         const attention: AttentionRow[] = [];
@@ -4957,6 +5227,15 @@ function AdminPortal() {
             onOpen: () => navigateAdminSection('уборка'),
           });
         }
+        if (showSecurity && pendingSecurityRequestsCount > 0) {
+          attention.push({
+            id: 'security_requests',
+            title: t('admin.attnSecurityRequests', { n: pendingSecurityRequestsCount }),
+            tone: 'warning',
+            icon: 'security',
+            onOpen: () => navigateAdminSection('охрана'),
+          });
+        }
         if (canManageCriticalAccess && pendingTransfersCount > 0) {
           attention.push({
             id: 'transfers',
@@ -4978,6 +5257,19 @@ function AdminPortal() {
             tone: 'warning',
             icon: 'expense',
             onOpen: () => navigateAdminSection('расходы'),
+          });
+        }
+        if (
+          (isEngineerRole || isGardenerRole || isCleanerRole) &&
+          !canQuickExpense &&
+          returnedUkExpenses.length > 0
+        ) {
+          attention.push({
+            id: 'returned_expenses',
+            title: t('admin.attnReturnedExpenses', { n: returnedUkExpenses.length }),
+            tone: 'warning',
+            icon: 'expense',
+            onOpen: () => navigateAdminSection('мои_расходы'),
           });
         }
         if (
@@ -5084,6 +5376,12 @@ function AdminPortal() {
               'bg-accent-bg text-accent',
             );
           }
+          if (kind === 'security') {
+            return wrap(
+              <Shield className="h-4 w-4" aria-hidden strokeWidth={1.75} />,
+              'bg-warning-bg text-warning',
+            );
+          }
           return wrap(
             <CircleDot className="h-4 w-4" aria-hidden strokeWidth={1.75} />,
             'bg-danger-bg text-danger',
@@ -5094,11 +5392,12 @@ function AdminPortal() {
 
         const engineerInProgressCount = overviewTasks.filter((task) => task.status === 'in_progress').length;
         const engineerAttentionCount = overviewTasks.filter((task) => {
-          if (task.priority === 'high') return true;
           if (task.status !== 'open' && task.status !== 'in_progress') return false;
-          if (!task.scheduled_for) return task.status === 'open';
+          if (task.priority === 'high') return true;
+          // Unscheduled active tasks count as attention (same rule as AdminMyTasks filter).
+          if (!task.scheduled_for) return true;
           const due = new Date(task.scheduled_for).getTime();
-          if (Number.isNaN(due)) return task.status === 'open';
+          if (Number.isNaN(due)) return true;
           const startToday = new Date();
           startToday.setHours(0, 0, 0, 0);
           return due < startToday.getTime() + 2 * 24 * 60 * 60 * 1000;
@@ -5211,14 +5510,22 @@ function AdminPortal() {
 
         // Field cabinets (engineer / cleaner / gardener): tasks + claimable requests.
         if ((isEngineerRole || isCleanerRole || isGardenerRole) && !isAccountantPrimary) {
-          const openMyTasks = (filter?: string, panel?: string) => {
+          const openMyTasks = (filter?: string) => {
             setFocusWorkOrderId(null);
             const params = new URLSearchParams(searchParams.toString());
             params.set('section', 'мои_задачи');
             if (filter) params.set('filter', filter);
             else params.delete('filter');
-            if (panel) params.set('panel', panel);
-            else params.delete('panel');
+            params.delete('panel');
+            router.push(`${pathname}?${params.toString()}`, { scroll: false });
+          };
+          const openAvailableRequests = () => {
+            setFocusWorkOrderId(null);
+            const params = new URLSearchParams(searchParams.toString());
+            params.set('section', 'доступные_заявки');
+            params.delete('filter');
+            params.delete('panel');
+            params.delete('wo');
             router.push(`${pathname}?${params.toString()}`, { scroll: false });
           };
           const renderTaskRow = (task: MyWorkOrderRow) => {
@@ -5286,7 +5593,7 @@ function AdminPortal() {
                   showChevron
                   label={t('admin.overviewAvailableClaim')}
                   value={overviewTasksLoading ? '…' : String(overviewClaimableCount)}
-                  onClick={() => openMyTasks(undefined, 'requests')}
+                  onClick={() => openAvailableRequests()}
                   aria-label={`${t('admin.overviewAvailableClaim')}: ${overviewClaimableCount}`}
                 />
               </div>
@@ -6304,17 +6611,22 @@ function AdminPortal() {
                               <span className="shrink-0">{t('admin.reqPhoto')}</span>
                             ) : null}
                           </div>
+                          <div className="mt-1 truncate text-xs text-secondary">
+                            {t('admin.woAssignee')}:{' '}
+                            {requestAssigneeById[r.id] || t('admin.woUnassigned')}
+                          </div>
                         </button>
                       );
                     })}
                   </div>
                   <div className="hidden overflow-x-auto md:block">
-                    <table className="w-full min-w-[720px] text-sm">
+                    <table className="w-full min-w-[840px] text-sm">
                       <thead>
                         <tr className={adminTableHeadRowClass}>
                           <th className={adminTableCellClass}>{t('admin.date')}</th>
                           <th className={adminTableCellClass}>{t('admin.aptLabel')}</th>
                           <th className={adminTableCellClass}>{t('account.subject')}</th>
+                          <th className={adminTableCellClass}>{t('admin.woAssignee')}</th>
                           <th className={adminTableCellClass}>{t('admin.status')}</th>
                           <th className={adminTableCellClass}>{t('admin.reqPhoto')}</th>
                           <th className={adminTableCellClass}>{t('admin.reqActionCol')}</th>
@@ -6351,6 +6663,11 @@ function AdminPortal() {
                                     {preview}
                                   </div>
                                 ) : null}
+                              </td>
+                              <td className={`${adminTableCellClass} max-w-[10rem] text-xs text-secondary`}>
+                                <span className="truncate block">
+                                  {requestAssigneeById[r.id] || t('admin.woUnassigned')}
+                                </span>
                               </td>
                               <td className={adminTableCellClass}>
                                 <StatusBadge
@@ -6408,6 +6725,14 @@ function AdminPortal() {
                         {labelPriority(requestDetail.priority, t)}
                       </span>
                     </div>
+                    <p className="text-sm text-secondary">
+                      {t('admin.woAssignee')}:{' '}
+                      <span className="font-medium text-foreground">
+                        {requestAssigneeById[requestDetail.id] ||
+                          requestLinkedWos.find((wo) => wo.assignee_name)?.assignee_name ||
+                          t('admin.woUnassigned')}
+                      </span>
+                    </p>
                     <div className="text-sm text-foreground">
                       <div>{requestDetail.owner_name || '—'}</div>
                       {requestDetail.owner_phone ? (
@@ -6437,7 +6762,7 @@ function AdminPortal() {
                                 <StatusBadge label={woStatusLabel(wo.status)} tone={wo.status === 'completed' ? 'success' : 'info'} />
                               </div>
                               <p className="mt-1 text-xs text-muted">
-                                {wo.assignee_name || t('admin.woUnassigned')}
+                                {t('admin.woAssignee')}: {wo.assignee_name || t('admin.woUnassigned')}
                                 {wo.completed_at
                                   ? ` · ${formatOwnerDateTime(wo.completed_at, locale)}`
                                   : ''}
@@ -6532,14 +6857,15 @@ function AdminPortal() {
             supabase={supabase}
             locale={locale}
             properties={properties}
-            initialExpandedId={searchParams.get('wo') || focusWorkOrderId}
-            initialPanel={
-              searchParams.get('panel') === 'requests'
-                ? 'requests'
-                : searchParams.get('panel') === 'tasks'
-                  ? 'tasks'
-                  : null
+            // Claimable pool lives in «Доступные заявки»; complex admin uses «Заявки».
+            showAvailablePool={false}
+            selfAssigneeName={
+              staff.find((s) => String(s.id) === String(staffId))?.name?.trim() ||
+              sessionEmail ||
+              null
             }
+            initialExpandedId={searchParams.get('wo') || focusWorkOrderId}
+            initialPanel="tasks"
             initialFilter={searchParams.get('filter')}
             onAddExpense={(workOrderId) => {
               const params = new URLSearchParams(searchParams.toString());
@@ -6547,6 +6873,30 @@ function AdminPortal() {
               params.set('wo', workOrderId);
               params.set('form', '1');
               params.set('from', 'мои_задачи');
+              router.push(`${pathname}?${params.toString()}`, { scroll: false });
+            }}
+          />
+        );
+
+      case 'доступные_заявки':
+        return (
+          <AdminMyTasks
+            supabase={supabase}
+            locale={locale}
+            properties={properties}
+            showAvailablePool
+            poolOnly
+            selfAssigneeName={
+              staff.find((s) => String(s.id) === String(staffId))?.name?.trim() ||
+              sessionEmail ||
+              null
+            }
+            onClaimedNavigateToTasks={() => {
+              const params = new URLSearchParams(searchParams.toString());
+              params.set('section', 'мои_задачи');
+              params.delete('panel');
+              params.delete('filter');
+              params.delete('wo');
               router.push(`${pathname}?${params.toString()}`, { scroll: false });
             }}
           />
@@ -6741,6 +7091,7 @@ function AdminPortal() {
               locale={locale}
               properties={properties}
               initialExpandedId={searchParams.get('wo')}
+              onOpenCountChange={setInternetOpenTasks}
               onAddExpense={(workOrderId) => {
                 const params = new URLSearchParams(searchParams.toString());
                 params.set('section', 'мои_расходы');
@@ -6751,8 +7102,8 @@ function AdminPortal() {
               }}
               onOpenClaimPool={() => {
                 const params = new URLSearchParams(searchParams.toString());
-                params.set('section', 'мои_задачи');
-                params.set('panel', 'requests');
+                params.set('section', 'доступные_заявки');
+                params.delete('panel');
                 params.delete('wo');
                 params.delete('filter');
                 router.push(`${pathname}?${params.toString()}`, { scroll: false });
@@ -7409,6 +7760,7 @@ function AdminPortal() {
               entries={elHistoryEntries}
               title={t('admin.readingHistory')}
               emptyTitle={t('admin.noReadings')}
+              supabase={supabase}
               rowActions={(entry) => {
                 const row = visibleElPairs.find((p) => p.key === entry.actionKey);
                 if (!row) return null;
@@ -7875,7 +8227,12 @@ function AdminPortal() {
           items.filter((exp) => {
             if (expenseOriginFilter === 'opening' && !isOpeningExpense(exp)) return false;
             if (expenseOriginFilter === 'operational' && isOpeningExpense(exp)) return false;
-            if (expenseOriginFilter === 'client' && exp.property_id == null) return false;
+            if (expenseOriginFilter === 'client') {
+              const cat = exp.budget_category_id
+                ? budgetCategories.find((c) => c.id === exp.budget_category_id) ?? null
+                : null;
+              if (!isClientExpenseCategory(cat)) return false;
+            }
             if (
               expenseOriginFilter === 'complex' &&
               (!isComplexBudgetUkExpense(exp, budgetCategories) || isOpeningExpense(exp))
@@ -8018,8 +8375,11 @@ function AdminPortal() {
               </div>
 
             {showExpenseForm && (
-              <form onSubmit={handleSaveExpense}
-                className="mb-6 rounded-[14px] border border-accent/20 bg-surface shadow-card p-4 space-y-3">
+              <form
+                key={editingExpense?.id ?? 'new-expense'}
+                onSubmit={handleSaveExpense}
+                className="mb-6 rounded-[14px] border border-accent/20 bg-surface shadow-card p-4 space-y-3"
+              >
                 <h3 className="text-sm font-semibold text-accent">
                   {editingExpense ? t('admin.expEdit') : t('admin.expNew')}
                 </h3>
@@ -8159,8 +8519,23 @@ function AdminPortal() {
                       ? t('admin.expSavePublished')
                       : t('admin.expSubmitReview')}
                   </button>
-                  <button type="button" onClick={() => { setShowExpenseForm(false); setEditingExpense(null); setExpensePhotoFiles([]); }}
-                    className="rounded-lg border border-border bg-surface px-4 py-2 text-sm text-secondary hover:bg-hover">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowExpenseForm(false);
+                      setEditingExpense(null);
+                      setExpensePhotoFiles([]);
+                      setExpenseExistingUrls([]);
+                      setExpenseForm({
+                        expense_date: new Date().toISOString().slice(0, 10),
+                        amount: '',
+                        title: '',
+                        created_by: 'УК',
+                        budget_category_id: '',
+                      });
+                    }}
+                    className="rounded-lg border border-border bg-surface px-4 py-2 text-sm text-secondary hover:bg-hover"
+                  >
                     {t('common.cancel')}
                   </button>
                 </div>
@@ -8173,6 +8548,70 @@ function AdminPortal() {
                 {yearsToShow.map((year) => {
                   const group = expensesByYear.get(year);
                   const items = filterExpenseItems(group?.items ?? []);
+                  const expenseArticleValue = (exp: UkExpense) => {
+                    const cat = exp.budget_category_id
+                      ? budgetCategories.find((c) => c.id === exp.budget_category_id) ?? null
+                      : null;
+                    if (!cat || isComplexUnassignedCategory(cat)) return '';
+                    return String(exp.budget_category_id);
+                  };
+                  const expenseOriginLabel = (exp: UkExpense) => {
+                    if (isOpeningExpense(exp)) return t('admin.expOriginOpening');
+                    const cat = exp.budget_category_id
+                      ? budgetCategories.find((c) => c.id === exp.budget_category_id) ?? null
+                      : null;
+                    if (isClientExpenseCategory(cat)) return t('admin.expOriginClient');
+                    if (
+                      isComplexUnassignedCategory(cat) ||
+                      isComplexBudgetUkExpense(exp, budgetCategories)
+                    ) {
+                      return t('admin.expOriginComplex');
+                    }
+                    return t('admin.expOriginOperational');
+                  };
+                  const renderExpenseCategoryCell = (exp: UkExpense, published: boolean) => {
+                    if (!showBudget) return null;
+                    const canAssign =
+                      !published && canApproveUkExpenses(staffRole) && !isOpeningExpense(exp);
+                    const value = expenseArticleValue(exp);
+                    if (canAssign) {
+                      return (
+                        <label className="grid min-w-[10rem] gap-1 text-xs text-secondary">
+                          <span className="sr-only">{t('admin.expBudgetCategory')}</span>
+                          <select
+                            className={adminFieldClass}
+                            value={value}
+                            disabled={expenseCategorySavingId === exp.id}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => {
+                              void assignExpenseBudgetCategory(exp.id, e.target.value);
+                            }}
+                          >
+                            <option value="">{t('admin.expBudgetCategoryNone')}</option>
+                            {adminAssignableBudgetCategories(budgetCategories).map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {categoryLabel(c, locale)}
+                              </option>
+                            ))}
+                          </select>
+                          {!value ? (
+                            <span className="text-warning">{t('admin.expBudgetCategoryNeedsAssign')}</span>
+                          ) : null}
+                        </label>
+                      );
+                    }
+                    if (!value) {
+                      return (
+                        <span className="text-xs text-muted">{t('admin.expBudgetCategoryNone')}</span>
+                      );
+                    }
+                    const cat = budgetCategories.find((c) => c.id === value) ?? null;
+                    return (
+                      <span className="text-sm text-foreground">
+                        {cat ? categoryLabel(cat, locale) : value}
+                      </span>
+                    );
+                  };
                   return (
                     <div key={year}>
                       {expenseYearFilter === 'all' ? (
@@ -8186,12 +8625,13 @@ function AdminPortal() {
                         <>
                           <div className="hidden md:block">
                             <div className="overflow-x-auto">
-                              <table className="w-full min-w-[44rem] text-sm">
+                              <table className="w-full min-w-[52rem] text-sm">
                                 <thead>
                                   <tr className={adminTableHeadRowClass}>
                                     <th className={adminTableCellClass}>{t('admin.date')}</th>
                                     <th className={adminTableCellClass}>{t('admin.pdfTitle')}</th>
                                     <th className={adminTableCellClass}>{t('admin.expOriginFilter')}</th>
+                                    <th className={adminTableCellClass}>{t('admin.expBudgetCategory')}</th>
                                     <th className={adminTableCellClass}>{t('admin.amount')}</th>
                                     <th className={adminTableCellClass}>{t('admin.status')}</th>
                                     <th className={adminTableCellClass}>{t('admin.colActions')}</th>
@@ -8256,13 +8696,12 @@ function AdminPortal() {
                                         </td>
                                         <td className={adminTableCellClass}>
                                           <StatusBadge
-                                            label={
-                                              opening
-                                                ? t('admin.expOriginOpening')
-                                                : t('admin.expOriginOperational')
-                                            }
+                                            label={expenseOriginLabel(exp)}
                                             tone="neutral"
                                           />
+                                        </td>
+                                        <td className={adminTableCellClass}>
+                                          {renderExpenseCategoryCell(exp, published)}
                                         </td>
                                         <td className={`${adminTableCellClass} tabular-nums font-medium`}>
                                           {money(exp.amount)}
@@ -8311,7 +8750,7 @@ function AdminPortal() {
                                               <>
                                                 <button
                                                   type="button"
-                                                  onClick={() => handleApproveExpense(exp)}
+                                                  onClick={() => openApproveExpenseNote(exp)}
                                                   className="rounded-full bg-accent-bg px-3 py-1 text-xs text-accent"
                                                 >
                                                   {t('admin.expPublish')}
@@ -8319,7 +8758,7 @@ function AdminPortal() {
                                                 {!isExpenseReturned(exp) ? (
                                                   <button
                                                     type="button"
-                                                    onClick={() => void handleReturnExpense(exp)}
+                                                    onClick={() => openReturnExpenseNote(exp)}
                                                     className="rounded-full bg-warning-bg px-3 py-1 text-xs text-warning"
                                                   >
                                                     {t('admin.expReturn')}
@@ -8403,11 +8842,7 @@ function AdminPortal() {
                                   </div>
                                   <div className="mt-2 flex flex-wrap items-center gap-2">
                                     <StatusBadge
-                                      label={
-                                        opening
-                                          ? t('admin.expOriginOpening')
-                                          : t('admin.expOriginOperational')
-                                      }
+                                      label={expenseOriginLabel(exp)}
                                       tone="neutral"
                                     />
                                     <StatusBadge
@@ -8443,7 +8878,7 @@ function AdminPortal() {
                                       <>
                                         <button
                                           type="button"
-                                          onClick={() => handleApproveExpense(exp)}
+                                          onClick={() => openApproveExpenseNote(exp)}
                                           className="text-xs text-accent"
                                         >
                                           {t('admin.expPublish')}
@@ -8451,7 +8886,7 @@ function AdminPortal() {
                                         {!isExpenseReturned(exp) ? (
                                           <button
                                             type="button"
-                                            onClick={() => void handleReturnExpense(exp)}
+                                            onClick={() => openReturnExpenseNote(exp)}
                                             className="text-xs text-warning"
                                           >
                                             {t('admin.expReturn')}
@@ -8480,6 +8915,9 @@ function AdminPortal() {
                                       </button>
                                     ) : null}
                                   </div>
+                                  {showBudget ? (
+                                    <div className="mt-2">{renderExpenseCategoryCell(exp, published)}</div>
+                                  ) : null}
                                   {photos.length > 0 ? (
                                     <div className="mt-2">
                                       <ExpensePhotoStrip urls={photos} size="sm" />
@@ -8502,6 +8940,65 @@ function AdminPortal() {
               </div>
             )}
             </AdminCard>
+
+            <AdminModal
+              open={expenseNoteModal != null}
+              size="md"
+              title={
+                expenseNoteModal?.kind === 'approve'
+                  ? t('admin.expApprovalNoteLabel')
+                  : t('admin.expReturn')
+              }
+              closeLabel={t('common.close')}
+              onClose={() => {
+                if (expenseNoteModal?.busy) return;
+                setExpenseNoteModal(null);
+              }}
+              onRequestClose={() => {
+                if (expenseNoteModal?.busy) return;
+                setExpenseNoteModal(null);
+              }}
+              footer={
+                <div className="flex flex-wrap justify-end gap-2">
+                  <AdminSecondaryButton
+                    type="button"
+                    disabled={Boolean(expenseNoteModal?.busy)}
+                    onClick={() => setExpenseNoteModal(null)}
+                  >
+                    {t('common.cancel')}
+                  </AdminSecondaryButton>
+                  <AdminPrimaryButton
+                    type="button"
+                    disabled={Boolean(expenseNoteModal?.busy)}
+                    onClick={() => void submitExpenseNoteModal()}
+                  >
+                    {expenseNoteModal?.busy
+                      ? t('common.saving')
+                      : expenseNoteModal?.kind === 'approve'
+                        ? t('admin.publish')
+                        : t('admin.expReturn')}
+                  </AdminPrimaryButton>
+                </div>
+              }
+            >
+              <label className="grid gap-1 text-sm text-secondary">
+                {expenseNoteModal?.kind === 'approve'
+                  ? t('admin.expApprovalNotePrompt')
+                  : t('admin.expReturnNote')}
+                <textarea
+                  className={adminFieldClass}
+                  rows={4}
+                  value={expenseNoteModal?.note ?? ''}
+                  disabled={Boolean(expenseNoteModal?.busy)}
+                  autoFocus
+                  onChange={(e) =>
+                    setExpenseNoteModal((prev) =>
+                      prev ? { ...prev, note: e.target.value } : prev,
+                    )
+                  }
+                />
+              </label>
+            </AdminModal>
           </div>
         );
       }
@@ -9619,8 +10116,14 @@ function AdminPortal() {
       unreadChats: totalUnreadChats,
       newRequests: newRequestsCount,
       pendingExpenses: pendingUkExpenses.length,
+      returnedExpenses: returnedUkExpenses.length,
       pendingCleaningOrders: pendingCleaningOrdersCount,
-      claimableMyTasks: overviewClaimableCount,
+      pendingSecurityRequests: pendingSecurityRequestsCount,
+      // «Мои задачи» = active assigned; «Доступные заявки» = claimable pool;
+      // «Интернет» = claimable + own open enable/disable WOs.
+      activeMyTasks: myActiveTasksCount,
+      claimableRequests: overviewClaimableCount,
+      internetOpenTasks: Math.max(0, Number(internetOpenTasks) || 0),
     };
   }
 
@@ -10016,9 +10519,14 @@ function AdminPortal() {
               <p className="truncate text-xs font-bold tracking-[0.02em] text-foreground">
                 {complexBranding.complexName.trim() || (complexBranding.loading ? '…' : '—')}
               </p>
-              <h1 className="truncate text-base font-semibold md:text-lg">
-                {menuByKey.get(activeMenu)?.label}
-              </h1>
+              {/* Field cabinets already name the section in the sidebar / bottom nav. */}
+              {!workplaceCabinetTitle ? (
+                <h1 className="truncate text-base font-semibold md:text-lg">
+                  {menuByKey.get(activeMenu)?.label}
+                </h1>
+              ) : (
+                <h1 className="sr-only">{menuByKey.get(activeMenu)?.label}</h1>
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <button
@@ -10076,6 +10584,15 @@ function AdminPortal() {
             renderContent()
           )}
           {renderApartmentDetailModal()}
+          {aptFinanceHistoryShell ? (
+            <AdminApartmentFinanceHistoryShell
+              open
+              supabase={supabase}
+              property={aptFinanceHistoryShell.property}
+              sectionKey={aptFinanceHistoryShell.key}
+              onClose={() => setAptFinanceHistoryShell(null)}
+            />
+          ) : null}
         </div>
       </main>
       <MobileBottomNav
@@ -10089,6 +10606,16 @@ function AdminPortal() {
                         key: 'мои_задачи' as const,
                         label: t('admin.myTasks'),
                         icon: navSectionIcon('мои_задачи'),
+                        badge: myActiveTasksCount || undefined,
+                      },
+                    ]
+                  : []),
+                ...(showMyTasks && !canManageCriticalAccess
+                  ? [
+                      {
+                        key: 'доступные_заявки' as const,
+                        label: t('admin.availableRequests'),
+                        icon: navSectionIcon('доступные_заявки'),
                         badge: overviewClaimableCount || undefined,
                       },
                     ]
@@ -10118,25 +10645,21 @@ function AdminPortal() {
                         key: 'интернет' as const,
                         label: t('admin.internet'),
                         icon: navSectionIcon('интернет'),
+                        badge: Math.max(0, Number(internetOpenTasks) || 0) || undefined,
                       },
                     ]
-                  : isEngineerRole && visibleSectionSet.has('мои_расходы')
-                    ? [
-                        {
-                          key: 'мои_расходы' as const,
-                          label: t('admin.myExpenses'),
-                          icon: navSectionIcon('мои_расходы'),
-                        },
-                      ]
-                    : (isCleanerRole || isGardenerRole) && visibleSectionSet.has('мои_расходы')
-                      ? [
-                          {
-                            key: 'мои_расходы' as const,
-                            label: t('admin.myExpenses'),
-                            icon: navSectionIcon('мои_расходы'),
-                          },
-                        ]
-                      : []),
+                  : []),
+                ...((isEngineerRole || isCleanerRole || isGardenerRole) &&
+                visibleSectionSet.has('мои_расходы')
+                  ? [
+                      {
+                        key: 'мои_расходы' as const,
+                        label: t('admin.myExpenses'),
+                        icon: navSectionIcon('мои_расходы'),
+                        badge: returnedUkExpenses.length || undefined,
+                      },
+                    ]
+                  : []),
               ]
             : [
                 { key: 'обзор', label: t('admin.overview'), icon: navSectionIcon('обзор') },
@@ -10209,6 +10732,7 @@ function AdminPortal() {
           (isEngineerRole || isCleanerRole || isGardenerRole) && !isAccountantPrimary
             ? activeMenu === 'обзор' ||
               activeMenu === 'мои_задачи' ||
+              activeMenu === 'доступные_заявки' ||
               activeMenu === 'показания' ||
               activeMenu === 'интернет' ||
               activeMenu === 'мои_расходы'
@@ -10226,9 +10750,14 @@ function AdminPortal() {
         }
         moreActive={
           (isEngineerRole || isCleanerRole || isGardenerRole) && !isAccountantPrimary
-            ? !['обзор', 'мои_задачи', 'показания', 'интернет', 'мои_расходы'].includes(
-                activeMenu,
-              )
+            ? ![
+                'обзор',
+                'мои_задачи',
+                'доступные_заявки',
+                'показания',
+                'интернет',
+                'мои_расходы',
+              ].includes(activeMenu)
             : !['обзор', 'чат', 'заявки', 'расходы', 'квартиры', ...(financeGroup?.items ?? [])].includes(
                 activeMenu,
               )
@@ -10343,6 +10872,7 @@ function ApartmentDetailModal({
   onRegisterWaterPayment,
   canRegisterElectricityPayment = false,
   onRegisterElectricityPayment,
+  onOpenFinanceHistory,
   enabledModules = {
     support_fee: true,
     capital_repair: true,
@@ -10383,6 +10913,8 @@ function ApartmentDetailModal({
   onRegisterWaterPayment?: () => void;
   canRegisterElectricityPayment?: boolean;
   onRegisterElectricityPayment?: () => void;
+  /** Open module history shell filtered to this apartment. */
+  onOpenFinanceHistory?: (key: ApartmentFinanceSectionKey) => void;
   /** Building modules that may appear on this card (off = hidden, no RPC). */
   enabledModules?: ApartmentCardEnabledModules;
 }) {
@@ -11134,30 +11666,75 @@ function ApartmentDetailModal({
                       </tr>
                     </thead>
                     <tbody>
-                      {rows.map((row) => (
-                        <tr key={row.key} className="border-t border-border">
-                          <td className="px-3 py-2.5 text-foreground">{row.label}</td>
-                          <td
-                            className={`px-3 py-2.5 text-right tabular-nums ${financeMoneyClass(row.debt, 'debt')}`}
+                      {rows.map((row) => {
+                        const openHistory = onOpenFinanceHistory
+                          ? () => onOpenFinanceHistory(row.key)
+                          : undefined;
+                        return (
+                          <tr
+                            key={row.key}
+                            className={`border-t border-border ${
+                              openHistory
+                                ? 'cursor-pointer hover:bg-background/90 focus-within:bg-background/90'
+                                : ''
+                            }`}
+                            onClick={openHistory}
+                            onKeyDown={
+                              openHistory
+                                ? (e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      openHistory();
+                                    }
+                                  }
+                                : undefined
+                            }
+                            tabIndex={openHistory ? 0 : undefined}
+                            role={openHistory ? 'link' : undefined}
+                            title={
+                              openHistory
+                                ? t('admin.aptFinanceOpenHistory', { section: row.label })
+                                : undefined
+                            }
+                            aria-label={
+                              openHistory
+                                ? t('admin.aptFinanceOpenHistory', { section: row.label })
+                                : undefined
+                            }
                           >
-                            {financeBalances.status === 'loading' && row.key !== 'support_fee'
-                              ? '…'
-                              : formatFinanceMoneyCell(row.debt)}
-                          </td>
-                          <td
-                            className={`px-3 py-2.5 text-right tabular-nums ${financeMoneyClass(row.overpay, 'overpay')}`}
-                          >
-                            {financeBalances.status === 'loading' && row.key !== 'support_fee'
-                              ? '…'
-                              : formatFinanceMoneyCell(row.overpay)}
-                          </td>
-                        </tr>
-                      ))}
+                            <td className="px-3 py-2.5 text-foreground">
+                              {openHistory ? (
+                                <span className="font-medium text-primary underline-offset-2 hover:underline">
+                                  {row.label}
+                                </span>
+                              ) : (
+                                row.label
+                              )}
+                            </td>
+                            <td
+                              className={`px-3 py-2.5 text-right tabular-nums ${financeMoneyClass(row.debt, 'debt')}`}
+                            >
+                              {financeBalances.status === 'loading' && row.key !== 'support_fee'
+                                ? '…'
+                                : formatFinanceMoneyCell(row.debt)}
+                            </td>
+                            <td
+                              className={`px-3 py-2.5 text-right tabular-nums ${financeMoneyClass(row.overpay, 'overpay')}`}
+                            >
+                              {financeBalances.status === 'loading' && row.key !== 'support_fee'
+                                ? '…'
+                                : formatFinanceMoneyCell(row.overpay)}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
                 <p className="border-t border-border px-3 py-2 text-xs text-muted">
-                  {t('admin.aptFinanceMissingLegend')}
+                  {onOpenFinanceHistory
+                    ? `${t('admin.aptFinanceHistoryHint')}. ${t('admin.aptFinanceMissingLegend')}`
+                    : t('admin.aptFinanceMissingLegend')}
                 </p>
               </div>
             );

@@ -157,11 +157,15 @@ export async function signOutFully(
   return { ok: true };
 }
 
+/** Public home login anchor — there is no dedicated `/auth/login` route. */
+export const RESIDENT_LOGIN_PATH = '/#resident-login';
+
 /**
  * Full document navigation after a verified sign-out.
  * Avoids soft SPA replace + bfcache leaving a live cabinet shell.
+ * Defaults to the resident login block on the public home (not bare `/`).
  */
-export function redirectAfterVerifiedLogout(nextPath = '/'): void {
+export function redirectAfterVerifiedLogout(nextPath = RESIDENT_LOGIN_PATH): void {
   if (typeof window === 'undefined') return;
   window.location.replace(nextPath);
 }

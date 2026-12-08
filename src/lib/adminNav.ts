@@ -8,6 +8,7 @@ export type AdminNavSection =
   | 'заявки'
   | 'рабочие_задачи'
   | 'мои_задачи'
+  | 'доступные_заявки'
   | 'счётчики'
   | 'вода'
   | 'показания'
@@ -50,6 +51,8 @@ export type AdminNavGroup = {
 export type AdminNavFlags = {
   isComplexAdmin: boolean;
   showMyTasks: boolean;
+  /** Field self-claim pool (separate menu leaf from «Мои задачи»). */
+  showAvailableRequests: boolean;
   showInventoryStaff: boolean;
   showApartments: boolean;
   showBook: boolean;
@@ -332,7 +335,7 @@ export function buildStaffNavGroups(f: AdminNavFlags): AdminNavGroup[] {
 
 /**
  * Engineer — flat agreed menu (one leaf per group, no nested duplicate labels):
- * Обзор · Мои задачи · Объекты · Показания · Интернет · Мои расходы · Мои настройки
+ * Обзор · Мои задачи · Доступные заявки · Объекты · Показания · Интернет · Мои расходы · Мои настройки
  * Documents catalog is intentionally omitted (server also denies building_documents).
  */
 export function buildEngineerNavGroups(f: AdminNavFlags): AdminNavGroup[] {
@@ -342,6 +345,13 @@ export function buildEngineerNavGroups(f: AdminNavFlags): AdminNavGroup[] {
       id: 'mytasks',
       labelKey: 'myTasks',
       items: nonempty([...(f.showMyTasks ? (['мои_задачи'] as const) : [])]),
+    },
+    {
+      id: 'availableRequests',
+      labelKey: 'availableRequests',
+      items: nonempty([
+        ...(f.showAvailableRequests ? (['доступные_заявки'] as const) : []),
+      ]),
     },
     {
       id: 'objects',
@@ -386,6 +396,13 @@ export function buildGardenerNavGroups(f: AdminNavFlags): AdminNavGroup[] {
       items: nonempty([...(f.showMyTasks ? (['мои_задачи'] as const) : [])]),
     },
     {
+      id: 'availableRequests',
+      labelKey: 'availableRequests',
+      items: nonempty([
+        ...(f.showAvailableRequests ? (['доступные_заявки'] as const) : []),
+      ]),
+    },
+    {
       id: 'myexpenses',
       labelKey: 'myExpenses',
       items: nonempty([...(f.showMyExpenses ? (['мои_расходы'] as const) : [])]),
@@ -418,6 +435,13 @@ export function buildCleanerNavGroups(f: AdminNavFlags): AdminNavGroup[] {
       id: 'mytasks',
       labelKey: 'myTasks',
       items: nonempty([...(f.showMyTasks ? (['мои_задачи'] as const) : [])]),
+    },
+    {
+      id: 'availableRequests',
+      labelKey: 'availableRequests',
+      items: nonempty([
+        ...(f.showAvailableRequests ? (['доступные_заявки'] as const) : []),
+      ]),
     },
     {
       id: 'cleaning',

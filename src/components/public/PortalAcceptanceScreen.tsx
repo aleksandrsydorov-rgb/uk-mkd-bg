@@ -87,7 +87,7 @@ export function PortalAcceptanceScreen() {
       setLogoutBusy(false);
       return;
     }
-    redirectAfterVerifiedLogout('/');
+    redirectAfterVerifiedLogout();
   }
 
   useEffect(() => {

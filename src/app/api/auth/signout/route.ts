@@ -19,11 +19,12 @@ type CookieToSet = {
  * client clear cannot leave a usable session for /account|/admin|/guard.
  */
 export async function POST() {
-  const { url, anonKey } = assertSupabasePublicEnv();
+  const { url, anonKey, cookieStorageKey } = assertSupabasePublicEnv();
   const cookieStore = await cookies();
   const pending: CookieToSet[] = [];
 
   const supabase = createServerClient<Database>(url, anonKey, {
+    cookieOptions: { name: cookieStorageKey },
     cookies: {
       getAll() {
         return cookieStore.getAll();

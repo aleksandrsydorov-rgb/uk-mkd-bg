@@ -2997,6 +2997,8 @@ export interface Database {
           opening_paid_through: string | null;
           opening_source_reference: string | null;
           opening_notes: string | null;
+          prepaid_pause_days: number;
+          billing_paused_on: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -3019,6 +3021,8 @@ export interface Database {
           opening_paid_through?: string | null;
           opening_source_reference?: string | null;
           opening_notes?: string | null;
+          prepaid_pause_days?: number;
+          billing_paused_on?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -3041,6 +3045,8 @@ export interface Database {
           opening_paid_through?: string | null;
           opening_source_reference?: string | null;
           opening_notes?: string | null;
+          prepaid_pause_days?: number;
+          billing_paused_on?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -5036,6 +5042,13 @@ export interface Database {
           activation_status: string;
         }[];
       };
+      lookup_staff_display_names: {
+        Args: { p_emails: string[] };
+        Returns: {
+          email: string;
+          name: string;
+        }[];
+      };
       admin_create_staff_invite: {
         Args: { p_staff_id: number; p_ttl_hours?: number };
         Returns: Json;
@@ -5313,6 +5326,7 @@ export interface Database {
           labor_cost_eur: number | null;
           created_at: string;
           internet_action: string | null;
+          request_photo_url: string | null;
         }[];
       };
       list_engineer_internet_workplace: {
@@ -5351,6 +5365,7 @@ export interface Database {
           property_id: number | null;
           apartment_number: string | null;
           created_at: string;
+          photo_url: string | null;
         }[];
       };
       claim_request_as_work_order: {
@@ -6304,6 +6319,22 @@ export interface Database {
       admin_internet_disconnect_debt: {
         Args: { p_property_id: number };
         Returns: Database['public']['Tables']['internet_subscriptions']['Row'];
+      };
+      admin_request_internet_disable: {
+        Args: { p_property_id: number };
+        Returns: Database['public']['Tables']['internet_subscriptions']['Row'];
+      };
+      admin_request_internet_enable: {
+        Args: { p_property_id: number };
+        Returns: Database['public']['Tables']['internet_subscriptions']['Row'];
+      };
+      internet_paid_through_base: {
+        Args: { p_property_id: number };
+        Returns: string | null;
+      };
+      internet_paid_through_effective: {
+        Args: { p_property_id: number; p_on_date?: string | null };
+        Returns: string | null;
       };
       record_internet_payment: {
         Args: {

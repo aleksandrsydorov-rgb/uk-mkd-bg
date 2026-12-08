@@ -277,7 +277,7 @@ export function AdminWaterReadingsRegister({
                   <th className={adminTableCellClass}>{t('admin.waterReadingsColWho')}</th>
                   {canSubmit ? (
                     <th className={`${adminTableCellClass} w-[3.25rem] text-center`}>
-                      <span className="sr-only">{t('admin.waterReadingsSubmit')}</span>
+                      {t('admin.colActions')}
                     </th>
                   ) : null}
                 </tr>

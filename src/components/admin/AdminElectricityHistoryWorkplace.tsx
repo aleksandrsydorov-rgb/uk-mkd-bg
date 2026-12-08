@@ -536,6 +536,7 @@ export function AdminElectricityHistoryWorkplace({
                   periodTo={periodTo}
                   embedded
                   adminTable
+                  supabase={supabase}
                   rowActions={(entry) => {
                     const row = pairs.find((p) => p.key === entry.actionKey);
                     if (!row) return null;

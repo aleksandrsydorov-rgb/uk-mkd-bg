@@ -19,6 +19,8 @@ import {
   type CleaningServiceKind,
   type CleaningTimeSlot,
 } from '@/lib/cleaning';
+import { STAFF_ROLE_CLEANER } from '@/lib/staffRoles';
+import { labelStaffRole } from '@/i18n/labels';
 import {
   AdminInlineAlert,
   AdminPrimaryButton,
@@ -43,6 +45,8 @@ type PropertyOption = ApartmentOption;
 
 type PanelTab = 'available' | 'mine' | 'orders' | 'new';
 
+type CleaningAssignee = { id: number; name: string; role: string };
+
 export function AdminCleaning({
   supabase,
   properties,
@@ -64,6 +68,8 @@ export function AdminCleaning({
 
   const [panelTab, setPanelTab] = useState<PanelTab>(isCleanerOnly ? 'available' : 'orders');
   const [rows, setRows] = useState<CleaningOrderAdminRow[]>([]);
+  const [assignees, setAssignees] = useState<CleaningAssignee[]>([]);
+  const [assignDrafts, setAssignDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,9 +116,13 @@ export function AdminCleaning({
     setLoading(true);
     setError(null);
     try {
-      const { data, error: rpcErr } = await supabase.rpc('admin_list_cleaning_orders', {
+      const listPromise = supabase.rpc('admin_list_cleaning_orders', {
         p_limit: 100,
       });
+      const assigneesPromise = canCreateOrders
+        ? supabase.rpc('list_work_order_assignees')
+        : Promise.resolve({ data: null, error: null });
+      const [{ data, error: rpcErr }, asRes] = await Promise.all([listPromise, assigneesPromise]);
       if (rpcErr) {
         if (isMissingRelation(rpcErr, 'admin_list_cleaning_orders')) {
           setRows([]);
@@ -128,12 +138,23 @@ export function AdminCleaning({
           work_order_id: r.work_order_id != null ? String(r.work_order_id) : null,
         })),
       );
+      if (!asRes.error && asRes.data) {
+        const all = (asRes.data as CleaningAssignee[] | null) ?? [];
+        // Cleaning assign UI is cleaner-only — gardeners/engineers/admin do not belong here.
+        setAssignees(
+          all
+            .filter((s) => s.role === STAFF_ROLE_CLEANER)
+            .sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru')),
+        );
+      } else {
+        setAssignees([]);
+      }
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
     } finally {
       setLoading(false);
     }
-  }, [supabase, t]);
+  }, [canCreateOrders, supabase, t]);
 
   useEffect(() => {
     if (!canSee) return;
@@ -198,7 +219,38 @@ export function AdminCleaning({
       if (rpcErr) throw rpcErr;
       setSuccess(t('admin.cleanStatusUpdated'));
       await load();
-      setPanelTab('mine');
+      setPanelTab(isCleanerOnly ? 'mine' : 'orders');
+    } catch (err: unknown) {
+      setError(ownerVisibleError(err, t('admin.errGeneric')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAssign(id: string) {
+    const raw = assignDrafts[id] ?? '';
+    const staffId = Number(raw);
+    if (!Number.isFinite(staffId) || staffId <= 0) {
+      setError(t('admin.cleanAssignNeedStaff'));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const { error: rpcErr } = await supabase.rpc('admin_assign_cleaning_order' as never, {
+        p_order_id: id,
+        p_staff_id: staffId,
+        p_create_work_order: true,
+      } as never);
+      if (rpcErr) throw rpcErr;
+      setSuccess(t('admin.cleanAssignedOk'));
+      setAssignDrafts((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      await load();
     } catch (err: unknown) {
       setError(ownerVisibleError(err, t('admin.errGeneric')));
     } finally {
@@ -498,16 +550,51 @@ export function AdminCleaning({
                           />
                         </td>
                         <td className={adminTableCellClass}>
-                          <div className="flex flex-wrap gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             {inPool &&
                             (row.status === 'pending' || row.status === 'confirmed') ? (
-                              <AdminPrimaryButton
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void handleClaim(row.id)}
-                              >
-                                {t('admin.cleanClaim')}
-                              </AdminPrimaryButton>
+                              <>
+                                <AdminPrimaryButton
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleClaim(row.id)}
+                                >
+                                  {t('admin.cleanClaim')}
+                                </AdminPrimaryButton>
+                                {canCreateOrders && assignees.length > 0 ? (
+                                  <div className="flex min-w-[12rem] flex-wrap items-center gap-2">
+                                    <label className="sr-only" htmlFor={`clean-assign-${row.id}`}>
+                                      {t('admin.cleanAssignPick')}
+                                    </label>
+                                    <select
+                                      id={`clean-assign-${row.id}`}
+                                      className={`${adminFieldClass} min-w-[10rem]`}
+                                      value={assignDrafts[row.id] ?? ''}
+                                      disabled={busy}
+                                      onChange={(e) =>
+                                        setAssignDrafts((prev) => ({
+                                          ...prev,
+                                          [row.id]: e.target.value,
+                                        }))
+                                      }
+                                    >
+                                      <option value="">{t('admin.cleanAssignPick')}</option>
+                                      {assignees.map((s) => (
+                                        <option key={s.id} value={String(s.id)}>
+                                          {s.name?.trim() || labelStaffRole(s.role, t)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <AdminSecondaryButton
+                                      type="button"
+                                      disabled={busy || !(assignDrafts[row.id] ?? '')}
+                                      onClick={() => void handleAssign(row.id)}
+                                    >
+                                      {t('admin.cleanAssign')}
+                                    </AdminSecondaryButton>
+                                  </div>
+                                ) : null}
+                              </>
                             ) : null}
                             {canOperate && row.status === 'pending' ? (
                               <>

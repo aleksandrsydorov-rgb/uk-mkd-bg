@@ -300,9 +300,7 @@ export function AdminElectricityReadingsRegister({
                   <th className={hdrClass}>{t('admin.waterReadingsColDate')}</th>
                   <th className={hdrClass}>{t('admin.waterReadingsColWho')}</th>
                   {canSubmit ? (
-                    <th className={hdrClass}>
-                      <span className="sr-only">{t('admin.waterReadingsSubmit')}</span>
-                    </th>
+                    <th className={hdrClass}>{t('admin.colActions')}</th>
                   ) : null}
                 </tr>
               </thead>

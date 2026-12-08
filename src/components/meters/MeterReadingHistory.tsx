@@ -1,11 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { useI18n } from '@/i18n/I18nProvider';
 import { formatOwnerDate } from '@/lib/ownerFormat';
 import { formatKwh, formatM3 } from '@/lib/utilities';
+import type { Database } from '@/lib/database.types';
 import {
   filterHistoryByPeriod,
+  presentMeterReadingSourceLabel,
   sortHistoryNewestFirst,
   type MeterReadingHistoryEntry,
 } from '@/lib/meterReadingHistory';
@@ -39,16 +42,6 @@ function statusTone(
   if (status === 'accepted') return 'success';
   if (status === 'rejected') return 'danger';
   return 'neutral';
-}
-
-function sourceLabel(
-  source: MeterReadingHistoryEntry['source'],
-  t: (k: string) => string,
-): string {
-  if (source === 'owner') return t('admin.meterHistSourceOwner');
-  if (source === 'staff') return t('admin.meterHistSourceStaff');
-  if (source === 'system') return t('admin.meterHistSourceInitial');
-  return '—';
 }
 
 function formatConsumption(
@@ -86,6 +79,9 @@ export function MeterReadingHistory({
   embedded = false,
   /** Use admin table shell/tokens (admin history popup). */
   adminTable = false,
+  /** Resolve staff card names for «Источник». */
+  supabase,
+  staffNameByEmail: staffNameByEmailProp,
 }: {
   entries: MeterReadingHistoryEntry[];
   utility: 'water' | 'electricity';
@@ -99,10 +95,13 @@ export function MeterReadingHistory({
   periodTo?: string;
   embedded?: boolean;
   adminTable?: boolean;
+  supabase?: SupabaseClient<Database>;
+  staffNameByEmail?: ReadonlyMap<string, string> | Readonly<Record<string, string>>;
 }) {
   const { t, locale } = useI18n();
   const [from, setFrom] = useState(periodFrom ?? '');
   const [to, setTo] = useState(periodTo ?? '');
+  const [fetchedNames, setFetchedNames] = useState<Record<string, string>>({});
   const unit = utility === 'water' ? t('account.m3') : t('account.kwh');
 
   useEffect(() => {
@@ -111,6 +110,68 @@ export function MeterReadingHistory({
   useEffect(() => {
     if (periodTo !== undefined) setTo(periodTo);
   }, [periodTo]);
+
+  const staffEmailsKey = useMemo(() => {
+    const emails = new Set<string>();
+    for (const e of entries) {
+      if (e.source !== 'staff') continue;
+      const email = e.submittedBy?.trim().toLowerCase();
+      if (email) emails.add(email);
+    }
+    return [...emails].sort().join('\0');
+  }, [entries]);
+
+  useEffect(() => {
+    if (!supabase || !staffEmailsKey) {
+      setFetchedNames({});
+      return;
+    }
+    const emails = staffEmailsKey.split('\0').filter(Boolean);
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await supabase.rpc('lookup_staff_display_names', {
+        p_emails: emails,
+      });
+      if (cancelled) return;
+      if (error || !Array.isArray(data)) {
+        setFetchedNames({});
+        return;
+      }
+      const next: Record<string, string> = {};
+      for (const row of data as Array<{ email?: string | null; name?: string | null }>) {
+        const email = String(row.email ?? '')
+          .trim()
+          .toLowerCase();
+        const name = String(row.name ?? '').trim();
+        if (email && name) next[email] = name;
+      }
+      setFetchedNames(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase, staffEmailsKey]);
+
+  const staffNameByEmail = useMemo(() => {
+    const map = new Map<string, string>();
+    if (staffNameByEmailProp) {
+      if (staffNameByEmailProp instanceof Map) {
+        for (const [k, v] of staffNameByEmailProp) {
+          const email = String(k).trim().toLowerCase();
+          if (email && v?.trim()) map.set(email, v.trim());
+        }
+      } else {
+        for (const [k, v] of Object.entries(staffNameByEmailProp)) {
+          const email = String(k).trim().toLowerCase();
+          if (email && v?.trim()) map.set(email, v.trim());
+        }
+      }
+    }
+    for (const [email, name] of Object.entries(fetchedNames)) {
+      if (!map.has(email)) map.set(email, name);
+    }
+    return map;
+  }, [staffNameByEmailProp, fetchedNames]);
 
   const visible = useMemo(
     () => sortHistoryNewestFirst(filterHistoryByPeriod(entries, from, to)),
@@ -192,7 +253,9 @@ export function MeterReadingHistory({
                         </td>
                       </>
                     )}
-                    <td className={tdClass}>{sourceLabel(entry.source, t)}</td>
+                    <td className={tdClass}>
+                      {presentMeterReadingSourceLabel(entry, t, staffNameByEmail)}
+                    </td>
                     <td className={tdClass}>
                       <StatusBadge label={statusLabel(entry.status, t)} tone={statusTone(entry.status)} />
                     </td>
@@ -325,7 +388,7 @@ export function MeterReadingHistory({
                   )}
                   <div className="flex justify-between gap-2">
                     <dt>{t('admin.meterHistSource')}</dt>
-                    <dd>{sourceLabel(entry.source, t)}</dd>
+                    <dd>{presentMeterReadingSourceLabel(entry, t, staffNameByEmail)}</dd>
                   </div>
                   {entry.meterNumber ? (
                     <div className="flex justify-between gap-2">

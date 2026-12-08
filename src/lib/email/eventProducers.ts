@@ -229,6 +229,37 @@ export async function notifyAdminsExpenseApproved(
   return { attempted: data.length, queued, suppressed };
 }
 
+/**
+ * Expense returned for revision — notify the staff member who submitted it.
+ */
+export async function notifyExpenseReturnedToCreator(
+  supabase: Sb,
+  args: {
+    expenseId: number;
+    toEmail: string;
+    reviewNote?: string | null;
+    locale?: EmailTemplateLocale | string | null;
+  },
+): Promise<ProducerResult> {
+  const email = normalizeEmail(args.toEmail);
+  if (!email) return { attempted: 0, queued: 0, suppressed: 0 };
+  const note = String(args.reviewNote ?? '').trim().slice(0, 500);
+  const ok = await enqueueSystemEvent(supabase, {
+    eventKey: 'uk_expense_returned',
+    toEmail: email,
+    entityId: `expense_returned:${args.expenseId}:${email}`,
+    locale: args.locale,
+    payload: {
+      expense_id: args.expenseId,
+      event_kind: 'returned',
+      review_note: note || null,
+      cabinet_path: '/admin?section=%D0%BC%D0%BE%D0%B8_%D1%80%D0%B0%D1%81%D1%85%D0%BE%D0%B4%D1%8B',
+      link: '/admin?section=%D0%BC%D0%BE%D0%B8_%D1%80%D0%B0%D1%81%D1%85%D0%BE%D0%B4%D1%8B',
+    },
+  });
+  return { attempted: 1, queued: ok ? 1 : 0, suppressed: ok ? 0 : 1 };
+}
+
 /** 15-minute aggregation bucket for ticket chat (one logical email per recipient/window). */
 export function ticketChatAggregationBucket(nowMs: number = Date.now()): number {
   return Math.floor(nowMs / (15 * 60 * 1000));

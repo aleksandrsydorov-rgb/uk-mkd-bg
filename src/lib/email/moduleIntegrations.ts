@@ -51,9 +51,10 @@ export const EMAIL_MODULE_INTEGRATIONS: readonly EmailModuleIntegration[] = [
     moduleKey: 'uk_budget_expenses',
     label: 'UK Budget and Expenses',
     status: 'PASS',
-    events: ['uk_expense_approved'],
-    templates: ['uk_expense_approved'],
-    notes: 'Digest-eligible admin notice on expense approve. Not a debt reminder.',
+    events: ['uk_expense_approved', 'uk_expense_returned'],
+    templates: ['uk_expense_approved', 'uk_expense_returned'],
+    notes:
+      'Admin approve digest + creator notice on return for revision. Not a debt reminder.',
   },
   {
     moduleKey: 'internet',

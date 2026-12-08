@@ -162,3 +162,9 @@ export function securityStatusTone(status: string): 'warning' | 'info' | 'succes
   if (status === 'done' || status === 'handed_over') return 'success';
   return 'neutral';
 }
+
+/** Open queue for admin/guard attention (not finished / cancelled / expired). */
+export function isOpenSecurityRequestStatus(status: string | null | undefined) {
+  const s = String(status ?? '').trim();
+  return s === 'pending' || s === 'seen' || s === 'at_post' || s === 'accepted';
+}

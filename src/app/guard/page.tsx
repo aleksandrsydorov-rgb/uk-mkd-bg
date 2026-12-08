@@ -409,7 +409,7 @@ function GuardCabinetInner() {
       return;
     }
     clearGuardClientState();
-    redirectAfterVerifiedLogout('/');
+    redirectAfterVerifiedLogout();
   }
 
   useEffect(() => {
@@ -419,14 +419,14 @@ function GuardCabinetInner() {
       if (event === 'SIGNED_OUT') {
         clearGuardClientState();
         if (typeof window !== 'undefined' && window.location.pathname.startsWith('/guard')) {
-          redirectAfterVerifiedLogout('/');
+          redirectAfterVerifiedLogout();
         }
       }
     });
     const unsubBroadcast = subscribeAuthLogoutBroadcast(() => {
       clearGuardClientState();
       if (typeof window !== 'undefined' && window.location.pathname.startsWith('/guard')) {
-        redirectAfterVerifiedLogout('/');
+        redirectAfterVerifiedLogout();
       }
     });
     return () => {

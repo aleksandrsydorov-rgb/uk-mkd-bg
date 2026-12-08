@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
-import { readServerPublicConfig } from '@/lib/runtimePublicConfig';
+import {
+  adaptPublicConfigForRequestHost,
+  readServerPublicConfig,
+} from '@/lib/runtimePublicConfig';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -8,8 +11,13 @@ export const runtime = 'nodejs';
  * Public-only complex config for operators / diagnostics.
  * Never includes service_role, DB password, or mail secrets.
  */
-export async function GET() {
-  const cfg = readServerPublicConfig();
+export async function GET(request: Request) {
+  const reqHost = request.headers.get('x-forwarded-host') || request.headers.get('host');
+  const cfg = adaptPublicConfigForRequestHost(
+    readServerPublicConfig(),
+    reqHost,
+    request.headers.get('x-forwarded-proto'),
+  );
   if (!cfg.supabaseUrl || !cfg.anonKey) {
     return NextResponse.json(
       {

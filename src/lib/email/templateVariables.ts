@@ -66,6 +66,7 @@ const BY_TEMPLATE: Record<string, TemplateVarId[]> = {
   meters_reading_accepted: ['complex', 'apartment', 'period', 'link'],
   meters_payment_recorded: ['complex', 'apartment', 'amount', 'period', 'link'],
   uk_expense_approved: ['complex', 'link'],
+  uk_expense_returned: ['complex', 'link', 'event_kind'],
   internet_subscription_changed: ['complex', 'apartment', 'link'],
   residence_status_changed: ['complex', 'apartment', 'link'],
   cleaning_schedule_updated: ['complex', 'preferred_date', 'time_slot', 'schedule_hint', 'link'],

@@ -149,3 +149,47 @@ export function internetStatusMessageKey(status: string): string {
   if (status === 'pending_disable') return 'admin.internetStatusPendingDisable';
   return 'admin.internetStatusInactive';
 }
+
+/** Add N calendar days to YYYY-MM-DD (UTC noon to avoid DST edge). */
+export function addIsoDays(isoDate: string, days: number): string | null {
+  const raw = String(isoDate ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || !Number.isFinite(days)) return null;
+  const dt = new Date(`${raw}T12:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return null;
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Paid-through for display: max(paid periods, opening) plus live pause while
+ * billing_paused_on is set (service off but prepaid remaining).
+ */
+export function internetPaidThroughEffectiveClient(args: {
+  periodEnds: Array<string | null | undefined>;
+  openingPaidThrough?: string | null;
+  billingPausedOn?: string | null;
+  onDate: string;
+}): string | null {
+  let max: string | null = null;
+  for (const cand of [...args.periodEnds, args.openingPaidThrough]) {
+    const v = String(cand ?? '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v) && (!max || v > max)) max = v;
+  }
+  if (!max) return null;
+  const pausedOn = String(args.billingPausedOn ?? '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(pausedOn) && args.onDate > pausedOn) {
+    const a = Date.UTC(
+      Number(pausedOn.slice(0, 4)),
+      Number(pausedOn.slice(5, 7)) - 1,
+      Number(pausedOn.slice(8, 10)),
+    );
+    const b = Date.UTC(
+      Number(args.onDate.slice(0, 4)),
+      Number(args.onDate.slice(5, 7)) - 1,
+      Number(args.onDate.slice(8, 10)),
+    );
+    const extra = Math.round((b - a) / 86_400_000);
+    return addIsoDays(max, extra) ?? max;
+  }
+  return max;
+}

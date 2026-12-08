@@ -5,6 +5,7 @@ import { buildCleanerNavGroups, type AdminNavFlags } from '@/lib/adminNav';
 const baseFlags: AdminNavFlags = {
   isComplexAdmin: false,
   showMyTasks: true,
+  showAvailableRequests: true,
   showInventoryStaff: false,
   showApartments: false,
   showBook: false,

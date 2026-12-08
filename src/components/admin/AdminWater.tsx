@@ -2156,6 +2156,7 @@ export function AdminWater({
                   periodTo={historyPeriodTo}
                   embedded
                   adminTable
+                  supabase={supabase}
                   rowActions={(entry) => {
                     const row = readings.find((r) => String(r.id) === entry.actionKey);
                     if (!row) return null;

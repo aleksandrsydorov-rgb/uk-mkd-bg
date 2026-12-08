@@ -11,13 +11,17 @@ import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import {
   INTERNET_BILLING_METHODS,
   canConfirmInternetPeriod,
+  canSeeInternetAdmin,
   internetBillingMethodLabelKey,
+  internetPaidThroughEffectiveClient,
   internetStatusMessageKey,
   type InternetBillingMethod,
   type InternetPeriodQuote,
   type InternetSubscription,
 } from '@/lib/internet';
+import { sofiaTodayIsoDate } from '@/lib/tariffs';
 import { formatEur } from '@/lib/utilities';
+import { Cable, Power, PowerOff } from 'lucide-react';
 import { compareApartmentNumbers } from '@/lib/supportFeeRegister';
 import { compareSectionCodes, formatSectionBlock, listSectionsFromProperties } from '@/lib/utilityModuleRegister';
 import { listBlocksFromProperties } from '@/lib/waterMetersRegister';
@@ -36,7 +40,6 @@ import { AdminUtilityRegisterFiltersBar } from '@/components/admin/AdminUtilityR
 import { WorkplaceCardShell } from '@/components/ui/WorkplaceCardShell';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
-import { Cable, PowerOff } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
 
 type PropertyOption = {
@@ -56,6 +59,8 @@ type ConnRow = {
   status: string;
   periodStart: string | null;
   periodEnd: string | null;
+  /** Effective paid-through (incl. live pause extension). */
+  paidThrough: string | null;
   /** Linked enable/disable WO still open or in progress. */
   openTaskStatus: string | null;
 };
@@ -89,6 +94,7 @@ export function AdminInternetConnectionsWorkplace({
   const { confirm, dialog } = useAppConfirm(t('common.close'));
   const fieldClass = adminFieldClass;
   const canConfirmPeriod = canConfirmInternetPeriod(staffRole, staffActive);
+  const canAdminToggle = canSeeInternetAdmin(staffRole) && staffActive === true;
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   const savedScroll = useRef(0);
 
@@ -108,6 +114,7 @@ export function AdminInternetConnectionsWorkplace({
   const [openingConnDate, setOpeningConnDate] = useState('');
   const [openingConfirmBusy, setOpeningConfirmBusy] = useState(false);
   const [debtBusy, setDebtBusy] = useState(false);
+  const [toggleBusy, setToggleBusy] = useState(false);
   const [periodStart, setPeriodStart] = useState('');
   const [periodEnd, setPeriodEnd] = useState('');
   const [periodMethod, setPeriodMethod] = useState<InternetBillingMethod>('package_plus_days');
@@ -116,21 +123,58 @@ export function AdminInternetConnectionsWorkplace({
   const [periodConfirmBusy, setPeriodConfirmBusy] = useState(false);
   const periodKeyRef = useRef(crypto.randomUUID());
   const [detailLoading, setDetailLoading] = useState(false);
+  const [paidThroughMax, setPaidThroughMax] = useState<string | null>(null);
 
   const loadRegister = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const { data, error: qErr } = await supabase
+    const today = sofiaTodayIsoDate();
+    type SubRow = {
+      property_id: number;
+      status: string;
+      period_start: string | null;
+      period_end: string | null;
+      opening_paid_through: string | null;
+      billing_paused_on?: string | null;
+      enable_work_order_id: string | null;
+      disable_work_order_id: string | null;
+    };
+    let subRes = await supabase
       .from('internet_subscriptions')
       .select(
-        'property_id, status, period_start, period_end, enable_work_order_id, disable_work_order_id',
+        'property_id, status, period_start, period_end, opening_paid_through, billing_paused_on, enable_work_order_id, disable_work_order_id',
       )
       .limit(8000);
-    if (qErr && !isMissingRelation(qErr, 'internet_subscriptions')) {
+    if (subRes.error && /billing_paused_on/i.test(String(subRes.error.message ?? ''))) {
+      subRes = (await supabase
+        .from('internet_subscriptions')
+        .select(
+          'property_id, status, period_start, period_end, opening_paid_through, enable_work_order_id, disable_work_order_id',
+        )
+        .limit(8000)) as typeof subRes;
+    }
+    const subRows = (subRes.data as SubRow[] | null) ?? null;
+    const periodsRes = await supabase
+      .from('internet_paid_periods')
+      .select('property_id, period_end')
+      .limit(20000);
+    if (subRes.error && !isMissingRelation(subRes.error, 'internet_subscriptions')) {
       setLoading(false);
-      setError(toUserFacingMessage(qErr, t, { context: 'load', fallback: t('common.errLoad') }));
+      setError(toUserFacingMessage(subRes.error, t, { context: 'load', fallback: t('common.errLoad') }));
       setRows([]);
       return;
+    }
+    const data = subRows;
+    const paidEndsByProp = new Map<number, string[]>();
+    if (!periodsRes.error && Array.isArray(periodsRes.data)) {
+      for (const row of periodsRes.data) {
+        const pid = Number((row as { property_id?: number }).property_id);
+        const end = String((row as { period_end?: string | null }).period_end ?? '').trim();
+        if (!Number.isFinite(pid) || !end) continue;
+        const list = paidEndsByProp.get(pid) ?? [];
+        list.push(end);
+        paidEndsByProp.set(pid, list);
+      }
     }
     const woIds = new Set<string>();
     for (const s of data ?? []) {
@@ -159,20 +203,35 @@ export function AdminInternetConnectionsWorkplace({
         status: string;
         period_start: string | null;
         period_end: string | null;
+        paidThrough: string | null;
         openTaskStatus: string | null;
       }
     >();
     for (const s of data ?? []) {
+      const pid = Number(s.property_id);
       const enableId = s.enable_work_order_id != null ? String(s.enable_work_order_id) : '';
       const disableId = s.disable_work_order_id != null ? String(s.disable_work_order_id) : '';
       const openTaskStatus =
         (enableId && openByWoId.get(enableId)) ||
         (disableId && openByWoId.get(disableId)) ||
         null;
-      byProp.set(Number(s.property_id), {
+      const openingPaid = String(
+        (s as { opening_paid_through?: string | null }).opening_paid_through ?? '',
+      ).trim();
+      const pausedOn = String(
+        (s as { billing_paused_on?: string | null }).billing_paused_on ?? '',
+      ).trim();
+      const paidThrough = internetPaidThroughEffectiveClient({
+        periodEnds: [...(paidEndsByProp.get(pid) ?? []), s.period_end ?? null],
+        openingPaidThrough: openingPaid || null,
+        billingPausedOn: pausedOn || null,
+        onDate: today,
+      });
+      byProp.set(pid, {
         status: String(s.status ?? 'inactive'),
         period_start: s.period_start ?? null,
         period_end: s.period_end ?? null,
+        paidThrough,
         openTaskStatus,
       });
     }
@@ -187,6 +246,7 @@ export function AdminInternetConnectionsWorkplace({
         status: sub?.status ?? 'none',
         periodStart: sub?.period_start ?? null,
         periodEnd: sub?.period_end ?? null,
+        paidThrough: sub?.paidThrough ?? null,
         openTaskStatus: sub?.openTaskStatus ?? null,
       };
     });
@@ -204,14 +264,18 @@ export function AdminInternetConnectionsWorkplace({
     void loadRegister();
   }, [loadRegister]);
 
-  const loadDetail = useCallback(async () => {
+  async function loadDetail() {
     if (!shellId) {
       setSubscription(null);
       setOpeningPending(false);
+      setPaidThroughMax(null);
+      setPeriodStart('');
+      setPeriodEnd('');
+      setPeriodQuote(null);
       return;
     }
     setDetailLoading(true);
-    const [subRes, pendingRes] = await Promise.all([
+    const [subRes, pendingRes, periodsRes] = await Promise.all([
       supabase.from('internet_subscriptions').select('*').eq('property_id', shellId).maybeSingle(),
       supabase
         .from('utility_opening_pending' as never)
@@ -220,6 +284,12 @@ export function AdminInternetConnectionsWorkplace({
         .eq('utility', 'internet')
         .eq('status', 'needs_initial')
         .limit(1),
+      supabase
+        .from('internet_paid_periods')
+        .select('period_start, period_end')
+        .eq('property_id', shellId)
+        .order('period_end', { ascending: false })
+        .limit(40),
     ]);
     setDetailLoading(false);
     if (subRes.error && !isMissingRelation(subRes.error, 'internet_subscriptions')) {
@@ -229,11 +299,53 @@ export function AdminInternetConnectionsWorkplace({
       setSubscription((subRes.data as InternetSubscription | null) ?? null);
     }
     setOpeningPending(Array.isArray(pendingRes.data) && pendingRes.data.length > 0);
-  }, [shellId, supabase, t]);
+
+    const sub = (subRes.data as (InternetSubscription & {
+      opening_paid_through?: string | null;
+      billing_paused_on?: string | null;
+    }) | null) ?? null;
+    const periodEnds: string[] = [];
+    if (!periodsRes.error && Array.isArray(periodsRes.data)) {
+      for (const row of periodsRes.data) {
+        const end = String((row as { period_end?: string | null }).period_end ?? '').trim();
+        if (end) periodEnds.push(end);
+      }
+    }
+    if (sub?.period_end) periodEnds.push(String(sub.period_end));
+    const paidEffective = internetPaidThroughEffectiveClient({
+      periodEnds,
+      openingPaidThrough: sub?.opening_paid_through ?? null,
+      billingPausedOn: sub?.billing_paused_on ?? null,
+      onDate: sofiaTodayIsoDate(),
+    });
+    setPaidThroughMax(paidEffective);
+
+    // Prefill form: reuse existing paid window for re-enable, else suggest extension start.
+    const subStart = String(sub?.period_start ?? '').trim();
+    const subEnd = String(sub?.period_end ?? '').trim();
+    if (subStart && subEnd) {
+      setPeriodStart(subStart);
+      setPeriodEnd(subEnd);
+    } else if (paidEffective) {
+      const next = new Date(`${paidEffective}T12:00:00`);
+      next.setDate(next.getDate() + 1);
+      const y = next.getFullYear();
+      const m = String(next.getMonth() + 1).padStart(2, '0');
+      const d = String(next.getDate()).padStart(2, '0');
+      setPeriodStart(`${y}-${m}-${d}`);
+      setPeriodEnd('');
+    } else {
+      setPeriodStart('');
+      setPeriodEnd('');
+    }
+    setPeriodQuote(null);
+  }
 
   useEffect(() => {
     void loadDetail();
-  }, [loadDetail]);
+    // Intentionally tied to shell selection / client / locale, not function identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadDetail reads shellId/supabase/t
+  }, [shellId, supabase, t]);
 
   const sections = useMemo(() => listSectionsFromProperties(properties), [properties]);
   const blocks = useMemo(() => listBlocksFromProperties(properties, section), [properties, section]);
@@ -319,6 +431,63 @@ export function AdminInternetConnectionsWorkplace({
     await Promise.all([loadDetail(), loadRegister()]);
   }
 
+  async function handleAdminDisable() {
+    if (!shellId || !canAdminToggle) return;
+    const ok = await confirm({
+      title: t('common.confirmAction'),
+      description: t('admin.internetAdminDisableConfirm'),
+      confirmLabel: t('common.yes'),
+      cancelLabel: t('common.cancel'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setToggleBusy(true);
+    setError(null);
+    const { error: rpcErr } = await supabase.rpc('admin_request_internet_disable', {
+      p_property_id: shellId,
+    });
+    setToggleBusy(false);
+    if (rpcErr) {
+      const raw = String((rpcErr as { message?: string }).message ?? '');
+      if (/could not find|schema cache|admin_request_internet_disable/i.test(raw) && /not find|PGRST/i.test(raw)) {
+        setError(t('admin.engineerInternetRpcMissing'));
+      } else {
+        setError(toUserFacingMessage(rpcErr, t, { fallback: t('admin.errGeneric') }));
+      }
+      return;
+    }
+    setSuccess(t('admin.internetAdminDisableOk'));
+    await Promise.all([loadDetail(), loadRegister()]);
+  }
+
+  async function handleAdminEnable() {
+    if (!shellId || !canAdminToggle) return;
+    const ok = await confirm({
+      title: t('common.confirmAction'),
+      description: t('admin.internetAdminEnableConfirm'),
+      confirmLabel: t('common.yes'),
+      cancelLabel: t('common.cancel'),
+    });
+    if (!ok) return;
+    setToggleBusy(true);
+    setError(null);
+    const { error: rpcErr } = await supabase.rpc('admin_request_internet_enable', {
+      p_property_id: shellId,
+    });
+    setToggleBusy(false);
+    if (rpcErr) {
+      const raw = String((rpcErr as { message?: string }).message ?? '');
+      if (/could not find|schema cache|admin_request_internet_enable/i.test(raw)) {
+        setError(t('admin.engineerInternetRpcMissing'));
+      } else {
+        setError(toUserFacingMessage(rpcErr, t, { fallback: t('admin.errGeneric') }));
+      }
+      return;
+    }
+    setSuccess(t('admin.internetAdminEnableOk'));
+    await Promise.all([loadDetail(), loadRegister()]);
+  }
+
   async function handlePeriodQuote() {
     if (!shellId || !periodStart || !periodEnd || periodQuoteBusy) return;
     setPeriodQuoteBusy(true);
@@ -351,6 +520,14 @@ export function AdminInternetConnectionsWorkplace({
     });
     setPeriodConfirmBusy(false);
     if (rpcErr) {
+      const raw = String((rpcErr as { message?: string }).message ?? '');
+      const nextFree = raw.match(/next free start is (\d{4}-\d{2}-\d{2})/i);
+      if (nextFree) {
+        setError(t('admin.errInternetPeriodOverlapNext', { date: nextFree[1] }));
+        setPeriodStart(nextFree[1]);
+        setPeriodQuote(null);
+        return;
+      }
       setError(toUserFacingMessage(rpcErr, t, { context: 'finance', fallback: t('common.errFinance') }));
       return;
     }
@@ -431,7 +608,7 @@ export function AdminInternetConnectionsWorkplace({
                   <th className={adminTableCellClass}>{t('form.colOwner')}</th>
                   <th className={`${adminTableCellClass} text-center`}>{t('admin.status')}</th>
                   <th className={`${adminTableCellClass} text-center`}>{t('account.internetPeriodFrom')}</th>
-                  <th className={`${adminTableCellClass} text-center`}>{t('account.internetPeriodTo')}</th>
+                  <th className={`${adminTableCellClass} text-center`}>{t('admin.aptInternetPaidThrough')}</th>
                   <th className={`${adminTableCellClass} text-center`}>
                     <span className="sr-only">{t('admin.internetConnectionsActions')}</span>
                   </th>
@@ -486,7 +663,7 @@ export function AdminInternetConnectionsWorkplace({
                       {row.periodStart ? formatOwnerDate(row.periodStart, locale) : '—'}
                     </td>
                     <td className={`${adminTableCellClass} text-center tabular-nums`}>
-                      {row.periodEnd ? formatOwnerDate(row.periodEnd, locale) : '—'}
+                      {row.paidThrough ? formatOwnerDate(row.paidThrough, locale) : '—'}
                     </td>
                     <td className={`${adminTableCellClass} text-center`} onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center justify-center gap-1">
@@ -524,6 +701,9 @@ export function AdminInternetConnectionsWorkplace({
                     {row.status === 'none'
                       ? t('admin.internetStatusNone')
                       : t(internetStatusMessageKey(row.status))}
+                    {row.paidThrough
+                      ? ` · ${t('admin.aptInternetPaidThrough')} ${formatOwnerDate(row.paidThrough, locale)}`
+                      : ''}
                     {row.openTaskStatus
                       ? ` · ${
                           row.openTaskStatus === 'in_progress'
@@ -609,19 +789,55 @@ export function AdminInternetConnectionsWorkplace({
                         {formatOwnerDate(subscription.period_start, locale)}
                       </p>
                     ) : null}
-                    {subscription.status === 'active' ? (
-                      <AdminPrimaryButton
-                        type="button"
-                        className="mt-2"
-                        disabled={debtBusy}
-                        onClick={() => void handleDebtDisconnect()}
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <PowerOff className="h-4 w-4" aria-hidden />
-                          {debtBusy ? t('common.saving') : t('admin.internetDebtDisconnect')}
+                    {paidThroughMax ? (
+                      <p>
+                        {t('admin.aptInternetPaidThrough')}:{' '}
+                        <span className="tabular-nums">
+                          {formatOwnerDate(paidThroughMax, locale)}
                         </span>
-                      </AdminPrimaryButton>
+                        {(subscription as { billing_paused_on?: string | null }).billing_paused_on
+                          ? ` · ${t('admin.internetPrepaidPausedHint')}`
+                          : ''}
+                      </p>
                     ) : null}
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {canAdminToggle && subscription.status === 'inactive' ? (
+                        <AdminPrimaryButton
+                          type="button"
+                          disabled={toggleBusy}
+                          onClick={() => void handleAdminEnable()}
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <Power className="h-4 w-4" aria-hidden />
+                            {toggleBusy ? t('common.saving') : t('admin.internetAdminEnable')}
+                          </span>
+                        </AdminPrimaryButton>
+                      ) : null}
+                      {canAdminToggle && subscription.status === 'active' ? (
+                        <AdminPrimaryButton
+                          type="button"
+                          disabled={toggleBusy}
+                          onClick={() => void handleAdminDisable()}
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <PowerOff className="h-4 w-4" aria-hidden />
+                            {toggleBusy ? t('common.saving') : t('admin.internetAdminDisable')}
+                          </span>
+                        </AdminPrimaryButton>
+                      ) : null}
+                      {subscription.status === 'active' ? (
+                        <AdminPrimaryButton
+                          type="button"
+                          disabled={debtBusy || toggleBusy}
+                          onClick={() => void handleDebtDisconnect()}
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <PowerOff className="h-4 w-4" aria-hidden />
+                            {debtBusy ? t('common.saving') : t('admin.internetDebtDisconnect')}
+                          </span>
+                        </AdminPrimaryButton>
+                      ) : null}
+                    </div>
                   </>
                 ) : (
                   <p className="text-muted">{t('admin.internetNoSub')}</p>
@@ -632,6 +848,14 @@ export function AdminInternetConnectionsWorkplace({
                 <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
                   {t('admin.internetPeriodTitle')}
                 </p>
+                {paidThroughMax ? (
+                  <p className="mt-2 text-xs text-secondary">
+                    {t('admin.internetPeriodExistingHint', {
+                      date: formatOwnerDate(paidThroughMax, locale),
+                    })}
+                  </p>
+                ) : null}
+                <p className="mt-1 text-xs text-muted">{t('admin.internetPeriodReuseHint')}</p>
                 <form onSubmit={handlePeriodConfirm} className="mt-3 space-y-3">
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="grid gap-1 text-sm text-secondary">

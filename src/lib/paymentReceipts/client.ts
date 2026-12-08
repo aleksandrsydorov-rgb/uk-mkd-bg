@@ -102,11 +102,53 @@ async function storagePathFor(
   return String(data);
 }
 
+type EnsurePdfResult = {
+  receipt: PaymentReceiptRow | null;
+  error: string | null;
+  missingUk?: string[];
+};
+
+/** Prefer same-origin Node ensure (stable SHA-256 on LAN HTTP). */
+async function ensurePaymentReceiptPdfViaApi(
+  receiptId: string,
+  opts?: { force?: boolean },
+): Promise<EnsurePdfResult | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const res = await fetch(`/api/payment-receipts/${encodeURIComponent(receiptId)}/ensure`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force: Boolean(opts?.force) }),
+    });
+    const json = (await res.json().catch(() => null)) as {
+      receipt?: PaymentReceiptRow | null;
+      error?: string | null;
+      missingUk?: string[];
+    } | null;
+    if (!json) return null;
+    // 401/403 → caller may retry client-side with the supabase session.
+    if (res.status === 401 || res.status === 403) return null;
+    return {
+      receipt: json.receipt ?? null,
+      error: json.error ?? (res.ok ? null : 'pdf_failed'),
+      missingUk: json.missingUk,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Render Bulgarian PDF, upload privately, finalize. Idempotent when already ready. */
 export async function ensurePaymentReceiptPdf(
   supabase: SupabaseClient,
   receiptId: string,
-): Promise<{ receipt: PaymentReceiptRow | null; error: string | null; missingUk?: string[] }> {
+  opts?: { force?: boolean },
+): Promise<EnsurePdfResult> {
+  const viaApi = await ensurePaymentReceiptPdfViaApi(receiptId, opts);
+  if (viaApi) return viaApi;
+
   const loaded = await getPaymentReceipt(supabase, receiptId);
   if (loaded.error || !loaded.receipt) {
     return { receipt: null, error: loaded.error ?? 'receipt_not_found' };
@@ -138,7 +180,7 @@ export async function ensurePaymentReceiptPdf(
     };
   }
 
-  if (receipt.status === 'ready' && receipt.storage_path) {
+  if (!opts?.force && receipt.status === 'ready' && receipt.storage_path) {
     return { receipt, error: null };
   }
 
@@ -203,7 +245,7 @@ export async function fetchPaymentReceiptPdfBlob(
   supabase: SupabaseClient,
   receipt: PaymentReceiptRow,
 ): Promise<{ blob: Blob | null; error: PaymentReceiptPdfFetchError | null }> {
-  if (receipt.status === 'pending_details' || receipt.status === 'pending_pdf') {
+  if (receipt.status === 'pending_details') {
     return { blob: null, error: 'forming' };
   }
 
@@ -217,27 +259,22 @@ export async function fetchPaymentReceiptPdfBlob(
     if (res.ok) {
       const blob = await res.blob();
       if (blob.size > 0) return { blob, error: null };
-      return { blob: null, error: 'file_missing' };
+    } else {
+      if (res.status === 401) return { blob: null, error: 'unauthorized' };
+      if (res.status === 403) return { blob: null, error: 'forbidden' };
+      // 404 / 409 (still forming) / 503 → try (re)build + storage download below.
     }
-    let code = 'pdf_unavailable';
-    try {
-      const body = (await res.json()) as { error?: string };
-      if (body?.error) code = body.error;
-    } catch {
-      /* non-JSON */
-    }
-    if (res.status === 401) return { blob: null, error: 'unauthorized' };
-    if (res.status === 403) return { blob: null, error: 'forbidden' };
-    if (res.status === 404) return { blob: null, error: code === 'file_missing' ? 'file_missing' : 'file_missing' };
-    if (res.status === 409) return { blob: null, error: 'forming' };
-    if (res.status === 503) return { blob: null, error: 'storage_unavailable' };
-    // Fall through to direct storage download for transient API issues.
   } catch {
-    // Network / API unavailable — try Storage API below.
+    // Network / API unavailable — try ensure + Storage below.
   }
 
   let row = receipt;
-  if (!(row.status === 'ready' || row.status === 'voided') || !row.storage_path) {
+  const needsBuild =
+    row.status === 'failed' ||
+    row.status === 'pending_pdf' ||
+    !(row.status === 'ready' || row.status === 'voided') ||
+    !row.storage_path;
+  if (needsBuild) {
     const ensured = await ensurePaymentReceiptPdf(supabase, receipt.id);
     if (ensured.error === 'uk_details_incomplete') {
       return { blob: null, error: 'forming' };
@@ -248,17 +285,33 @@ export async function fetchPaymentReceiptPdfBlob(
     row = ensured.receipt;
   }
 
-  const { data, error } = await supabase.storage
-    .from(PAYMENT_RECEIPTS_BUCKET)
-    .download(row.storage_path!);
-  if (error || !data) {
-    const msg = error?.message ?? 'pdf_unavailable';
-    if (/not found|404|object.*exist/i.test(msg)) {
-      return { blob: null, error: 'file_missing' };
+  // Ready-but-missing object: rebuild once (e.g. prior LAN subtle failure left a bad ready row).
+  const tryDownload = async (path: string) => {
+    const { data, error } = await supabase.storage.from(PAYMENT_RECEIPTS_BUCKET).download(path);
+    if (error || !data) {
+      const msg = error?.message ?? 'pdf_unavailable';
+      if (/not found|404|object.*exist/i.test(msg)) return { blob: null as Blob | null, missing: true };
+      return { blob: null as Blob | null, missing: false, err: 'storage_unavailable' as const };
     }
-    return { blob: null, error: 'storage_unavailable' };
+    return { blob: data, missing: false };
+  };
+
+  if (row.storage_path) {
+    const first = await tryDownload(row.storage_path);
+    if (first.blob) return { blob: first.blob, error: null };
+    if (!first.missing) return { blob: null, error: first.err ?? 'storage_unavailable' };
+    // Rebuild after missing object (force — ready rows otherwise short-circuit).
+    const ensured = await ensurePaymentReceiptPdf(supabase, receipt.id, { force: true });
+    if (ensured.error || !ensured.receipt?.storage_path) {
+      return { blob: null, error: ensured.error ?? 'file_missing' };
+    }
+    row = ensured.receipt;
+    const second = await tryDownload(row.storage_path!);
+    if (second.blob) return { blob: second.blob, error: null };
+    return { blob: null, error: second.missing ? 'file_missing' : second.err ?? 'storage_unavailable' };
   }
-  return { blob: data, error: null };
+
+  return { blob: null, error: 'file_missing' };
 }
 
 /** @deprecated Prefer fetchPaymentReceiptPdfBlob — signed URL + browser fetch is CORS-fragile. */

@@ -21,6 +21,31 @@ export type ApartmentFinanceSectionKey =
   | 'electricity'
   | 'internet';
 
+/** Admin shell `section=` for deep-link to that module's apartment history. */
+export type ApartmentFinanceAdminSection =
+  | 'такса'
+  | 'капремонт'
+  | 'вода'
+  | 'электроэнергия'
+  | 'интернет';
+
+export function adminSectionForFinanceKey(
+  key: ApartmentFinanceSectionKey,
+): ApartmentFinanceAdminSection {
+  switch (key) {
+    case 'support_fee':
+      return 'такса';
+    case 'capital':
+      return 'капремонт';
+    case 'water':
+      return 'вода';
+    case 'electricity':
+      return 'электроэнергия';
+    case 'internet':
+      return 'интернет';
+  }
+}
+
 export type ApartmentFinanceSectionRow = {
   key: ApartmentFinanceSectionKey;
   debt: ApartmentFinanceMoneyCell;

@@ -64,6 +64,8 @@ export type MyWorkOrderRow = {
   labor_cost_eur?: number | null;
   created_at: string;
   internet_action?: string | null;
+  /** Photo attached to the source owner request (if any). */
+  request_photo_url?: string | null;
 };
 
 export type WorkOrderMessageRow = {
@@ -88,6 +90,7 @@ export type ClaimableRequestRow = {
   property_id: number | null;
   apartment_number: string | null;
   created_at: string;
+  photo_url?: string | null;
 };
 
 export type RequestWorkOrderContext = {

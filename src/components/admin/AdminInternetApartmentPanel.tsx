@@ -19,7 +19,9 @@ import {
   parseUtilityBalanceRpcRow,
   type ApartmentFinanceMoneyCell,
 } from '@/lib/apartmentFinanceSummary';
-import { internetStatusMessageKey } from '@/lib/internet';
+import { internetPaidThroughEffectiveClient, internetStatusMessageKey } from '@/lib/internet';
+import { sofiaTodayIsoDate } from '@/lib/tariffs';
+import { formatOwnerDate } from '@/lib/ownerFormat';
 import {
   AdminInlineAlert,
   AdminPrimaryButton,
@@ -50,6 +52,7 @@ export function AdminInternetApartmentPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusLabel, setStatusLabel] = useState<string | null>(null);
+  const [paidThroughDate, setPaidThroughDate] = useState<string | null>(null);
   const [balance, setBalance] = useState<UtilityBalance | null>(null);
   const [balanceOk, setBalanceOk] = useState(false);
   const [historyKey, setHistoryKey] = useState(0);
@@ -57,12 +60,25 @@ export function AdminInternetApartmentPanel({
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const [subRes, balRes] = await Promise.all([
-      supabase
+    let subRes = await supabase
+      .from('internet_subscriptions')
+      .select('status, period_start, period_end, opening_paid_through, billing_paused_on')
+      .eq('property_id', propertyId)
+      .maybeSingle();
+    if (subRes.error && /billing_paused_on/i.test(String(subRes.error.message ?? ''))) {
+      subRes = await supabase
         .from('internet_subscriptions')
-        .select('status')
+        .select('status, period_start, period_end, opening_paid_through')
         .eq('property_id', propertyId)
-        .maybeSingle(),
+        .maybeSingle();
+    }
+    const [periodsRes, balRes] = await Promise.all([
+      supabase
+        .from('internet_paid_periods')
+        .select('period_start, period_end')
+        .eq('property_id', propertyId)
+        .order('period_end', { ascending: false })
+        .limit(40),
       supabase.rpc('get_internet_balance', { p_property_id: propertyId }),
     ]);
     setLoading(false);
@@ -70,10 +86,36 @@ export function AdminInternetApartmentPanel({
     if (subRes.error && !isMissingRelation(subRes.error, 'internet_subscriptions')) {
       setError(toUserFacingMessage(subRes.error, t, { context: 'load', fallback: t('common.errLoad') }));
       setStatusLabel(null);
+      setPaidThroughDate(null);
     } else if (!subRes.data) {
       setStatusLabel(null);
+      setPaidThroughDate(null);
     } else {
-      setStatusLabel(t(internetStatusMessageKey(String(subRes.data.status ?? 'inactive'))));
+      const sub = subRes.data as {
+        status?: string | null;
+        period_start?: string | null;
+        period_end?: string | null;
+        opening_paid_through?: string | null;
+        billing_paused_on?: string | null;
+      };
+      setStatusLabel(t(internetStatusMessageKey(String(sub.status ?? 'inactive'))));
+
+      const periodEnds: string[] = [];
+      if (!periodsRes.error && Array.isArray(periodsRes.data)) {
+        for (const row of periodsRes.data) {
+          const end = String((row as { period_end?: string | null }).period_end ?? '').trim();
+          if (end) periodEnds.push(end);
+        }
+      }
+      if (sub.period_end) periodEnds.push(String(sub.period_end));
+      setPaidThroughDate(
+        internetPaidThroughEffectiveClient({
+          periodEnds,
+          openingPaidThrough: sub.opening_paid_through ?? null,
+          billingPausedOn: sub.billing_paused_on ?? null,
+          onDate: sofiaTodayIsoDate(),
+        }),
+      );
     }
 
     if (balRes.error && !isMissingRelation(balRes.error, 'get_internet_balance')) {
@@ -108,6 +150,11 @@ export function AdminInternetApartmentPanel({
   const serviceValue = loading
     ? '…'
     : statusLabel ?? t('admin.aptInternetServiceNoData');
+  const paidThroughValue = loading
+    ? '…'
+    : paidThroughDate
+      ? formatOwnerDate(paidThroughDate, locale)
+      : '—';
 
   return (
     <div className="space-y-3">
@@ -130,6 +177,12 @@ export function AdminInternetApartmentPanel({
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border py-3 text-sm">
           <span className="text-secondary">{t('admin.aptInternetServiceState')}</span>
           <span className="min-w-0 font-medium text-foreground break-words">{serviceValue}</span>
+        </div>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border py-3 text-sm">
+          <span className="text-secondary">{t('admin.aptInternetPaidThrough')}</span>
+          <span className="min-w-0 font-medium tabular-nums text-foreground break-words">
+            {paidThroughValue}
+          </span>
         </div>
 
         <div className="grid gap-3 pt-3 sm:grid-cols-3">

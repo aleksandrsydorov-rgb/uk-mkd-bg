@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
-import { todayIsoDate, mapAdminRpcError } from '@/lib/utilities';
+import { todayIsoDate, mapAdminRpcError, formatKwh } from '@/lib/utilities';
 import { toUserFacingMessage } from '@/lib/userFacingError';
-import { mapSubmitElectricityError } from '@/lib/electricity';
+import { displayElectricityMeterNumber, mapSubmitElectricityError } from '@/lib/electricity';
 import {
   electricitySubmitMeterAmbiguous,
   type ElectricityReadingRegisterRow,
@@ -47,6 +47,7 @@ type MeterRow = {
   initial_night_reading?: number | null;
   billing_subject?: string | null;
   billing_subject_confirmed_at?: string | null;
+  replacement_reason?: string | null;
 };
 
 /**
@@ -93,6 +94,13 @@ export function AdminEngineerElectricityField({
   const [assignDay, setAssignDay] = useState('0');
   const [assignNight, setAssignNight] = useState('0');
   const [assignDate, setAssignDate] = useState(todayIsoDate());
+  const [showReplace, setShowReplace] = useState(false);
+  const [replaceNumber, setReplaceNumber] = useState('');
+  const [replaceDay, setReplaceDay] = useState('0');
+  const [replaceNight, setReplaceNight] = useState('0');
+  const [replaceDate, setReplaceDate] = useState(todayIsoDate());
+  const [replaceReason, setReplaceReason] = useState('');
+  const [retiredMeters, setRetiredMeters] = useState<MeterRow[]>([]);
   const [meterBusy, setMeterBusy] = useState(false);
   const [meterError, setMeterError] = useState<string | null>(null);
   const [meterNotice, setMeterNotice] = useState<string | null>(null);
@@ -114,6 +122,34 @@ export function AdminEngineerElectricityField({
   useEffect(() => {
     void loadMeters();
   }, [loadMeters, refreshSignal]);
+
+  const loadRetiredMeters = useCallback(
+    async (propertyIdForHistory: number) => {
+      const { data } = await supabase
+        .from('electricity_meters')
+        .select(
+          'id,property_id,meter_number,retired_at,installed_at,initial_day_reading,initial_night_reading,replacement_reason',
+        )
+        .eq('property_id', propertyIdForHistory)
+        .not('retired_at', 'is', null)
+        .order('retired_at', { ascending: false });
+      setRetiredMeters(
+        ((data as MeterRow[] | null) ?? []).map((m) => ({
+          ...m,
+          property_id: Number(m.property_id),
+        })),
+      );
+    },
+    [supabase],
+  );
+
+  useEffect(() => {
+    if (meterShellPropertyId == null) {
+      setRetiredMeters([]);
+      return;
+    }
+    void loadRetiredMeters(meterShellPropertyId);
+  }, [meterShellPropertyId, loadRetiredMeters, refreshSignal]);
 
   const submitMeters = useMemo(() => {
     if (propertyId === '') return [];
@@ -278,11 +314,18 @@ export function AdminEngineerElectricityField({
     setMeterShellPropertyId(null);
     setDetailMeterId(null);
     setShowAssign(false);
+    setShowReplace(false);
     setMeterError(null);
     setAssignNumber('');
     setAssignDay('0');
     setAssignNight('0');
     setAssignDate(todayIsoDate());
+    setReplaceNumber('');
+    setReplaceDay('0');
+    setReplaceNight('0');
+    setReplaceDate(todayIsoDate());
+    setReplaceReason('');
+    setRetiredMeters([]);
   }
 
   function openMeterDetail(row: ElectricityMeterRegisterRow, rowEl: HTMLElement | null) {
@@ -292,10 +335,16 @@ export function AdminEngineerElectricityField({
     setMeterShellPropertyId(row.propertyId);
     setDetailMeterId(row.meterId);
     setShowAssign(!row.meterId && canAssignMeter);
+    setShowReplace(false);
     setAssignNumber('');
     setAssignDay('0');
     setAssignNight('0');
     setAssignDate(todayIsoDate());
+    setReplaceNumber('');
+    setReplaceDay('0');
+    setReplaceNight('0');
+    setReplaceDate(todayIsoDate());
+    setReplaceReason('');
   }
 
   async function handleAssignMeter(e: React.FormEvent) {
@@ -333,6 +382,66 @@ export function AdminEngineerElectricityField({
       setAssignNight('0');
       setAssignDate(todayIsoDate());
       setMeterNotice(t('admin.okMeterAssigned'));
+      setRefreshSignal((n) => n + 1);
+      await loadMeters();
+      const { data: fresh } = await supabase
+        .from('electricity_meters')
+        .select('id')
+        .eq('property_id', meterShellPropertyId)
+        .is('retired_at', null)
+        .order('installed_at', { ascending: false })
+        .limit(1);
+      const newId = (fresh as Array<{ id: string }> | null)?.[0]?.id ?? null;
+      if (newId) setDetailMeterId(newId);
+    } catch (err: unknown) {
+      setMeterError(
+        err instanceof Error
+          ? err.message
+          : toUserFacingMessage(err, t, { fallback: t('admin.errGeneric') }),
+      );
+    } finally {
+      setMeterBusy(false);
+    }
+  }
+
+  async function handleReplaceMeter(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canAssignMeter || meterShellPropertyId == null || !detailMeter) return;
+    const number = replaceNumber.trim();
+    const reason = replaceReason.trim();
+    const dayN = Number(String(replaceDay).replace(',', '.'));
+    const nightN = Number(String(replaceNight).replace(',', '.'));
+    if (!number || !reason) {
+      setMeterError(t('admin.errReplaceFields'));
+      return;
+    }
+    if (!Number.isFinite(dayN) || !Number.isFinite(nightN) || dayN < 0 || nightN < 0) {
+      setMeterError(t('admin.errInitial'));
+      return;
+    }
+    if (replaceDate > todayIsoDate()) {
+      setMeterError(t('admin.errFutureDate'));
+      return;
+    }
+    setMeterBusy(true);
+    setMeterError(null);
+    try {
+      const { error } = await supabase.rpc('replace_electricity_meter', {
+        p_property_id: meterShellPropertyId,
+        p_new_meter_number: number,
+        p_initial_day_reading: Number(dayN.toFixed(3)),
+        p_initial_night_reading: Number(nightN.toFixed(3)),
+        p_installed_at: replaceDate,
+        p_replacement_reason: reason,
+      });
+      if (error) throw new Error(t(mapAdminRpcError(error.message)));
+      setShowReplace(false);
+      setReplaceNumber('');
+      setReplaceDay('0');
+      setReplaceNight('0');
+      setReplaceDate(todayIsoDate());
+      setReplaceReason('');
+      setMeterNotice(t('admin.okElectricityMeterReplaced'));
       setRefreshSignal((n) => n + 1);
       await loadMeters();
       const { data: fresh } = await supabase
@@ -462,14 +571,29 @@ export function AdminEngineerElectricityField({
                   }}
                 />
               ) : null}
-              {canAssignMeter && !detailMeter ? (
+              {canAssignMeter ? (
                 <div className="flex flex-wrap gap-2">
-                  <AdminPrimaryButton
-                    type="button"
-                    onClick={() => setShowAssign((v) => !v)}
-                  >
-                    {t('account.elAssignMeter')}
-                  </AdminPrimaryButton>
+                  {!detailMeter ? (
+                    <AdminPrimaryButton
+                      type="button"
+                      onClick={() => {
+                        setShowAssign((v) => !v);
+                        setShowReplace(false);
+                      }}
+                    >
+                      {t('account.elAssignMeter')}
+                    </AdminPrimaryButton>
+                  ) : (
+                    <AdminSecondaryButton
+                      type="button"
+                      onClick={() => {
+                        setShowReplace((v) => !v);
+                        setShowAssign(false);
+                      }}
+                    >
+                      {t('account.elReplaceMeter')}
+                    </AdminSecondaryButton>
+                  )}
                 </div>
               ) : null}
               {canAssignMeter && showAssign && !detailMeter ? (
@@ -519,6 +643,110 @@ export function AdminEngineerElectricityField({
                   </div>
                 </form>
               ) : null}
+              {canAssignMeter && showReplace && detailMeter ? (
+                <form
+                  onSubmit={(ev) => void handleReplaceMeter(ev)}
+                  className="grid gap-3 sm:grid-cols-2"
+                >
+                  <input
+                    className={adminFieldClass}
+                    placeholder={t('admin.newMeterNumber')}
+                    value={replaceNumber}
+                    onChange={(ev) => setReplaceNumber(ev.target.value)}
+                    required
+                  />
+                  <input
+                    className={adminFieldClass}
+                    type="date"
+                    max={todayIsoDate()}
+                    value={replaceDate}
+                    onChange={(ev) => setReplaceDate(ev.target.value)}
+                    required
+                  />
+                  <input
+                    className={adminFieldClass}
+                    type="number"
+                    min="0"
+                    step="0.001"
+                    placeholder={t('account.elInitialDay')}
+                    value={replaceDay}
+                    onChange={(ev) => setReplaceDay(ev.target.value)}
+                    required
+                  />
+                  <input
+                    className={adminFieldClass}
+                    type="number"
+                    min="0"
+                    step="0.001"
+                    placeholder={t('account.elInitialNight')}
+                    value={replaceNight}
+                    onChange={(ev) => setReplaceNight(ev.target.value)}
+                    required
+                  />
+                  <input
+                    className={`${adminFieldClass} sm:col-span-2`}
+                    placeholder={t('account.elReplaceReason')}
+                    value={replaceReason}
+                    onChange={(ev) => setReplaceReason(ev.target.value)}
+                    required
+                  />
+                  <div className="flex gap-2 sm:col-span-2">
+                    <AdminPrimaryButton type="submit" disabled={meterBusy}>
+                      {meterBusy ? t('common.saving') : t('common.save')}
+                    </AdminPrimaryButton>
+                    <AdminSecondaryButton type="button" onClick={() => setShowReplace(false)}>
+                      {t('common.cancel')}
+                    </AdminSecondaryButton>
+                  </div>
+                </form>
+              ) : null}
+              <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
+                {t('admin.utilMeterHistory')}
+              </p>
+              {retiredMeters.length === 0 ? (
+                <AdminEmptyState title={t('admin.utilNoMeterHistory')} />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[28rem] text-sm">
+                    <thead>
+                      <tr className="text-left text-xs text-muted">
+                        <th className="py-2 pr-3">{t('account.elMeterNumber')}</th>
+                        <th className="py-2 pr-3">{t('account.elInstalledAt')}</th>
+                        <th className="py-2 pr-3">{t('account.elInitialDay')}</th>
+                        <th className="py-2 pr-3">{t('account.elInitialNight')}</th>
+                        <th className="py-2 pr-3">{t('admin.date')}</th>
+                        <th className="py-2 pr-3">{t('admin.note')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {retiredMeters.map((row) => (
+                        <tr key={row.id} className="border-t border-border">
+                          <td className="py-2 pr-3 tabular-nums">
+                            {displayElectricityMeterNumber(row.meter_number)}
+                          </td>
+                          <td className="py-2 pr-3 tabular-nums">
+                            {row.installed_at
+                              ? formatOwnerDate(row.installed_at, locale)
+                              : '—'}
+                          </td>
+                          <td className="py-2 pr-3 tabular-nums">
+                            {formatKwh(Number(row.initial_day_reading), locale)}
+                          </td>
+                          <td className="py-2 pr-3 tabular-nums">
+                            {formatKwh(Number(row.initial_night_reading), locale)}
+                          </td>
+                          <td className="py-2 pr-3 tabular-nums">
+                            {row.retired_at ? formatOwnerDate(row.retired_at, locale) : '—'}
+                          </td>
+                          <td className="py-2 pr-3 text-secondary">
+                            {row.replacement_reason?.trim() || '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </WorkplaceCardShell>
         </div>

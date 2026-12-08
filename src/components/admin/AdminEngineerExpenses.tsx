@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -22,14 +22,13 @@ import {
   uploadPrivateFile,
 } from '@/lib/privateMedia';
 import {
-  AdminCard,
   AdminEmptyState,
   AdminInlineAlert,
   AdminPrimaryButton,
   AdminSecondaryButton,
   adminFieldClass,
-  adminFormPanelClass,
 } from '@/components/admin/AdminUi';
+import { AdminModal } from '@/components/admin/AdminModal';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { AppFilePicker } from '@/components/ui/AppFilePicker';
 import { ExpensePhotoStrip } from '@/components/ExpensePhotoStrip';
@@ -109,6 +108,7 @@ export function AdminEngineerExpenses({
   const [woRoleById, setWoRoleById] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [receiptFieldError, setReceiptFieldError] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(openFormOnMount || Boolean(initialWorkOrderId));
   /** True while the form was opened via «Добавить расход» on a task (keep return path). */
@@ -129,15 +129,25 @@ export function AdminEngineerExpenses({
   const [receiptAbsent, setReceiptAbsent] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [existingUrls, setExistingUrls] = useState<string[]>([]);
+  const errorAlertRef = useRef<HTMLDivElement | null>(null);
+  const receiptSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!error) return;
+    const target = receiptFieldError
+      ? receiptSectionRef.current ?? errorAlertRef.current
+      : errorAlertRef.current ?? receiptSectionRef.current;
+    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [error, receiptFieldError]);
 
   const categoryLabel = useCallback(
     (id: string | null) => {
       if (!id) return '—';
       const c = categories.find((x) => x.id === id);
-      if (!c) return id.slice(0, 8);
+      if (!c) return t('admin.valueUnknown');
       return budgetCategoryLabel(c, locale);
     },
-    [categories, locale],
+    [categories, locale, t],
   );
 
   const propertyLabel = useCallback(
@@ -314,6 +324,7 @@ export function AdminEngineerExpenses({
     setFiles([]);
     setExistingUrls([]);
     setError(null);
+    setReceiptFieldError(false);
     if (shouldReturn && wo && onReturnToTask) onReturnToTask(wo);
   }
 
@@ -334,6 +345,7 @@ export function AdminEngineerExpenses({
     setShowForm(true);
     setOk(null);
     setError(null);
+    setReceiptFieldError(false);
   }
 
   function canEngineerEdit(row: UkExpense) {
@@ -360,11 +372,13 @@ export function AdminEngineerExpenses({
     setFromTaskHandoff(false);
     setOk(null);
     setError(null);
+    setReceiptFieldError(false);
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setReceiptFieldError(false);
     setOk(null);
     const amt = Number(String(amount).replace(',', '.'));
     if (!title.trim() || !Number.isFinite(amt) || amt <= 0) {
@@ -392,6 +406,7 @@ export function AdminEngineerExpenses({
       receiptAbsent,
     });
     if (!receiptCheck.ok) {
+      setReceiptFieldError(true);
       setError(t(receiptCheck.errorKey, { n: String(MAX_EXPENSE_PHOTOS) }));
       return;
     }
@@ -459,6 +474,7 @@ export function AdminEngineerExpenses({
       } else if (/client expense requires apartment/i.test(msg)) {
         setError(t('admin.engExpNeedApartmentForClient'));
       } else if (/receipt required/i.test(msg)) {
+        setReceiptFieldError(true);
         setError(t('admin.expReceiptRequired'));
       } else if (/not editable|not returned|already published/i.test(msg)) {
         setError(t('admin.engExpNotEditable'));
@@ -481,53 +497,168 @@ export function AdminEngineerExpenses({
     return status || '—';
   }
 
+  const formTitle = editing
+    ? isExpenseReturned(editing)
+      ? t('admin.engExpEditReturned')
+      : t('admin.engExpEditPending')
+    : t('admin.engExpAdd');
+  const formSubmitLabel = busy
+    ? t('common.saving')
+    : editing
+      ? isExpenseReturned(editing)
+        ? t('admin.engExpResubmit')
+        : t('common.save')
+      : canReturnToTask
+        ? t('admin.engExpSaveAndBack')
+        : t('admin.woExpenseSubmit');
+
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="text-sm text-secondary">{t('admin.engExpLead')}</p>
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <AdminPrimaryButton type="button" onClick={startNew}>
           {t('admin.engExpAdd')}
         </AdminPrimaryButton>
       </div>
 
-      {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
       {ok ? <AdminInlineAlert tone="success">{ok}</AdminInlineAlert> : null}
+      {!showForm && error ? (
+        <div ref={errorAlertRef}>
+          <AdminInlineAlert tone="danger">{error}</AdminInlineAlert>
+        </div>
+      ) : null}
 
-      {showForm ? (
-        <form onSubmit={(e) => void handleSubmit(e)} className={`${adminFormPanelClass} space-y-3`}>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-foreground">
-                {editing
-                  ? isExpenseReturned(editing)
-                    ? t('admin.engExpEditReturned')
-                    : t('admin.engExpEditPending')
-                  : t('admin.engExpAdd')}
-              </p>
-              {fromTaskHandoff && linkedTask ? (
-                <p className="mt-1 text-sm text-secondary">
-                  {t('admin.engExpFromTaskHint', { title: linkedTask.title })}
-                </p>
-              ) : fromTaskHandoff && linkedTaskId ? (
-                <p className="mt-1 text-sm text-secondary">{t('admin.engExpFromTaskHintShort')}</p>
-              ) : null}
-              {editing?.review_note ? (
-                <p className="mt-1 text-sm text-danger">
-                  {t('admin.engExpAdminNote')}: {editing.review_note}
-                </p>
-              ) : null}
-            </div>
-            {canReturnToTask ? (
-              <AdminSecondaryButton
-                type="button"
-                onClick={() => closeForm({ returnToTask: true })}
+      {loading ? (
+        <p className="text-sm text-muted">{t('common.loading')}</p>
+      ) : mine.length === 0 ? (
+        <AdminEmptyState title={t('admin.engExpEmpty')} />
+      ) : (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {mine.map((row) => {
+            const wo = myOrders.find((w) => w.id === row.work_order_id);
+            const photos = row.receipt_absent ? [] : expensePhotoUrls(row);
+            const editable = canEngineerEdit(row);
+            const isEditingRow = Boolean(editing && editing.id === row.id && showForm);
+            const cat = categories.find((c) => c.id === row.budget_category_id) ?? null;
+            const kindLabel = isClientExpenseCategory(cat)
+              ? t('admin.engExpKindClient')
+              : isComplexUnassignedCategory(cat)
+                ? t('admin.engExpKindComplex')
+                : categoryLabel(row.budget_category_id);
+            const placeLabel = isClientExpenseCategory(cat)
+              ? `${t('admin.engExpClientBillable')} · ${propertyLabel(row.property_id)}`
+              : row.common_area
+                ? t('admin.engExpCommonArea')
+                : row.property_id != null
+                  ? `${t('admin.engExpObject')} · ${propertyLabel(row.property_id)}`
+                  : t('admin.engExpNoObject');
+            return (
+              <div
+                key={row.id}
+                className={`overflow-hidden rounded-[12px] border border-border bg-surface ${
+                  isEditingRow ? 'opacity-60' : ''
+                }`}
               >
-                {t('admin.engExpBackToTask')}
-              </AdminSecondaryButton>
-            ) : null}
+                <div className="flex gap-2 p-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start gap-1.5">
+                      <p className="min-w-0 flex-1 line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+                        {row.title || '—'}
+                      </p>
+                      <StatusBadge label={statusLabel(row.status)} tone={statusTone(row.status)} />
+                    </div>
+                    {row.description ? (
+                      <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-secondary">
+                        {row.description}
+                      </p>
+                    ) : null}
+                    <p className="mt-0.5 truncate text-[11px] text-muted">
+                      {kindLabel} · {formatOwnerDate(row.expense_date, locale)} ·{' '}
+                      {Number(row.amount).toFixed(2)} €
+                    </p>
+                    <p className="mt-0.5 truncate text-[11px] text-muted">
+                      {placeLabel}
+                      {row.work_order_id
+                        ? ` · ${t('admin.engExpLinkedTask')}: ${wo?.title?.trim() || t('admin.engExpLinkedTask')}`
+                        : ''}
+                    </p>
+                    {photos.length > 0 ? (
+                      <div className="mt-1.5">
+                        <ExpensePhotoStrip urls={photos} size="sm" />
+                      </div>
+                    ) : row.receipt_absent ? (
+                      <p className="mt-0.5 text-[11px] text-warning">
+                        {t('admin.engExpReceiptAbsent')}
+                      </p>
+                    ) : null}
+                    {row.review_note && isExpenseReturned(row) ? (
+                      <p className="mt-0.5 line-clamp-2 text-[11px] text-danger">
+                        {t('admin.engExpAdminNote')}: {row.review_note}
+                      </p>
+                    ) : null}
+                    {editable ? (
+                      <div className="mt-1.5 flex justify-end">
+                        <AdminSecondaryButton
+                          type="button"
+                          className="!min-h-8 !px-2.5 !py-1 !text-xs"
+                          disabled={isEditingRow}
+                          onClick={() => startEditExpense(row)}
+                        >
+                          {isExpenseReturned(row) ? t('admin.engExpFix') : t('common.edit')}
+                        </AdminSecondaryButton>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <AdminModal
+        open={showForm}
+        size="lg"
+        title={formTitle}
+        titleMeta={
+          fromTaskHandoff
+            ? linkedTask?.title
+              ? t('admin.engExpFromTaskHint', { title: linkedTask.title })
+              : t('admin.engExpFromTaskHintShort')
+            : null
+        }
+        closeLabel={t('common.close')}
+        onClose={() => closeForm({ returnToTask: false })}
+        onRequestClose={() => closeForm({ returnToTask: canReturnToTask })}
+        entityKey={editing ? `eng-exp-${editing.id}` : `eng-exp-new-${linkedTaskId || 'x'}`}
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <AdminSecondaryButton
+              type="button"
+              onClick={() => closeForm({ returnToTask: canReturnToTask })}
+            >
+              {canReturnToTask ? t('admin.engExpBackToTask') : t('common.cancel')}
+            </AdminSecondaryButton>
+            <AdminPrimaryButton type="submit" form="eng-expense-form" disabled={busy}>
+              {formSubmitLabel}
+            </AdminPrimaryButton>
           </div>
+        }
+      >
+        <form
+          id="eng-expense-form"
+          onSubmit={(e) => void handleSubmit(e)}
+          className="space-y-3"
+        >
+          {editing?.review_note ? (
+            <AdminInlineAlert tone="danger">
+              {t('admin.engExpAdminNote')}: {editing.review_note}
+            </AdminInlineAlert>
+          ) : null}
+          {error ? (
+            <div ref={errorAlertRef}>
+              <AdminInlineAlert tone="danger">{error}</AdminInlineAlert>
+            </div>
+          ) : null}
           <label className="block space-y-1 text-sm">
             <span className="text-muted">{t('admin.engExpWhatBought')}</span>
             <input
@@ -633,14 +764,7 @@ export function AdminEngineerExpenses({
               </select>
             </label>
           ) : null}
-          {fromTaskHandoff && linkedTaskId ? (
-            <div className="rounded-xl border border-accent/25 bg-accent-bg px-3 py-2 text-sm text-foreground">
-              <p className="text-xs font-medium uppercase tracking-wide text-accent">
-                {t('admin.engExpLinkedTask')}
-              </p>
-              <p className="mt-0.5 font-medium">{linkedTask?.title || linkedTaskId}</p>
-            </div>
-          ) : (
+          {!fromTaskHandoff ? (
             <label className="block space-y-1 text-sm">
               <span className="text-muted">{t('admin.engExpTaskOptional')}</span>
               <select
@@ -664,140 +788,65 @@ export function AdminEngineerExpenses({
                 ))}
               </select>
             </label>
-          )}
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="mt-0.5"
-              checked={receiptAbsent}
-              onChange={(e) => {
-                setReceiptAbsent(e.target.checked);
-                if (e.target.checked) {
-                  setFiles([]);
-                  setExistingUrls([]);
-                }
-              }}
-            />
-            <span>
-              <span className="font-medium text-foreground">{t('admin.engExpReceiptAbsent')}</span>
-              <span className="mt-0.5 block text-xs text-muted">{t('admin.engExpReceiptAbsentHint')}</span>
-            </span>
-          </label>
-          {!receiptAbsent ? (
-            <div className="space-y-2 text-sm">
-              {existingUrls.length > 0 ? (
-                <div className="space-y-1">
-                  <p className="text-xs text-muted">
-                    {t('admin.engExpExistingFiles', { n: String(existingUrls.length) })}
-                  </p>
-                  <ExpensePhotoStrip
-                    urls={existingUrls}
-                    size="md"
-                    onRemoveUrl={(url) =>
-                      setExistingUrls((prev) => prev.filter((u) => u !== url))
-                    }
-                  />
-                </div>
-              ) : null}
-              <AppFilePicker
-                label={t('admin.woExpenseReceipt')}
-                files={files}
-                onChange={setFiles}
-                accept={EXPENSE_RECEIPT_ACCEPT}
-                multiple
-              />
-            </div>
           ) : null}
-          <div className="sticky bottom-0 z-[1] flex flex-wrap justify-end gap-2 border-t border-border bg-surface/95 py-2">
-            <AdminSecondaryButton
-              type="button"
-              onClick={() => closeForm({ returnToTask: canReturnToTask })}
-            >
-              {canReturnToTask ? t('admin.engExpBackToTask') : t('common.cancel')}
-            </AdminSecondaryButton>
-            <AdminPrimaryButton type="submit" disabled={busy}>
-              {busy
-                ? t('common.saving')
-                : editing
-                  ? isExpenseReturned(editing)
-                    ? t('admin.engExpResubmit')
-                    : t('common.save')
-                  : canReturnToTask
-                    ? t('admin.engExpSaveAndBack')
-                    : t('admin.woExpenseSubmit')}
-            </AdminPrimaryButton>
+          <div
+            ref={receiptSectionRef}
+            className={`space-y-3 rounded-md ${
+              receiptFieldError ? 'ring-2 ring-danger/40 p-2' : ''
+            }`}
+          >
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={receiptAbsent}
+                onChange={(e) => {
+                  setReceiptAbsent(e.target.checked);
+                  setReceiptFieldError(false);
+                  if (e.target.checked) {
+                    setFiles([]);
+                    setExistingUrls([]);
+                  }
+                }}
+              />
+              <span>
+                <span className="font-medium text-foreground">{t('admin.engExpReceiptAbsent')}</span>
+                <span className="mt-0.5 block text-xs text-muted">
+                  {t('admin.engExpReceiptAbsentHint')}
+                </span>
+              </span>
+            </label>
+            {!receiptAbsent ? (
+              <div className="space-y-2 text-sm">
+                {existingUrls.length > 0 ? (
+                  <div className="space-y-1">
+                    <p className="text-xs text-muted">
+                      {t('admin.engExpExistingFiles', { n: String(existingUrls.length) })}
+                    </p>
+                    <ExpensePhotoStrip
+                      urls={existingUrls}
+                      size="md"
+                      onRemoveUrl={(url) =>
+                        setExistingUrls((prev) => prev.filter((u) => u !== url))
+                      }
+                    />
+                  </div>
+                ) : null}
+                <AppFilePicker
+                  label={t('admin.woExpenseReceipt')}
+                  files={files}
+                  onChange={(next) => {
+                    setFiles(next);
+                    setReceiptFieldError(false);
+                  }}
+                  accept={EXPENSE_RECEIPT_ACCEPT}
+                  multiple
+                />
+              </div>
+            ) : null}
           </div>
         </form>
-      ) : null}
-
-      {loading ? (
-        <p className="text-sm text-muted">{t('common.loading')}</p>
-      ) : mine.length === 0 ? (
-        <AdminEmptyState title={t('admin.engExpEmpty')} />
-      ) : (
-        <div className="space-y-2">
-          {mine.map((row) => {
-            const wo = myOrders.find((w) => w.id === row.work_order_id);
-            const photos = row.receipt_absent ? [] : expensePhotoUrls(row);
-            const editable = canEngineerEdit(row);
-            return (
-              <AdminCard key={row.id} pad className="!p-3 md:!p-4">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <p className="font-medium text-foreground">{row.title || '—'}</p>
-                    {row.description ? (
-                      <p className="text-sm text-secondary whitespace-pre-wrap">{row.description}</p>
-                    ) : null}
-                    <p className="text-xs text-muted">
-                      {(() => {
-                        const cat = categories.find((c) => c.id === row.budget_category_id) ?? null;
-                        if (isClientExpenseCategory(cat)) return t('admin.engExpKindClient');
-                        if (isComplexUnassignedCategory(cat)) return t('admin.engExpKindComplex');
-                        return categoryLabel(row.budget_category_id);
-                      })()}{' '}
-                      · {formatOwnerDate(row.expense_date, locale)} · {Number(row.amount).toFixed(2)} €
-                    </p>
-                    <p className="text-xs text-muted">
-                      {isClientExpenseCategory(
-                        categories.find((c) => c.id === row.budget_category_id) ?? null,
-                      )
-                        ? `${t('admin.engExpClientBillable')} · ${propertyLabel(row.property_id)}`
-                        : row.common_area
-                          ? t('admin.engExpCommonArea')
-                          : row.property_id != null
-                            ? `${t('admin.engExpObject')} · ${propertyLabel(row.property_id)}`
-                            : t('admin.engExpNoObject')}
-                      {row.work_order_id
-                        ? ` · ${t('admin.engExpLinkedTask')}: ${wo?.title ?? row.work_order_id.slice(0, 8)}`
-                        : ''}
-                    </p>
-                    {photos.length > 0 ? (
-                      <div className="pt-1">
-                        <ExpensePhotoStrip urls={photos} size="sm" />
-                      </div>
-                    ) : row.receipt_absent ? (
-                      <p className="text-xs text-warning">{t('admin.engExpReceiptAbsent')}</p>
-                    ) : null}
-                    {row.review_note && isExpenseReturned(row) ? (
-                      <p className="text-sm text-danger">
-                        {t('admin.engExpAdminNote')}: {row.review_note}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-col items-end gap-2">
-                    <StatusBadge label={statusLabel(row.status)} tone={statusTone(row.status)} />
-                    {editable ? (
-                      <AdminSecondaryButton type="button" onClick={() => startEditExpense(row)}>
-                        {isExpenseReturned(row) ? t('admin.engExpFix') : t('common.edit')}
-                      </AdminSecondaryButton>
-                    ) : null}
-                  </div>
-                </div>
-              </AdminCard>
-            );
-          })}
-        </div>
-      )}
+      </AdminModal>
     </div>
   );
 }

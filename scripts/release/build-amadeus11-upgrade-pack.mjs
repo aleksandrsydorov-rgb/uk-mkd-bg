@@ -11,7 +11,6 @@ import {
   assertNoOwnerDepositWallets,
   buildUpgradePostcheckSql,
   readPostcheckAssertions,
-  readPrecheckAssertions,
   renderSafeApplyScript,
   writePackageUtf8Gate,
 } from './upgradePackLib.mjs';
@@ -19,7 +18,7 @@ import {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const envPath = process.argv[2]
   ? path.resolve(process.argv[2])
-  : path.join(root, 'tmp', 'pack-quantity-basis.env');
+  : path.join(root, 'tmp', 'pack-engineer-internet-554-561.env');
 
 execFileSync(process.execPath, [path.join(root, 'scripts', 'check-migrations-utf8.mjs')], {
   stdio: 'inherit',
@@ -49,13 +48,27 @@ const pkgName = env.PKG_NAME;
 const vpsPkg = env.VPS_PKG;
 const zipShaExpected = env.ZIP_SHA256_EXPECTED || '';
 
-const MIGS = [
-  '20261130355000_fix_complex_branding_storage_rls.sql',
-  '20261130355100_support_fee_quantity_basis.sql',
-  '20261130355200_support_fee_quantity_basis_publish.sql',
-  '20261130355300_fix_first_run_publish_quantity_basis.sql',
-];
+const MIGS = String(env.MIG_FILES || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+if (MIGS.length === 0) {
+  throw new Error('pack env MIG_FILES is required (comma-separated migration filenames)');
+}
 const versions = MIGS.map((f) => f.slice(0, 14));
+const countBefore = Number(env.COUNT_BEFORE || 0);
+const countAfter = Number(env.COUNT_AFTER || 0);
+const baseVersion = String(env.BASE_VERSION || '').trim();
+const propsExpected = Number(env.PROPS || 115);
+const compositionMd = String(env.COMPOSITION_MD || '').replace(/\\n/g, '\n');
+if (!Number.isFinite(countBefore) || !Number.isFinite(countAfter) || !baseVersion) {
+  throw new Error('pack env COUNT_BEFORE, COUNT_AFTER, BASE_VERSION are required');
+}
+if (countAfter !== countBefore + MIGS.length) {
+  throw new Error(
+    `COUNT_AFTER (${countAfter}) must equal COUNT_BEFORE (${countBefore}) + MIGS (${MIGS.length})`,
+  );
+}
 
 function writeLf(rel, content) {
   const abs = path.join(pkgDir, ...rel.split('/'));
@@ -93,9 +106,9 @@ IMAGE_TAG=${tag}
 IMAGE_ID=${imageId}
 PLATFORM=linux/amd64
 MIGRATIONS=${versions.join(',')}
-EXPECTED_MIGRATION_COUNT_BEFORE=372
-EXPECTED_MIGRATION_COUNT_AFTER=376
-EXPECTED_PROPERTIES_ACTIVE=115
+EXPECTED_MIGRATION_COUNT_BEFORE=${countBefore}
+EXPECTED_MIGRATION_COUNT_AFTER=${countAfter}
+EXPECTED_PROPERTIES_ACTIVE=${propsExpected}
 TARGET_PROJECT_REF=qxtvybxcctqplhxjtyhh
 TARGET_SITE=https://check.amadeus11.online
 COMPOSE_PROJECT=dom-control-amadeus11
@@ -110,19 +123,114 @@ FORBIDDEN=fresh_install,apply_fresh_db.sh,data wipe,secret/Caddy/domain/port cha
 
 const hasLines = versions
   .map(
-    (v, i) =>
-      `select exists(select 1 from supabase_migrations.schema_migrations where version = '${v}') as has_${String(550 + i).padStart(3, '0')};`,
+    (v) =>
+      `select exists(select 1 from supabase_migrations.schema_migrations where version = '${v}') as has_${v.slice(-5)};`,
   )
   .join('\n');
 
-const precheck = `-- Precheck before applying 20261130355000..55300 on existing Amadeus 11 complex.
--- Expect: migration_count=372, new versions absent, properties_active=115.
+const packageVersionListSql = versions.map((v) => `    '${v}'`).join(',\n');
+const firstVer = versions[0];
+const lastVer = versions[versions.length - 1];
+
+const precheckAssertions = `-- Pack-generated Amadeus 11 upgrade precheck assertions (blocking).
+-- Expect: migration_count=${countBefore}, package versions absent, properties_active=${propsExpected}, base ${baseVersion} present.
+
+do $assert$
+declare
+  v_migs bigint;
+  v_props bigint;
+  v_present text;
+begin
+  select count(*)::bigint into v_migs from supabase_migrations.schema_migrations;
+  if v_migs <> ${countBefore} then
+    raise exception 'PRECHECK_FAIL migration_count=% expected=${countBefore}', v_migs;
+  end if;
+
+  select count(*)::bigint into v_props
+  from public.properties
+  where archived_at is null;
+  if v_props <> ${propsExpected} then
+    raise exception 'PRECHECK_FAIL properties_active=% expected=${propsExpected}', v_props;
+  end if;
+
+  if not exists (
+    select 1 from supabase_migrations.schema_migrations where version = '${baseVersion}'
+  ) then
+    raise exception 'PRECHECK_FAIL missing base version ${baseVersion}';
+  end if;
+
+  select string_agg(version, ', ' order by version) into v_present
+  from supabase_migrations.schema_migrations
+  where version in (
+${packageVersionListSql}
+  );
+
+  if v_present is not null then
+    raise exception 'PRECHECK_FAIL package versions already present: %', v_present;
+  end if;
+
+  if not has_table_privilege('authenticated', 'public.staff', 'select') then
+    raise exception 'PRECHECK_FAIL authenticated cannot SELECT public.staff';
+  end if;
+
+  raise notice 'PRECHECK_OK migration_count=% properties_active=%', v_migs, v_props;
+end
+$assert$;
+`;
+
+const postcheckAssertions = readPostcheckAssertions(root)
+  .replace(/migration_count=376/g, `migration_count=${countAfter}`)
+  .replace(/v_migs <> 376/g, `v_migs <> ${countAfter}`)
+  .replace(/expected=376/g, `expected=${countAfter}`)
+  .replace(
+    /raise notice 'POSTCHECK_OK migration_count=% properties_active=%', v_migs, v_props;/g,
+    `select string_agg(version, ', ' order by version) into v_missing
+  from (
+    values
+${versions.map((v) => `      ('${v}')`).join(',\n')}
+  ) as required(version)
+  where not exists (
+    select 1 from supabase_migrations.schema_migrations sm where sm.version = required.version
+  );
+  if v_missing is not null then
+    raise exception 'POSTCHECK_FAIL missing package versions: %', v_missing;
+  end if;
+
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema='public' and table_name='internet_subscriptions'
+      and column_name='billing_paused_on'
+  ) then
+    raise exception 'POSTCHECK_FAIL missing internet_subscriptions.billing_paused_on';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname='public' and p.proname='admin_request_internet_disable'
+  ) then
+    raise exception 'POSTCHECK_FAIL missing admin_request_internet_disable';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname='public' and p.proname='admin_request_internet_enable'
+  ) then
+    raise exception 'POSTCHECK_FAIL missing admin_request_internet_enable';
+  end if;
+
+  raise notice 'POSTCHECK_OK migration_count=% properties_active=%', v_migs, v_props;`,
+  );
+
+const precheck = `-- Precheck before applying ${firstVer}..${lastVer} on existing Amadeus 11 complex.
+-- Expect: migration_count=${countBefore}, new versions absent, properties_active=${propsExpected}.
 
 select count(*)::bigint as migration_count from supabase_migrations.schema_migrations;
 
 select exists(
-  select 1 from supabase_migrations.schema_migrations where version = '20261130354900'
-) as has_549_base;
+  select 1 from supabase_migrations.schema_migrations where version = '${baseVersion}'
+) as has_base;
 
 ${hasLines}
 
@@ -133,14 +241,14 @@ where archived_at is null;
 select has_table_privilege('authenticated', 'public.staff', 'select') as auth_can_select_staff;
 
 -- Hard assertions (RAISE on failure)
-${readPrecheckAssertions(root)}
+${precheckAssertions}
 `;
 
 const postcheck = buildUpgradePostcheckSql({
   versions,
-  countAfter: 376,
-  props: 115,
-  assertionsSql: readPostcheckAssertions(root),
+  countAfter,
+  props: propsExpected,
+  assertionsSql: postcheckAssertions,
 });
 assertNoOwnerDepositWallets(postcheck);
 assertNoOwnerDepositWallets(precheck);
@@ -155,20 +263,24 @@ on conflict do nothing;
 const applySh = renderSafeApplyScript({
   templatePath: path.join(root, 'scripts', 'release', 'apply-migrations-safe.sh.template'),
   expectedRef: 'qxtvybxcctqplhxjtyhh',
-  countBefore: 372,
-  countAfter: 376,
-  props: 115,
-  baseVersion: '20261130354900',
+  countBefore,
+  countAfter,
+  props: propsExpected,
+  baseVersion,
   migFiles: MIGS,
 });
 
 const short7 = short12.slice(0, 7);
 const zipFileName = `${pkgName}.zip`;
+const migRangeHuman = `${firstVer} … ${lastVer} (${MIGS.length} шт.)`;
+const compositionBlock =
+  compositionMd.trim() ||
+  `1. Candidate app image from Git SHA \`${sha}\`.\n2. Migrations ${migRangeHuman}.`;
 const upgradeMd = `# DOM CONTROL V1.0.0 — ручное обновление «Амадеус 11» (${short7})
 
 **Только ручной upgrade существующей production-БД.** Не \`apply_fresh_db.sh\`, не fresh install, не wipe.
 Не менять Caddy, домен \`check.amadeus11.online\`, host-порт, секреты (кроме \`DOM_CONTROL_APP_IMAGE\`).
-Продукт остаётся **DOM CONTROL V1.0.0**. Старые миграции **не** повторять (база \`20261130354900\` уже на production). В пакете только 4 новые миграции \`55000\`–\`55300\`.
+Продукт остаётся **DOM CONTROL V1.0.0**. Старые миграции **не** повторять (база \`${baseVersion}\` уже на production). В пакете только ${MIGS.length} новые миграции.
 
 | | |
 |---|---|
@@ -182,9 +294,9 @@ const upgradeMd = `# DOM CONTROL V1.0.0 — ручное обновление «
 | ZIP SHA256 | сверить \`sha256sum\`/\`Get-FileHash\` с значением из финального отчёта релиза (не из чужого пакета) |
 | Supabase project ref | \`qxtvybxcctqplhxjtyhh\` |
 | Сайт | \`https://check.amadeus11.online\` |
-| Новые миграции | \`20261130355000\` … \`20261130355300\` (4 шт.) |
-| Ожидаемый count до / после | **372 → 376** |
-| Апартаменты | **115** |
+| Новые миграции | \`${migRangeHuman}\` |
+| Ожидаемый count до / после | **${countBefore} → ${countAfter}** |
+| Апартаменты | **${propsExpected}** |
 | Compose project | \`dom-control-amadeus11\` |
 | LIVE | \`/opt/dom-control/releases/dom_control_v1.0.0\` |
 | App env | \`/etc/dom-control/amadeus11-env\` |
@@ -192,9 +304,7 @@ const upgradeMd = `# DOM CONTROL V1.0.0 — ручное обновление «
 
 ### Состав этого candidate
 
-1. Такса поддержки: \`quantity_basis\` (\`gross_area\` / \`ideal_parts_area\`).
-2. Storage RLS: \`is_active_complex_logo_path\` для \`complex_branding_select\` (квитанции).
-3. UTF-8 gate миграций в репозитории/пакете.
+${compositionBlock}
 
 Это **не** production PASS с локального стенда.
 
@@ -313,17 +423,17 @@ docker run --rm \\
 echo "BACKUP_OK $BACKUP_FILE"
 \`\`\`
 
-## 3) Precheck (372 / 115) — блокирующие RAISE
+## 3) Precheck (${countBefore} / ${propsExpected}) — блокирующие RAISE
 
 \`\`\`bash
 cd ${vpsPkg}
 psql_prod -f sql/upgrade_precheck.sql
 \`\`\`
 
-Ожидание: \`PRECHECK_OK\`, \`migration_count=372\`, \`has_549_base=t\`, \`has_550\`…\`has_553=f\`, \`properties_active=115\`.
+Ожидание: \`PRECHECK_OK\`, \`migration_count=${countBefore}\`, base \`${baseVersion}\` present, package versions absent, \`properties_active=${propsExpected}\`.
 При \`PRECHECK_FAIL\` — **стоп**, образ не менять.
 
-## 4) Apply 4 миграции (safe resume)
+## 4) Apply ${MIGS.length} миграции (safe resume)
 
 \`\`\`bash
 cd ${vpsPkg}
@@ -331,8 +441,8 @@ bash scripts/apply_migrations_safe.sh
 \`\`\`
 
 Скрипт: UTF-8 gate → precheck → для каждой версии **атомарный** APPLY+RECORD (одна транзакция через \`wrap-migration-atomic.mjs\`) → postcheck с RAISE.
-Уже записанные версии: \`SKIP_ALREADY_APPLIED\`. Ошибка: \`STOPPED_AT=<version>\`, следующая миграция **не** запускается; при ошибке внутри миграции registry **не** получает ложную запись.
-Ожидание: count **376**, \`POSTCHECK_OK\`, \`properties_active=115\`.
+Уже записанные версии: \`SKIP_ALREADY_APPLIED\`. Ошибка: \`STOPPED_AT=<ver>\`, следующая миграция **не** запускается; при ошибке внутри миграции registry **не** получает ложную запись.
+Ожидание: count **${countAfter}**, \`POSTCHECK_OK\`, \`properties_active=${propsExpected}\`.
 
 ## 5) Load image + сверка ID с IMAGE_META
 
@@ -383,7 +493,7 @@ curl -fsS https://check.amadeus11.online/api/health
 
 1. **До apply:** при ошибке precheck/backup — ничего не менять, разобрать вывод, повторить precheck.
 2. **Во время apply:** при \`STOPPED_AT=<ver>\` — **не** менять \`DOM_CONTROL_APP_IMAGE\`. Уже записанные версии остаются; после исправления SQL/состояния — повторно \`bash scripts/apply_migrations_safe.sh\` (resume, \`SKIP_ALREADY_APPLIED\`). Не запускать bulk \`record_schema_migrations_upgrade.sql\` без ручной проверки схемы.
-3. **После успешного apply, ошибка image/compose:** схема уже 376; откатить только приложение на \`${prevTag}\` (раздел 9). Миграции аддитивны — откат образа **не** снимает схему.
+3. **После успешного apply, ошибка image/compose:** схема уже ${countAfter}; откатить только приложение на \`${prevTag}\` (раздел 9). Миграции аддитивны — откат образа **не** снимает схему.
 4. **Восстановление данных:** только из \`BACKUP_FILE\` (\`pg_restore\`) при подтверждённой необходимости; не использовать fresh install / wipe.
 
 ## 9) Откат приложения (без отката схемы)
@@ -404,9 +514,9 @@ curl -fsS https://check.amadeus11.online/api/health
 | Файл | Назначение |
 |---|---|
 | \`${tarName}\` | candidate-образ |
-| \`migrations/20261130355000_*.sql\` … \`55300_*.sql\` | 4 новые миграции |
-| \`sql/upgrade_precheck.sql\` | precheck 372 / 115 + RAISE |
-| \`sql/upgrade_postcheck.sql\` | postcheck 376 / 115 + RAISE |
+| \`migrations/${firstVer}_*.sql\` … \`${lastVer}_*.sql\` | ${MIGS.length} новые миграции |
+| \`sql/upgrade_precheck.sql\` | precheck ${countBefore} / ${propsExpected} + RAISE |
+| \`sql/upgrade_postcheck.sql\` | postcheck ${countAfter} / ${propsExpected} + RAISE |
 | \`sql/record_schema_migrations_upgrade.sql\` | аварийная bulk-запись (только после ручной проверки) |
 | \`scripts/apply_migrations_safe.sh\` | атомарный apply+record per migration, resume-safe |
 | \`scripts/wrap-migration-atomic.mjs\` | wrapper одной транзакции APPLY+RECORD |

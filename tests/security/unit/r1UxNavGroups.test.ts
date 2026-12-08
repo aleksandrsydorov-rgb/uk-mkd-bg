@@ -10,6 +10,7 @@ import {
 const allOn: AdminNavFlags = {
   isComplexAdmin: true,
   showMyTasks: true,
+  showAvailableRequests: false,
   showInventoryStaff: true,
   showApartments: true,
   showBook: true,

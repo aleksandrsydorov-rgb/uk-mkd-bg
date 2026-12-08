@@ -63,6 +63,11 @@ const EVENT_KIND_LABELS: Record<string, Record<L, string>> = {
   decided: { bg: 'обновен статус', ru: 'статус обновлён', en: 'status updated' },
   new_message: { bg: 'ново съобщение', ru: 'новое сообщение', en: 'new message' },
   staff_invite: { bg: 'покана за служител', ru: 'приглашение сотрудника', en: 'staff invitation' },
+  returned: {
+    bg: 'върнат за доработка',
+    ru: 'отправлен на доработку',
+    en: 'sent for revision',
+  },
 };
 
 function humanizeTemplateToken(
@@ -486,6 +491,28 @@ function resolveBuiltinParts(
         en: 'Your cleaning task schedule or assignment changed ({{schedule_hint}}). See details in your cabinet.',
       }),
       cta: t(locale, { bg: 'Към задачите', ru: 'К задачам', en: 'Open tasks' }),
+      footer: footer(locale),
+    };
+  }
+
+  if (key === 'uk_expense_returned') {
+    return {
+      subject: t(locale, {
+        bg: '{{complex}}: разход за доработка',
+        ru: '{{complex}}: расход на доработку',
+        en: '{{complex}}: expense needs revision',
+      }),
+      greeting: greeting(locale),
+      body: t(locale, {
+        bg: 'Администраторът върна вашия разход за доработка в {{complex}}. Отворете «Мои разходи» в кабинета, прочетете бележката и изпратете отново.',
+        ru: 'Администратор отправил ваш расход на доработку в {{complex}}. Откройте «Мои расходы» в кабинете, прочитайте комментарий и отправьте снова.',
+        en: 'An administrator sent your expense back for revision at {{complex}}. Open «My expenses» in the cabinet, read the note, and resubmit.',
+      }),
+      cta: t(locale, {
+        bg: 'Към моите разходи',
+        ru: 'К моим расходам',
+        en: 'Open my expenses',
+      }),
       footer: footer(locale),
     };
   }

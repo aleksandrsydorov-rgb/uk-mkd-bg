@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import {
+  adaptPublicConfigForRequestHost,
   publicConfigInlineScript,
   readServerPublicConfig,
 } from "@/lib/runtimePublicConfig";
+import { randomUuidPolyfillInlineScript } from "@/lib/safeRandomUuid";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -30,18 +33,28 @@ export const viewport = {
 
 export const dynamic = "force-dynamic";
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const publicCfg = readServerPublicConfig();
+  const h = await headers();
+  const publicCfg = adaptPublicConfigForRequestHost(
+    readServerPublicConfig(),
+    h.get("x-forwarded-host") || h.get("host"),
+    h.get("x-forwarded-proto"),
+  );
   return (
     <html
       lang="ru"
       className={`${geistSans.variable} ${geistMono.variable} h-full scroll-smooth antialiased`}
     >
       <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: randomUuidPolyfillInlineScript(),
+          }}
+        />
         <script
           dangerouslySetInnerHTML={{
             __html: publicConfigInlineScript(publicCfg),

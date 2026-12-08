@@ -320,8 +320,16 @@ export function mapAdminRpcError(message: string): AdminRpcErrorKey {
   if (msg.includes('billing method must be')) return 'admin.errInternetBillingMethod';
   if (msg.includes('period end must be on or after')) return 'admin.errInternetPeriodDates';
   if (msg.includes('already connected or pending')) return 'admin.errInternetBusy';
-  if (msg.includes('request_internet_extend: not active') || msg.includes('request_internet_disconnect: not active') || msg.includes('admin_internet_disconnect_debt: not active')) {
+  if (
+    msg.includes('request_internet_extend: not active') ||
+    msg.includes('request_internet_disconnect: not active') ||
+    msg.includes('admin_internet_disconnect_debt: not active') ||
+    msg.includes('admin_request_internet_disable: not active')
+  ) {
     return 'admin.errInternetNotActive';
+  }
+  if (msg.includes('admin_request_internet_enable: not inactive')) {
+    return 'admin.errInternetBusy';
   }
   if (msg.includes('invalid period') || msg.includes('period required') || msg.includes('start in the past') || msg.includes('start must')) {
     return 'admin.errInternetPeriod';

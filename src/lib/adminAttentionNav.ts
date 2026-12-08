@@ -11,11 +11,14 @@ export type AdminAttentionKind =
   | 'chat_unread'
   | 'new_request'
   | 'pending_expense'
+  | 'returned_expense'
   | 'support_debt'
   | 'internet_open_task'
   | 'service_lock_active'
   | 'pending_cleaning_order'
-  | 'claimable_my_tasks';
+  | 'pending_security_request'
+  | 'active_my_tasks'
+  | 'claimable_requests';
 
 export type AdminAttentionTarget = {
   section: AdminNavSection;
@@ -44,13 +47,17 @@ export const ADMIN_ATTENTION_TARGETS: Record<AdminAttentionKind, AdminAttentionT
     section: 'расходы',
     clearsWhen: 'UK expense published / no longer pending review',
   },
+  returned_expense: {
+    section: 'мои_расходы',
+    clearsWhen: 'returned UK expense resubmitted / no longer на исправлении',
+  },
   support_debt: {
     section: 'такса',
     clearsWhen: 'aggregate support debt reaches 0',
   },
   internet_open_task: {
-    section: 'мои_задачи',
-    clearsWhen: 'internet open tasks count reaches 0',
+    section: 'интернет',
+    clearsWhen: 'internet open / claimable tasks count reaches 0',
   },
   service_lock_active: {
     section: 'блокировка',
@@ -60,8 +67,16 @@ export const ADMIN_ATTENTION_TARGETS: Record<AdminAttentionKind, AdminAttentionT
     section: 'уборка',
     clearsWhen: 'cleaning order leaves status pending',
   },
-  claimable_my_tasks: {
+  pending_security_request: {
+    section: 'охрана',
+    clearsWhen: 'security request leaves open status (pending / seen / at_post)',
+  },
+  active_my_tasks: {
     section: 'мои_задачи',
+    clearsWhen: 'no open / in_progress work orders assigned to the staff member',
+  },
+  claimable_requests: {
+    section: 'доступные_заявки',
     clearsWhen: 'no claimable requests / system work orders left to accept',
   },
 };
@@ -72,9 +87,17 @@ export type AdminMenuBadgeCounts = {
   unreadChats: number;
   newRequests: number;
   pendingExpenses: number;
+  /** Field cabinet: own expenses sent back for revision. */
+  returnedExpenses: number;
   pendingCleaningOrders: number;
-  /** Self-claim pool for «Мои задачи» (requests + system WOs). */
-  claimableMyTasks: number;
+  /** Open security requests (pending / seen / at post). */
+  pendingSecurityRequests: number;
+  /** Field «Мои задачи»: open + in_progress assigned to the staff member. */
+  activeMyTasks: number;
+  /** Field «Доступные заявки»: claimable pool ready to accept. */
+  claimableRequests: number;
+  /** Engineer «Интернет»: claimable + own open enable/disable work orders. */
+  internetOpenTasks: number;
 };
 
 /** Sidebar leaf badge — polls only on «опросы». */
@@ -94,13 +117,29 @@ export function adminNavBadgeCount(
       0,
       Number(counts.pendingExpenses) || 0,
     ),
+    [ADMIN_ATTENTION_TARGETS.returned_expense.section]: Math.max(
+      0,
+      Number(counts.returnedExpenses) || 0,
+    ),
     [ADMIN_ATTENTION_TARGETS.pending_cleaning_order.section]: Math.max(
       0,
       Number(counts.pendingCleaningOrders) || 0,
     ),
-    [ADMIN_ATTENTION_TARGETS.claimable_my_tasks.section]: Math.max(
+    [ADMIN_ATTENTION_TARGETS.pending_security_request.section]: Math.max(
       0,
-      Number(counts.claimableMyTasks) || 0,
+      Number(counts.pendingSecurityRequests) || 0,
+    ),
+    [ADMIN_ATTENTION_TARGETS.active_my_tasks.section]: Math.max(
+      0,
+      Number(counts.activeMyTasks) || 0,
+    ),
+    [ADMIN_ATTENTION_TARGETS.claimable_requests.section]: Math.max(
+      0,
+      Number(counts.claimableRequests) || 0,
+    ),
+    [ADMIN_ATTENTION_TARGETS.internet_open_task.section]: Math.max(
+      0,
+      Number(counts.internetOpenTasks) || 0,
     ),
   };
   return map[section] ?? 0;

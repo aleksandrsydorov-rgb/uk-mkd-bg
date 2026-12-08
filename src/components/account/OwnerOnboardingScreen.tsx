@@ -648,7 +648,7 @@ export function OwnerOnboardingScreen() {
                   setLogoutBusy(false);
                   return;
                 }
-                redirectAfterVerifiedLogout('/');
+                redirectAfterVerifiedLogout();
               });
             }}
           >
@@ -672,7 +672,7 @@ export function OwnerOnboardingScreen() {
                     setLogoutBusy(false);
                     return;
                   }
-                  redirectAfterVerifiedLogout('/');
+                  redirectAfterVerifiedLogout();
                 });
               }}
             >

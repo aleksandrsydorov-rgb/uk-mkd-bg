@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import {
   redirectAfterVerifiedLogout,
+  RESIDENT_LOGIN_PATH,
   signOutFully,
   subscribeAuthLogoutBroadcast,
 } from '@/lib/authSession';
@@ -676,7 +677,7 @@ function AccountPageInner() {
     const leaveAccountShell = () => {
       clearAccountClientState();
       if (typeof window !== 'undefined' && window.location.pathname.startsWith('/account')) {
-        redirectAfterVerifiedLogout('/');
+        redirectAfterVerifiedLogout(RESIDENT_LOGIN_PATH);
       }
     };
     const {
@@ -704,8 +705,9 @@ function AccountPageInner() {
 
   useEffect(() => {
     if (!authReady) return;
-    if (!devEmail) router.replace('/');
-  }, [authReady, devEmail, router]);
+    // Soft replace to bare `/` lands on marketing hero without the login form.
+    if (!devEmail) redirectAfterVerifiedLogout(RESIDENT_LOGIN_PATH);
+  }, [authReady, devEmail]);
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 768px)');
@@ -726,7 +728,7 @@ function AccountPageInner() {
       return;
     }
     clearAccountClientState();
-    redirectAfterVerifiedLogout('/');
+    redirectAfterVerifiedLogout(RESIDENT_LOGIN_PATH);
   }
 
   async function refreshRequestWorkFinance(nextRequests: Request[]) {

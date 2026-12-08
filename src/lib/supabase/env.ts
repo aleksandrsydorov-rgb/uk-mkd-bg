@@ -12,20 +12,12 @@
 
 import {
   assertServerPublicConfig,
+  authCookieStorageKeyFromPublicUrl,
   readBrowserPublicConfig,
   readServerPublicConfig,
 } from '@/lib/runtimePublicConfig';
 
-/** Matches @supabase/supabase-js default storage key from a public URL hostname. */
-export function authCookieStorageKeyFromPublicUrl(publicUrl: string): string {
-  let host = 'localhost';
-  try {
-    host = new URL(publicUrl).hostname || host;
-  } catch {
-    /* keep default */
-  }
-  return `sb-${host.split('.')[0]}-auth-token`;
-}
+export { authCookieStorageKeyFromPublicUrl } from '@/lib/runtimePublicConfig';
 
 /** Browser-facing public URL (cookie / client). */
 export function getSupabaseBrowserUrl(): string {
@@ -69,7 +61,10 @@ export function assertSupabasePublicEnv(): {
     return {
       url: reach || cfg.supabaseUrl,
       anonKey: cfg.anonKey,
-      cookieStorageKey: authCookieStorageKeyFromPublicUrl(cfg.supabaseUrl || reach),
+      // Prefer canonical key from public env URL (not docker-internal reach host).
+      cookieStorageKey:
+        cfg.cookieStorageKey ||
+        authCookieStorageKeyFromPublicUrl(cfg.supabaseUrl || reach),
     };
   }
   const cfg = readBrowserPublicConfig();
@@ -81,6 +76,8 @@ export function assertSupabasePublicEnv(): {
   return {
     url: cfg.supabaseUrl,
     anonKey: cfg.anonKey,
-    cookieStorageKey: authCookieStorageKeyFromPublicUrl(cfg.supabaseUrl),
+    // Must use injected canonical key — never re-derive from LAN-adapted URL.
+    cookieStorageKey:
+      cfg.cookieStorageKey || authCookieStorageKeyFromPublicUrl(cfg.supabaseUrl),
   };
 }

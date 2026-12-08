@@ -301,6 +301,19 @@ export const EMAIL_EVENT_CATALOG: readonly EmailEventDefinition[] = [
     notes: 'One digest-eligible notice per admin. Not a debt reminder.',
   },
   {
+    eventKey: 'uk_expense_returned',
+    moduleKey: 'uk_budget_expenses',
+    emailModuleKey: 'system',
+    templateKey: 'uk_expense_returned',
+    importance: 'important',
+    delivery: 'immediate',
+    recipientKind: 'self',
+    producerStatus: 'wired',
+    defaultEnabled: true,
+    access: 'expense_creator_staff',
+    notes: 'Notify expense creator when admin sends back for revision. Not a debt reminder.',
+  },
+  {
     eventKey: 'internet_subscription_changed',
     moduleKey: 'internet',
     emailModuleKey: 'system',
@@ -480,17 +493,18 @@ export function listEventsForPersonalPrefs(
         e.recipientKind === 'self',
     );
   }
-  // Field cabinets (engineer / gardener / cleaner / guard): no wired producers for
-  // workplace modules yet — only security-mandatory self events. Avoid fake toggles.
+  // Field cabinets: security-mandatory self + expense return (creator notice).
   if (
     roleHint === 'engineer' ||
     roleHint === 'gardener' ||
     roleHint === 'cleaner' ||
     roleHint === 'guard'
   ) {
-    return wired.filter(
-      (e) => e.importance === 'security_mandatory' && e.recipientKind === 'self',
-    );
+    return wired.filter((e) => {
+      if (e.importance === 'security_mandatory' && e.recipientKind === 'self') return true;
+      if (e.eventKey === 'uk_expense_returned' && e.recipientKind === 'self') return true;
+      return false;
+    });
   }
   // Accountant: finance registry is in-app; keep security-mandatory only unless
   // a wired finance_staff personal event exists for this mailbox.

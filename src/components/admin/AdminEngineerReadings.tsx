@@ -20,7 +20,6 @@ export function AdminEngineerReadings({
   const { t } = useI18n();
   return (
     <div className="space-y-3">
-      <p className="text-sm text-secondary">{t('admin.engineerReadingsLead')}</p>
       <SectionPanelTabs
         aria-label={t('admin.readingsNav')}
         items={[

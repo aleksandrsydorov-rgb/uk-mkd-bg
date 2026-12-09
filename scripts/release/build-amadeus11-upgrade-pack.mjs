@@ -133,17 +133,24 @@ const firstVer = versions[0];
 const lastVer = versions[versions.length - 1];
 
 const precheckAssertions = `-- Pack-generated Amadeus 11 upgrade precheck assertions (blocking).
--- Expect: migration_count=${countBefore}, package versions absent, properties_active=${propsExpected}, base ${baseVersion} present.
+-- Fresh start: migration_count=${countBefore} and package versions absent.
+-- Resume: migration_count in [${countBefore}..${countAfter}] with a contiguous applied prefix.
 
 do $assert$
 declare
   v_migs bigint;
   v_props bigint;
   v_present text;
+  v_pkg text[] := array[
+${packageVersionListSql}
+  ];
+  v_i integer;
+  v_seen_gap boolean := false;
+  v_has boolean;
 begin
   select count(*)::bigint into v_migs from supabase_migrations.schema_migrations;
-  if v_migs <> ${countBefore} then
-    raise exception 'PRECHECK_FAIL migration_count=% expected=${countBefore}', v_migs;
+  if v_migs < ${countBefore} or v_migs > ${countAfter} then
+    raise exception 'PRECHECK_FAIL migration_count=% allowed=${countBefore}..${countAfter}', v_migs;
   end if;
 
   select count(*)::bigint into v_props
@@ -159,14 +166,27 @@ begin
     raise exception 'PRECHECK_FAIL missing base version ${baseVersion}';
   end if;
 
-  select string_agg(version, ', ' order by version) into v_present
-  from supabase_migrations.schema_migrations
-  where version in (
-${packageVersionListSql}
-  );
+  -- Package versions must form a prefix (no holes) so resume cannot skip a failed mid version.
+  for v_i in 1 .. array_length(v_pkg, 1) loop
+    select exists(
+      select 1 from supabase_migrations.schema_migrations where version = v_pkg[v_i]
+    ) into v_has;
+    if v_has then
+      if v_seen_gap then
+        raise exception 'PRECHECK_FAIL package version hole before %', v_pkg[v_i];
+      end if;
+    else
+      v_seen_gap := true;
+    end if;
+  end loop;
 
-  if v_present is not null then
-    raise exception 'PRECHECK_FAIL package versions already present: %', v_present;
+  if v_migs = ${countBefore} then
+    select string_agg(version, ', ' order by version) into v_present
+    from supabase_migrations.schema_migrations
+    where version = any (v_pkg);
+    if v_present is not null then
+      raise exception 'PRECHECK_FAIL package versions already present at baseline: %', v_present;
+    end if;
   end if;
 
   if not has_table_privilege('authenticated', 'public.staff', 'select') then

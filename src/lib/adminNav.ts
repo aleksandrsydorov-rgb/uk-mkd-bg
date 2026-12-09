@@ -424,8 +424,8 @@ export function buildGardenerNavGroups(f: AdminNavFlags): AdminNavGroup[] {
 }
 
 /**
- * Cleaner — minimal workplace:
- * Обзор · Мои задачи · Мои настройки
+ * Cleaner — workplace:
+ * Обзор · Мои задачи · Клининг · Мои расходы · Мои настройки
  * Inventory only when a real materials issue/return flag is on (not empty warehouse).
  */
 export function buildCleanerNavGroups(f: AdminNavFlags): AdminNavGroup[] {
@@ -447,6 +447,11 @@ export function buildCleanerNavGroups(f: AdminNavFlags): AdminNavGroup[] {
       id: 'cleaning',
       labelKey: 'navCleaning',
       items: nonempty([...(f.showCleaning ? (['уборка'] as const) : [])]),
+    },
+    {
+      id: 'myexpenses',
+      labelKey: 'myExpenses',
+      items: nonempty([...(f.showMyExpenses ? (['мои_расходы'] as const) : [])]),
     },
     {
       id: 'inventory',

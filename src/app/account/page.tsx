@@ -31,12 +31,17 @@ import { AppFilePicker, formatAcceptHint } from '@/components/ui/AppFilePicker';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { listingStatus, listingStatusClass, type OwnerTransfer } from '@/lib/ownership';
 import {
+  labelCategory,
   labelListing,
   labelOwnerType,
   labelOccupantKind,
   labelPriority,
   labelStaffCabinet,
 } from '@/i18n/labels';
+import {
+  REQUEST_WORK_CATEGORIES,
+  type RequestWorkCategory,
+} from '@/lib/workOrders';
 import { OwnerOwnershipPanel } from '@/components/account/OwnerOwnershipPanel';
 import {
   mergeAccountProperties,
@@ -169,7 +174,7 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { useI18n } from '@/i18n/I18nProvider';
 import { acceptPath } from '@/lib/portalLegal/acceptance';
-type Category = 'сантехника' | 'электрика' | 'уборка' | 'отопление' | 'другое';
+type Category = RequestWorkCategory;
 type Priority = 'низкий' | 'средний' | 'высокий';
 type OccupancyStatus = 'owner' | 'standby' | 'rented';
 
@@ -3674,11 +3679,11 @@ function AccountPageInner() {
                             value={category}
                             onChange={(e) => setCategory(e.target.value as Category)}
                           >
-                            <option value="сантехника">{t('cat.plumbing')}</option>
-                            <option value="электрика">{t('cat.electric')}</option>
-                            <option value="уборка">{t('cat.cleaning')}</option>
-                            <option value="отопление">{t('cat.heating')}</option>
-                            <option value="другое">{t('cat.other')}</option>
+                            {REQUEST_WORK_CATEGORIES.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {labelCategory(cat, t)}
+                              </option>
+                            ))}
                           </select>
                           {category === 'уборка' ? (
                             <p className="mt-1 text-xs text-secondary">{t('account.reqCatCleaningHint')}</p>

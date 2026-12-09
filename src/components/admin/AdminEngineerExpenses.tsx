@@ -23,10 +23,12 @@ import {
 } from '@/lib/privateMedia';
 import {
   AdminEmptyState,
+  AdminFieldError,
   AdminInlineAlert,
   AdminPrimaryButton,
   AdminSecondaryButton,
   adminFieldClass,
+  adminFieldInvalidClass,
 } from '@/components/admin/AdminUi';
 import { AdminModal } from '@/components/admin/AdminModal';
 import { StatusBadge } from '@/components/account/ownerUi';
@@ -91,7 +93,7 @@ export function AdminEngineerExpenses({
   properties?: PropertyIdentityFields[];
   locale: string;
   sessionEmail: string;
-  /** Open staff cabinet role (инженер / садовник) — scopes «Мои расходы». */
+  /** Open staff cabinet role (инженер / садовник / уборщик) — scopes «Мои расходы». */
   cabinetRole?: string | null;
   /** Primary field role for legacy rows without created_as_role. */
   primaryFieldRole?: string | null;
@@ -108,6 +110,12 @@ export function AdminEngineerExpenses({
   const [woRoleById, setWoRoleById] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    title?: string;
+    amount?: string;
+    kind?: string;
+    task?: string;
+  }>({});
   const [receiptFieldError, setReceiptFieldError] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(openFormOnMount || Boolean(initialWorkOrderId));
@@ -151,9 +159,9 @@ export function AdminEngineerExpenses({
   );
 
   const propertyLabel = useCallback(
-    (id: number | null) => {
+    (id: number | null, fallbackApartmentNumber?: string | null) => {
       if (id == null) return '—';
-      return formatPropertyIdentityFromList(properties, id, t);
+      return formatPropertyIdentityFromList(properties, id, t, fallbackApartmentNumber);
     },
     [properties, t],
   );
@@ -324,6 +332,7 @@ export function AdminEngineerExpenses({
     setFiles([]);
     setExistingUrls([]);
     setError(null);
+    setFieldErrors({});
     setReceiptFieldError(false);
     if (shouldReturn && wo && onReturnToTask) onReturnToTask(wo);
   }
@@ -345,6 +354,7 @@ export function AdminEngineerExpenses({
     setShowForm(true);
     setOk(null);
     setError(null);
+    setFieldErrors({});
     setReceiptFieldError(false);
   }
 
@@ -372,32 +382,51 @@ export function AdminEngineerExpenses({
     setFromTaskHandoff(false);
     setOk(null);
     setError(null);
+    setFieldErrors({});
     setReceiptFieldError(false);
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setFieldErrors({});
     setReceiptFieldError(false);
     setOk(null);
     const amt = Number(String(amount).replace(',', '.'));
-    if (!title.trim() || !Number.isFinite(amt) || amt <= 0) {
-      setError(t('admin.engExpNeedFields'));
-      return;
-    }
+    const nextFieldErrors: {
+      title?: string;
+      amount?: string;
+      kind?: string;
+      task?: string;
+    } = {};
+    if (!title.trim()) nextFieldErrors.title = t('admin.engExpNeedFields');
+    if (!Number.isFinite(amt) || amt <= 0) nextFieldErrors.amount = t('admin.engExpNeedFields');
     if (expenseKind !== 'client' && expenseKind !== 'complex') {
-      setError(t('admin.engExpNeedKind'));
-      return;
+      nextFieldErrors.kind = t('admin.engExpNeedKind');
     }
-    const categoryId = resolveEngineerBudgetCategoryId(expenseKind, categories);
-    if (!categoryId) {
-      setError(t('admin.engExpNeedArticle'));
-      return;
+    const categoryId =
+      expenseKind === 'client' || expenseKind === 'complex'
+        ? resolveEngineerBudgetCategoryId(expenseKind, categories)
+        : null;
+    if ((expenseKind === 'client' || expenseKind === 'complex') && !categoryId) {
+      nextFieldErrors.kind = t('admin.engExpNeedArticle');
     }
     const isClientExp = expenseKind === 'client';
-    const lockedProp = propertyLockedFromTask ? taskPropertyId : propertyId;
-    if (isClientExp && (commonArea || !lockedProp)) {
-      setError(t('admin.engExpNeedApartmentForClient'));
+    /** Apartment only from linked task/request — never picked by field staff. */
+    const editProp =
+      editing?.property_id != null && Number(editing.property_id) > 0
+        ? String(editing.property_id)
+        : '';
+    const lockedProp = propertyLockedFromTask ? taskPropertyId : editProp;
+    if (isClientExp && !lockedProp) {
+      nextFieldErrors.task = t('admin.engExpNeedTaskForClient');
+    }
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      return;
+    }
+    if (!categoryId) {
+      setFieldErrors({ kind: t('admin.engExpNeedArticle') });
       return;
     }
     const receiptCheck = validateOperationalExpenseSupportingFiles({
@@ -422,8 +451,13 @@ export function AdminEngineerExpenses({
       const photoUrls = receiptAbsent
         ? []
         : [...existingUrls, ...uploaded].slice(0, MAX_EXPENSE_PHOTOS);
-      const forceCommon = propertyLockedFromTask || isClientExp ? false : commonArea;
       const cabinet = normalizeFieldExpenseCabinetRole(cabinetRole);
+      const woId = workOrderId.trim() || null;
+      // Complex without a task apartment = complex-wide (tool, materials…).
+      // Task-linked: leave property null so RPC inherits work_orders.target_property_id.
+      const hasTaskApartment = Boolean(lockedProp);
+      const forceCommon = !isClientExp && !hasTaskApartment;
+      const submitPropertyId = woId || forceCommon ? null : lockedProp ? Number(lockedProp) : null;
       const payload = {
         p_expense_date: expenseDate,
         p_amount: amt,
@@ -431,8 +465,8 @@ export function AdminEngineerExpenses({
         p_budget_category_id: categoryId,
         p_photo_urls: photoUrls,
         p_description: description.trim() || null,
-        p_work_order_id: workOrderId.trim() || null,
-        p_property_id: forceCommon || !lockedProp ? null : Number(lockedProp),
+        p_work_order_id: woId,
+        p_property_id: submitPropertyId,
         p_common_area: forceCommon,
         p_receipt_absent: receiptAbsent,
       };
@@ -472,7 +506,7 @@ export function AdminEngineerExpenses({
       if (/invalid budget category/i.test(msg)) {
         setError(t('admin.engExpNeedArticle'));
       } else if (/client expense requires apartment/i.test(msg)) {
-        setError(t('admin.engExpNeedApartmentForClient'));
+        setError(t('admin.engExpNeedTaskForClient'));
       } else if (/receipt required/i.test(msg)) {
         setReceiptFieldError(true);
         setError(t('admin.expReceiptRequired'));
@@ -662,12 +696,17 @@ export function AdminEngineerExpenses({
           <label className="block space-y-1 text-sm">
             <span className="text-muted">{t('admin.engExpWhatBought')}</span>
             <input
-              className={adminFieldClass}
+              className={`${adminFieldClass} ${adminFieldInvalidClass(Boolean(fieldErrors.title))}`}
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (fieldErrors.title) setFieldErrors((prev) => ({ ...prev, title: undefined }));
+              }}
               maxLength={200}
+              aria-invalid={fieldErrors.title ? true : undefined}
               required
             />
+            <AdminFieldError>{fieldErrors.title}</AdminFieldError>
           </label>
           <label className="block space-y-1 text-sm">
             <span className="text-muted">{t('admin.engExpDescription')}</span>
@@ -683,12 +722,17 @@ export function AdminEngineerExpenses({
             <label className="block space-y-1 text-sm">
               <span className="text-muted">{t('admin.woExpenseAmount')}</span>
               <input
-                className={adminFieldClass}
+                className={`${adminFieldClass} ${adminFieldInvalidClass(Boolean(fieldErrors.amount))}`}
                 inputMode="decimal"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => {
+                  setAmount(e.target.value);
+                  if (fieldErrors.amount) setFieldErrors((prev) => ({ ...prev, amount: undefined }));
+                }}
+                aria-invalid={fieldErrors.amount ? true : undefined}
                 required
               />
+              <AdminFieldError>{fieldErrors.amount}</AdminFieldError>
             </label>
             <label className="block space-y-1 text-sm">
               <span className="text-muted">{t('admin.expDate')}</span>
@@ -704,89 +748,83 @@ export function AdminEngineerExpenses({
           <label className="block space-y-1 text-sm">
             <span className="text-muted">{t('admin.engExpKind')}</span>
             <select
-              className={adminFieldClass}
+              className={`${adminFieldClass} ${adminFieldInvalidClass(Boolean(fieldErrors.kind))}`}
               value={expenseKind}
-              onChange={(e) => setExpenseKind(e.target.value as EngineerExpenseKind | '')}
+              onChange={(e) => {
+                setExpenseKind(e.target.value as EngineerExpenseKind | '');
+                if (fieldErrors.kind) setFieldErrors((prev) => ({ ...prev, kind: undefined }));
+              }}
+              aria-invalid={fieldErrors.kind ? true : undefined}
               required
             >
               <option value="">{t('admin.engExpKindPick')}</option>
               <option value="client">{t('admin.engExpKindClient')}</option>
               <option value="complex">{t('admin.engExpKindComplex')}</option>
             </select>
-            {clientExpenseSelected ? (
+            <AdminFieldError>{fieldErrors.kind}</AdminFieldError>
+            {!fieldErrors.kind && clientExpenseSelected ? (
               <span className="block text-xs text-secondary">
-                {propertyLockedFromTask
+                {propertyLockedFromTask || (editing && propertyId)
                   ? t('admin.engExpClientArticleHintFromTask')
                   : t('admin.engExpClientArticleHint')}
               </span>
-            ) : expenseKind === 'complex' ? (
+            ) : !fieldErrors.kind && expenseKind === 'complex' ? (
               <span className="block text-xs text-secondary">{t('admin.engExpComplexKindHint')}</span>
             ) : null}
           </label>
-          {!clientExpenseSelected && !propertyLockedFromTask ? (
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={commonArea}
-                onChange={(e) => {
-                  setCommonArea(e.target.checked);
-                  if (e.target.checked) setPropertyId('');
-                }}
-              />
-              <span>{t('admin.engExpCommonArea')}</span>
-            </label>
-          ) : null}
-          {propertyLockedFromTask ? (
+          {propertyLockedFromTask || (Boolean(editing) && Boolean(propertyId) && !commonArea) ? (
             <div className="block space-y-1 text-sm">
               <span className="text-muted">{t('admin.engExpObject')}</span>
               <p className={`${adminFieldClass} bg-muted/30 text-foreground`}>
-                {propertyLabel(Number(taskPropertyId))}
+                {propertyLabel(
+                  Number(propertyLockedFromTask ? taskPropertyId : propertyId),
+                  linkedTask?.apartment_number ?? null,
+                )}
               </p>
               <span className="block text-xs text-secondary">{t('admin.engExpObjectFromTask')}</span>
             </div>
-          ) : !commonArea || clientExpenseSelected ? (
-            <label className="block space-y-1 text-sm">
-              <span className="text-muted">{t('admin.engExpObject')}</span>
-              <select
-                className={adminFieldClass}
-                value={propertyId}
-                onChange={(e) => setPropertyId(e.target.value)}
-                required={clientExpenseSelected}
-              >
-                <option value="">
-                  {clientExpenseSelected ? t('admin.engExpObjectRequired') : t('admin.optional')}
-                </option>
-                {properties.map((p) => (
-                  <option key={p.id} value={String(p.id)}>
-                    {formatPropertyIdentityFromList(properties, p.id, t)}
-                  </option>
-                ))}
-              </select>
-            </label>
+          ) : expenseKind === 'complex' ? (
+            <p className="text-xs text-secondary">{t('admin.engExpComplexNoApartmentHint')}</p>
           ) : null}
           {!fromTaskHandoff ? (
             <label className="block space-y-1 text-sm">
-              <span className="text-muted">{t('admin.engExpTaskOptional')}</span>
+              <span className="text-muted">
+                {clientExpenseSelected
+                  ? t('admin.engExpTaskRequiredForClient')
+                  : t('admin.engExpTaskOptional')}
+              </span>
               <select
-                className={adminFieldClass}
+                className={`${adminFieldClass} ${adminFieldInvalidClass(Boolean(fieldErrors.task))}`}
                 value={workOrderId}
                 onChange={(e) => {
                   const next = e.target.value;
                   setWorkOrderId(next);
+                  if (fieldErrors.task) setFieldErrors((prev) => ({ ...prev, task: undefined }));
                   const wo = myOrders.find((w) => w.id === next);
                   if (wo?.target_property_id != null && Number(wo.target_property_id) > 0) {
                     setPropertyId(String(wo.target_property_id));
                     setCommonArea(false);
+                  } else if (!next) {
+                    if (!editing) setPropertyId('');
                   }
                 }}
+                aria-invalid={fieldErrors.task ? true : undefined}
+                required={clientExpenseSelected}
               >
-                <option value="">{t('admin.optional')}</option>
+                <option value="">
+                  {clientExpenseSelected
+                    ? t('admin.engExpTaskPickRequired')
+                    : t('admin.optional')}
+                </option>
                 {myOrders.map((w) => (
                   <option key={w.id} value={w.id}>
-                    {w.title}
+                    {w.apartment_number
+                      ? `${w.title} · ${t('property.identityApt', { n: w.apartment_number })}`
+                      : w.title}
                   </option>
                 ))}
               </select>
+              <AdminFieldError>{fieldErrors.task}</AdminFieldError>
             </label>
           ) : null}
           <div

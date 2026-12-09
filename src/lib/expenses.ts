@@ -19,6 +19,14 @@ export function isExpensePendingReview(expense: { status?: string | null }) {
   return s === EXPENSE_PENDING || s.includes('проверке');
 }
 
+/** Pending again after staff resubmitted a returned expense — admin row highlight. */
+export function isExpenseResubmitted(expense: {
+  status?: string | null;
+  resubmitted_at?: string | null;
+}) {
+  return Boolean(expense.resubmitted_at) && isExpensePendingReview(expense);
+}
+
 /** Historical opening row. Receipt is not required. */
 export function isOpeningExpense(expense: { opening_import?: boolean | null }) {
   return expense.opening_import === true;

@@ -6,7 +6,7 @@ import { CheckCircle2, CircleDot, Clock } from 'lucide-react';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { labelCategory, labelPriority } from '@/i18n/labels';
-import { formatOwnerDate, formatOwnerDateTime } from '@/lib/ownerFormat';
+import { formatOwnerDateTime } from '@/lib/ownerFormat';
 import { isMissingRelation } from '@/lib/polls';
 import { ownerVisibleError } from '@/lib/ownerError';
 import {
@@ -15,14 +15,16 @@ import {
   type MyWorkOrderRow,
 } from '@/lib/workOrders';
 import type { ClaimableSystemWorkOrder } from '@/lib/internet';
-import type { ClaimableCleaningOrder } from '@/lib/cleaning';
+import { localizeWorkOrderCleaningInstructions } from '@/lib/cleaningInstructions';
 import {
   AdminEmptyState,
+  AdminFieldError,
   AdminInlineAlert,
   AdminPrimaryButton,
   AdminSecondaryButton,
   adminCardClass,
   adminFieldClass,
+  adminFieldInvalidClass,
   adminFormPanelClass,
 } from '@/components/admin/AdminUi';
 import { AdminModal } from '@/components/admin/AdminModal';
@@ -116,7 +118,6 @@ export function AdminMyTasks({
   const [rows, setRows] = useState<MyWorkOrderRow[]>([]);
   const [claimable, setClaimable] = useState<ClaimableRequestRow[]>([]);
   const [systemPool, setSystemPool] = useState<ClaimableSystemWorkOrder[]>([]);
-  const [cleaningPool, setCleaningPool] = useState<ClaimableCleaningOrder[]>([]);
   const [canSelfClaim, setCanSelfClaim] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -124,6 +125,10 @@ export function AdminMyTasks({
   const [completeId, setCompleteId] = useState<string | null>(null);
   const [completionNote, setCompletionNote] = useState('');
   const [laborCost, setLaborCost] = useState('0');
+  /** Field-level error for labor cost — never on the page behind the task modal. */
+  const [laborCostError, setLaborCostError] = useState<string | null>(null);
+  /** Non-field errors while completing (shown inside the complete form). */
+  const [completeFormError, setCompleteFormError] = useState<string | null>(null);
   const [panelTab, setPanelTab] = useState<PanelTab>(
     poolOnly || (showAvailablePool && initialPanel === 'requests') ? 'requests' : 'tasks',
   );
@@ -134,6 +139,7 @@ export function AdminMyTasks({
   const [expenseModalWoId, setExpenseModalWoId] = useState<string | null>(null);
   const autoPanelDone = useRef(false);
   const completeFormRef = useRef<HTMLFormElement | null>(null);
+  const laborCostInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!completeId) return;
@@ -223,34 +229,14 @@ export function AdminMyTasks({
         } else {
           setSystemPool((systemRes.data as ClaimableSystemWorkOrder[] | null) ?? []);
         }
-
-        const cleaningRes = await supabase.rpc('list_claimable_cleaning_orders');
-        if (cleaningRes.error) {
-          if (
-            !isMissingRelation(cleaningRes.error, 'list_claimable_cleaning_orders') &&
-            !/not allowed/i.test(cleaningRes.error.message ?? '')
-          ) {
-            throw cleaningRes.error;
-          }
-          setCleaningPool([]);
-        } else {
-          setCleaningPool(
-            ((cleaningRes.data as ClaimableCleaningOrder[] | null) ?? []).map((r) => ({
-              ...r,
-              id: String(r.id),
-            })),
-          );
-        }
       } else {
         setSystemPool([]);
-        setCleaningPool([]);
       }
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
       // Keep already-loaded assigned tasks — a claimable-pool failure must not blank the list.
       setClaimable([]);
       setSystemPool([]);
-      setCleaningPool([]);
     } finally {
       setLoading(false);
     }
@@ -294,8 +280,7 @@ export function AdminMyTasks({
     const activeAssigned = rows.filter(
       (r) => r.status === 'open' || r.status === 'in_progress',
     ).length;
-    const poolCount =
-      (canSelfClaim ? claimable.length : 0) + systemPool.length + cleaningPool.length;
+    const poolCount = (canSelfClaim ? claimable.length : 0) + systemPool.length;
     if (activeAssigned > 0) {
       setPanelTab('tasks');
     } else if (poolCount > 0) {
@@ -312,7 +297,6 @@ export function AdminMyTasks({
     rows,
     claimable.length,
     systemPool.length,
-    cleaningPool.length,
     initialPanel,
     initialFilter,
     initialExpandedId,
@@ -333,7 +317,9 @@ export function AdminMyTasks({
   }
 
   function instructionsLine(text: string | null | undefined) {
-    const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+    const value = localizeWorkOrderCleaningInstructions(text, t)
+      .replace(/\s+/g, ' ')
+      .trim();
     if (!value) return null;
     return t('admin.woInstructionsLine', { text: value });
   }
@@ -398,8 +384,8 @@ export function AdminMyTasks({
     ],
     [t, myActiveCount, myCompletedCount, rows.length],
   );
-  const availablePoolCount =
-    (canSelfClaim ? claimable.length : 0) + systemPool.length + cleaningPool.length;
+  // Apartment cleaning_orders live only in «Клининг квартиры» — not in this pool.
+  const availablePoolCount = (canSelfClaim ? claimable.length : 0) + systemPool.length;
 
   const panelTabs = useMemo(() => {
     if (poolOnly) return [];
@@ -467,28 +453,12 @@ export function AdminMyTasks({
     }
   }
 
-  async function handleClaimCleaning(orderId: string) {
-    setError(null);
-    setBusyId(`clean-${orderId}`);
-    try {
-      const { data, error: rpcErr } = await supabase.rpc('claim_cleaning_order', {
-        p_order_id: orderId,
-      });
-      if (rpcErr) throw rpcErr;
-      const woId = data && typeof data === 'object' ? (data as { work_order_id?: string | null }).work_order_id : null;
-      await load();
-      afterClaimSuccess(woId ? String(woId) : null);
-    } catch (e: unknown) {
-      setError(ownerVisibleError(e, t('admin.errGeneric')));
-    } finally {
-      setBusyId(null);
-    }
-  }
-
   function resetCompleteForm() {
     setCompleteId(null);
     setCompletionNote('');
     setLaborCost('0');
+    setLaborCostError(null);
+    setCompleteFormError(null);
   }
 
   function openTaskDetail(row: MyWorkOrderRow) {
@@ -504,6 +474,8 @@ export function AdminMyTasks({
   /** Open complete form in task popup; auto-start if the WO is still `open`. */
   async function beginComplete(row: MyWorkOrderRow) {
     setError(null);
+    setLaborCostError(null);
+    setCompleteFormError(null);
     setExpandedId(row.id);
     if (row.status === 'open') {
       setBusyId(row.id);
@@ -535,10 +507,13 @@ export function AdminMyTasks({
     if (!completeId) return;
     const labor = Number(String(laborCost).replace(',', '.'));
     if (!Number.isFinite(labor) || labor < 0) {
-      setError(t('admin.woLaborCostRequired'));
+      setLaborCostError(t('admin.woLaborCostRequired'));
+      setCompleteFormError(null);
+      laborCostInputRef.current?.focus();
       return;
     }
-    setError(null);
+    setLaborCostError(null);
+    setCompleteFormError(null);
     setBusyId(completeId);
     const woId = completeId;
     try {
@@ -554,8 +529,12 @@ export function AdminMyTasks({
       });
       if (rpcErr) {
         const raw = rpcErr.message || '';
-        if (/labor cost required/i.test(raw)) setError(t('admin.woLaborCostRequired'));
-        else throw rpcErr;
+        if (/labor cost required/i.test(raw)) {
+          setLaborCostError(t('admin.woLaborCostRequired'));
+          laborCostInputRef.current?.focus();
+        } else {
+          setCompleteFormError(ownerVisibleError(rpcErr, t('admin.errGeneric')));
+        }
         return;
       }
       const propertyId = Number(
@@ -579,7 +558,7 @@ export function AdminMyTasks({
       resetCompleteForm();
       await load();
     } catch (err: unknown) {
-      setError(ownerVisibleError(err, t('admin.errGeneric')));
+      setCompleteFormError(ownerVisibleError(err, t('admin.errGeneric')));
     } finally {
       setBusyId(null);
     }
@@ -627,7 +606,10 @@ export function AdminMyTasks({
 
   return (
     <div className="min-w-0 space-y-4">
-      {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
+      {/* Keep list errors on the page; never behind an open task/expense modal. */}
+      {error && expandedId == null && expenseModalWoId == null ? (
+        <AdminInlineAlert tone="danger">{error}</AdminInlineAlert>
+      ) : null}
 
       {showTasksPanel ? (
         <SectionPanelTabs
@@ -678,7 +660,10 @@ export function AdminMyTasks({
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {visibleTasks.map((row) => {
                   const place = placeLine(row);
-                  const instrPreview = String(row.instructions ?? '')
+                  const instrPreview = localizeWorkOrderCleaningInstructions(
+                    row.instructions,
+                    t,
+                  )
                     .replace(/\s+/g, ' ')
                     .trim();
                   const canAct = row.status === 'open' || row.status === 'in_progress';
@@ -774,7 +759,7 @@ export function AdminMyTasks({
             {loading ? (
               <p className="text-sm text-muted">{t('common.loading')}</p>
             ) : availablePoolCount === 0 ? (
-              !canSelfClaim && systemPool.length === 0 && cleaningPool.length === 0 ? (
+              !canSelfClaim && systemPool.length === 0 ? (
                 <AdminEmptyState
                   title={t('admin.woClaimNoPermission')}
                   text={t('admin.availableRequestsLead')}
@@ -834,63 +819,9 @@ export function AdminMyTasks({
                   </div>
                 ) : null}
 
-                {cleaningPool.length > 0 ? (
-                  <div className="space-y-2">
-                    <h3 className="text-sm font-semibold text-foreground">
-                      {t('admin.cleaning')}
-                    </h3>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {cleaningPool.map((row) => (
-                        <div
-                          key={row.id}
-                          className="overflow-hidden rounded-[12px] border border-border bg-surface"
-                        >
-                          <div className="flex gap-2 p-2.5">
-                            <div className="shrink-0">
-                              <TaskStatusIcon status="open" compact />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
-                                {t(`admin.cleanKind_${row.service_kind}` as 'admin.cleanKind_standard')}
-                                {row.apartment_number
-                                  ? ` · ${formatPropertyIdentityFromList(properties, row.property_id, t, row.apartment_number)}`
-                                  : ''}
-                              </p>
-                              <p className="mt-0.5 truncate text-[11px] text-muted">
-                                {row.preferred_date
-                                  ? formatOwnerDate(row.preferred_date, locale)
-                                  : t('admin.cleanPreferredDate')}
-                                {' · '}
-                                {t(`admin.cleanSlot_${row.time_slot}` as 'admin.cleanSlot_any')}
-                              </p>
-                              {row.note ? (
-                                <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-secondary">
-                                  {row.note}
-                                </p>
-                              ) : null}
-                              <div className="mt-1.5 flex justify-end">
-                                <AdminPrimaryButton
-                                  type="button"
-                                  className="!min-h-8 !px-2.5 !py-1 !text-xs"
-                                  disabled={busyId === `clean-${row.id}`}
-                                  onClick={() => void handleClaimCleaning(row.id)}
-                                >
-                                  {busyId === `clean-${row.id}`
-                                    ? t('common.saving')
-                                    : t('admin.cleanClaim')}
-                                </AdminPrimaryButton>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-
                 {canSelfClaim && claimable.length > 0 ? (
                   <div className="space-y-2">
-                    {systemPool.length > 0 || cleaningPool.length > 0 ? (
+                    {systemPool.length > 0 ? (
                       <h3 className="text-sm font-semibold text-foreground">
                         {t('admin.availableRequests')}
                       </h3>
@@ -1014,11 +945,15 @@ export function AdminMyTasks({
       >
         {detailRow ? (
           <div className="space-y-3">
+            {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
+            {completeFormError && completeId !== detailRow.id ? (
+              <AdminInlineAlert tone="danger">{completeFormError}</AdminInlineAlert>
+            ) : null}
             <dl className="grid gap-2 text-sm sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <dt className="text-xs text-muted">{t('admin.woInstructions')}</dt>
                 <dd className="mt-0.5 whitespace-pre-wrap text-secondary">
-                  {detailRow.instructions?.trim() || '—'}
+                  {localizeWorkOrderCleaningInstructions(detailRow.instructions, t) || '—'}
                 </dd>
               </div>
               {detailRow.request_photo_url ? (
@@ -1107,22 +1042,35 @@ export function AdminMyTasks({
                 ref={completeFormRef}
                 onSubmit={handleComplete}
                 className={`${adminFormPanelClass} space-y-3`}
+                noValidate
               >
                 <h3 className="text-sm font-semibold text-foreground">
                   {t('admin.woCompleteTitle')}
                 </h3>
+                {completeFormError ? (
+                  <AdminInlineAlert tone="danger">{completeFormError}</AdminInlineAlert>
+                ) : null}
                 <label className="grid gap-1 text-sm text-secondary">
                   {t('admin.woLaborCost')}
                   <input
-                    className={adminFieldClass}
+                    ref={laborCostInputRef}
+                    className={`${adminFieldClass} ${adminFieldInvalidClass(Boolean(laborCostError))}`}
                     inputMode="decimal"
                     value={laborCost}
-                    onChange={(e) => setLaborCost(e.target.value)}
+                    onChange={(e) => {
+                      setLaborCost(e.target.value);
+                      if (laborCostError) setLaborCostError(null);
+                    }}
                     placeholder="0"
-                    required
+                    aria-invalid={laborCostError ? true : undefined}
+                    aria-describedby={laborCostError ? 'wo-labor-cost-error' : undefined}
                     autoFocus
                   />
-                  <span className="text-xs text-muted">{t('admin.woLaborCostHint')}</span>
+                  {laborCostError ? (
+                    <AdminFieldError id="wo-labor-cost-error">{laborCostError}</AdminFieldError>
+                  ) : (
+                    <span className="text-xs text-muted">{t('admin.woLaborCostHint')}</span>
+                  )}
                 </label>
                 <label className="grid gap-1 text-sm text-secondary">
                   {t('admin.woCompletionNote')}

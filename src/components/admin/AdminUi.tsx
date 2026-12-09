@@ -302,6 +302,30 @@ export function AdminInlineAlert({
   );
 }
 
+/**
+ * Field-level validation message. Prefer this over page/background alerts when the
+ * invalid value is tied to a specific control (esp. inside modals).
+ */
+export function AdminFieldError({
+  id,
+  children,
+}: {
+  id?: string;
+  children: ReactNode;
+}) {
+  if (children == null || children === false || children === '') return null;
+  return (
+    <p id={id} role="alert" className="mt-1 text-xs text-danger">
+      {children}
+    </p>
+  );
+}
+
+/** Border/ring helper when a field has a validation error. */
+export function adminFieldInvalidClass(invalid: boolean) {
+  return invalid ? 'border-danger/50 focus:ring-danger/30' : '';
+}
+
 export function AdminSectionLabel({ children }: { children: ReactNode }) {
   return (
     <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">{children}</p>

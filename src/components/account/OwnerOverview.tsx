@@ -466,6 +466,8 @@ export function OwnerOverview({
   const panel = 'flex flex-col rounded-xl border border-border bg-background';
   const rowBtn =
     'flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40';
+  const financeTile =
+    'flex min-h-[6.5rem] flex-col justify-between rounded-xl border border-border bg-background px-3 py-3 text-left transition hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
 
   return (
     <div className="space-y-3 md:space-y-4">
@@ -476,14 +478,14 @@ export function OwnerOverview({
         </p>
       ) : null}
 
-      {/* Top: finance list | attention — height follows content */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:items-start">
-        <section className={panel}>
-          <p className="px-3 pt-2 text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+      {/* Top: finance 2×N compact cards | attention */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-start">
+        <section className="min-w-0 space-y-2">
+          <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
             {t('account.finance')}
           </p>
           {financeCards.length > 0 ? (
-            <div className="divide-y divide-border">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
               {financeCards.map((card) => {
                 const debtHighlight = card.amountClass === 'text-danger';
                 const creditHighlight = card.amountClass === 'text-success';
@@ -492,28 +494,23 @@ export function OwnerOverview({
                     key={card.key}
                     type="button"
                     onClick={card.onClick}
-                    className={`${rowBtn} ${
+                    className={`${financeTile} ${
                       debtHighlight
-                        ? 'bg-danger-bg/70 hover:bg-danger-bg'
+                        ? 'border-danger/25 bg-danger-bg/40 hover:bg-danger-bg/70'
                         : creditHighlight
-                          ? 'bg-success-bg/70 hover:bg-success-bg'
+                          ? 'border-success/20 bg-success-bg/30 hover:bg-success-bg/50'
                           : ''
                     }`}
                   >
-                    <span
-                      className={`w-0.5 shrink-0 self-stretch rounded-full ${
-                        debtHighlight
-                          ? 'bg-danger'
-                          : creditHighlight
-                            ? 'bg-success'
-                            : 'bg-border'
-                      }`}
-                      aria-hidden
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-medium text-foreground">{card.title}</span>
+                    <span className="text-xs font-medium text-secondary sm:text-sm">{card.title}</span>
+                    <span className="mt-2">
                       <span
-                        className={`block text-xs ${
+                        className={`block text-xl font-semibold tracking-tight tabular-nums sm:text-2xl ${card.amountClass}`}
+                      >
+                        {card.amount}
+                      </span>
+                      <span
+                        className={`mt-0.5 block text-[11px] sm:text-xs ${
                           debtHighlight
                             ? 'text-danger'
                             : creditHighlight
@@ -521,21 +518,20 @@ export function OwnerOverview({
                               : 'text-secondary'
                         }`}
                       >
-                        {card.amount} · {card.status}
+                        {card.status}
                       </span>
                       {card.hint ? (
-                        <span className="mt-0.5 block text-[11px] text-muted">{card.hint}</span>
+                        <span className="mt-1 block line-clamp-2 text-[10px] text-muted sm:text-[11px]">
+                          {card.hint}
+                        </span>
                       ) : null}
-                    </span>
-                    <span className="shrink-0 text-muted" aria-hidden>
-                      →
                     </span>
                   </button>
                 );
               })}
             </div>
           ) : (
-            <p className="px-3 py-4 text-sm text-secondary">{t('account.overviewOk')}</p>
+            <p className={`${panel} px-3 py-4 text-sm text-secondary`}>{t('account.overviewOk')}</p>
           )}
         </section>
 

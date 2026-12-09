@@ -1218,6 +1218,7 @@ export interface Database {
           common_area: boolean;
           receipt_absent: boolean;
           created_as_role: string | null;
+          resubmitted_at: string | null;
         };
         Insert: {
           id?: number;
@@ -1248,6 +1249,7 @@ export interface Database {
           common_area?: boolean;
           receipt_absent?: boolean;
           created_as_role?: string | null;
+          resubmitted_at?: string | null;
         };
         Update: {
           id?: number;
@@ -1278,6 +1280,7 @@ export interface Database {
           common_area?: boolean;
           receipt_absent?: boolean;
           created_as_role?: string | null;
+          resubmitted_at?: string | null;
         };
         Relationships: [];
       };

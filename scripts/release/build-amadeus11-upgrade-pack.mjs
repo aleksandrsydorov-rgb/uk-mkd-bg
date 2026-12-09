@@ -220,6 +220,22 @@ ${versions.map((v) => `      ('${v}')`).join(',\n')}
     raise exception 'POSTCHECK_FAIL missing admin_request_internet_enable';
   end if;
 
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema='public' and table_name='uk_expenses'
+      and column_name='resubmitted_at'
+  ) then
+    raise exception 'POSTCHECK_FAIL missing uk_expenses.resubmitted_at';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname='public' and p.proname='is_field_expense_staff'
+  ) then
+    raise exception 'POSTCHECK_FAIL missing is_field_expense_staff';
+  end if;
+
   raise notice 'POSTCHECK_OK migration_count=% properties_active=%', v_migs, v_props;`,
   );
 

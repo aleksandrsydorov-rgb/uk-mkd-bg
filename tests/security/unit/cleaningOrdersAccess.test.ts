@@ -60,4 +60,22 @@ describe('cleaning orders cabinet access', () => {
     expect(groups.map((g) => g.id)).toContain('cleaning');
     expect(groups.find((g) => g.id === 'cleaning')?.items).toEqual(['уборка']);
   });
+
+  it('keeps apartment cleaning and complex claimable requests as separate nav leaves', () => {
+    const groups = buildCleanerNavGroups(baseFlags);
+    expect(groups.find((g) => g.id === 'availableRequests')?.items).toEqual([
+      'доступные_заявки',
+    ]);
+    expect(groups.find((g) => g.id === 'cleaning')?.items).toEqual(['уборка']);
+    const flat = groups.flatMap((g) => g.items);
+    expect(flat.filter((id) => id === 'уборка')).toHaveLength(1);
+    expect(flat.filter((id) => id === 'доступные_заявки')).toHaveLength(1);
+  });
+
+  it('puts my expenses leaf in cleaner nav when showMyExpenses is on', () => {
+    const groups = buildCleanerNavGroups({ ...baseFlags, showMyExpenses: true });
+    expect(groups.map((g) => g.id)).toContain('myexpenses');
+    expect(groups.find((g) => g.id === 'myexpenses')?.items).toEqual(['мои_расходы']);
+  });
 });
+

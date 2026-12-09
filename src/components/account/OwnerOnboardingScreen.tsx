@@ -16,6 +16,10 @@ import {
   markOwnerRegistrationComplete,
   type OwnerOnboardingProperty,
 } from '@/lib/ownerOnboarding';
+import {
+  canRecordPrivacyAckDuringOnboarding,
+  onboardingRequiredActionHints,
+} from '@/lib/ownerOnboardingPdConsent';
 
 const PHONE_COUNTRY_OPTIONS = [
   { code: '+359', label: 'BG (+359)' },
@@ -144,6 +148,18 @@ export function OwnerOnboardingScreen() {
     () => props.filter((p) => p.access_ready && !p.data_confirmed),
     [props],
   );
+  const confirmStepActive = !loading && mustConfirmOnly && needsConfirm.length > 0;
+  const profileStepActive = !loading && incomplete.length > 0;
+  const requiredActionHints = useMemo(
+    () =>
+      onboardingRequiredActionHints({
+        pdConsent,
+        confirmStep: confirmStepActive,
+        confirmCorrect,
+        changeNote,
+      }),
+    [pdConsent, confirmStepActive, confirmCorrect, changeNote],
+  );
 
   async function refresh() {
     const status = await loadOwnerFirstLoginStatus(supabase, locale);
@@ -211,7 +227,9 @@ export function OwnerOnboardingScreen() {
       return false;
     }
     const legal = await loadAcceptanceStatus(supabase, locale);
-    if (legal?.privacy) {
+    // Formal privacy ack only when terms are already satisfied — privacy-only
+    // before terms is rejected by portal_legal_record_acknowledgements.
+    if (canRecordPrivacyAckDuringOnboarding(legal) && legal?.privacy) {
       const recorded = await recordAcknowledgements(supabase, locale, [
         {
           action: 'ack_privacy',
@@ -219,11 +237,8 @@ export function OwnerOnboardingScreen() {
           text_id: legal.privacy.text_id,
         },
       ]);
-      if (!recorded.ok) {
-        setError(t('onboarding.pdConsentSaveFailed'));
-        return false;
-      }
-      return true;
+      if (recorded.ok) return true;
+      // Fall through to auth metadata so onboarding is not blocked platform-wide.
     }
     const { error: metaErr } = await supabase.auth.updateUser({
       data: {
@@ -451,10 +466,24 @@ export function OwnerOnboardingScreen() {
                 .
               </span>
             </label>
+            {requiredActionHints.length > 0 ? (
+              <div
+                className="space-y-1 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-foreground"
+                data-testid="onboarding-required-hints"
+                role="status"
+              >
+                <p className="font-medium">{t('onboarding.requiredActionsTitle')}</p>
+                <ul className="list-disc space-y-0.5 pl-5 text-secondary">
+                  {requiredActionHints.map((key) => (
+                    <li key={key}>{t(`onboarding.${key}`)}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <button
               type="submit"
               className="inline-flex rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-              disabled={busy || !pdConsent || (!confirmCorrect && !changeNote.trim())}
+              disabled={busy || requiredActionHints.length > 0}
             >
               {busy ? t('common.saving') : t('onboarding.confirmContinue')}
             </button>
@@ -621,6 +650,16 @@ export function OwnerOnboardingScreen() {
                 .
               </span>
             </label>
+            {profileStepActive && !pdConsent ? (
+              <div
+                className="rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-foreground"
+                data-testid="onboarding-required-hints"
+                role="status"
+              >
+                <p className="font-medium">{t('onboarding.requiredActionsTitle')}</p>
+                <p className="mt-0.5 text-secondary">{t('onboarding.pdConsentRequired')}</p>
+              </div>
+            ) : null}
             <button
               type="submit"
               className="inline-flex rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"

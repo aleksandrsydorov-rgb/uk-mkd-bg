@@ -43,14 +43,16 @@ export function isGuardRoleValue(role?: string | null) {
   return role === STAFF_ROLE_GUARD;
 }
 
-/** Engineer + gardener: own expense submit / my-expenses workplace. */
+/** Engineer + gardener + cleaner: own expense submit / my-expenses workplace. */
 export function isFieldExpenseStaffRole(role?: string | null) {
-  return isEngineerRole(role) || isGardenerRole(role);
+  return isEngineerRole(role) || isGardenerRole(role) || isCleanerRole(role);
 }
 
 /** Normalize a workplace role used to isolate «Мои расходы» per cabinet. */
 export function normalizeFieldExpenseCabinetRole(role?: string | null): string | null {
-  if (isEngineerRole(role) || isGardenerRole(role)) return String(role).trim();
+  if (isEngineerRole(role) || isGardenerRole(role) || isCleanerRole(role)) {
+    return String(role).trim();
+  }
   return null;
 }
 

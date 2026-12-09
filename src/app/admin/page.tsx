@@ -118,6 +118,7 @@ import { ownerVisibleError } from '@/lib/ownerError';
 import { toUserFacingMessage } from '@/lib/userFacingError';
 import {
   formatPropertyIdentity,
+  formatPropertyIdentityFromList,
   rankPropertySearch,
 } from '@/lib/propertyIdentity';
 import {
@@ -192,6 +193,7 @@ import {
   MAX_EXPENSE_PHOTOS,
   expensePhotoUrls,
   isExpensePublished,
+  isExpenseResubmitted,
   isExpenseReturned,
   isOpeningExpense,
   expenseReceiptServerErrorKey,
@@ -275,6 +277,7 @@ import { AdminEngineerExpenses } from '@/components/admin/AdminEngineerExpenses'
 import { AdminEngineerReadings } from '@/components/admin/AdminEngineerReadings';
 import { AdminEngineerInternet } from '@/components/admin/AdminEngineerInternet';
 import { AdminEngineerElectricityField } from '@/components/admin/AdminEngineerElectricityField';
+import { AdminFieldOverview } from '@/components/admin/AdminFieldOverview';
 import { AdminTariffs } from '@/components/admin/AdminTariffs';
 import {
   canSeeMyWorkOrders,
@@ -680,7 +683,7 @@ function AdminPortal() {
   const isGardenerRole = staffRolesAll.some((r) => isGardenerRoleFn(r));
   const isCleanerRole = staffRolesAll.some((r) => isCleanerRoleFn(r));
   const isAccountantRole = staffRolesAll.some((r) => isUkAccountantRole(r));
-  const isFieldExpenseRole = isEngineerRole || isGardenerRole;
+  const isFieldExpenseRole = isEngineerRole || isGardenerRole || isCleanerRole;
   const isPersonalSettingsRole =
     isEngineerRole || isGardenerRole || isCleanerRole || isAccountantRole;
   /** Field issue/return for materials is not implemented — hide empty inventory workplaces. */
@@ -861,11 +864,15 @@ function AdminPortal() {
     ? labelStaffCabinet(workplaceRoleKey, t)
     : null;
   const workplaceFieldExpenseRole =
-    workplaceRoleKey === 'инженер' || workplaceRoleKey === 'садовник'
+    workplaceRoleKey === 'инженер' ||
+    workplaceRoleKey === 'садовник' ||
+    workplaceRoleKey === 'уборщик'
       ? workplaceRoleKey
       : null;
   const primaryFieldExpenseRole =
-    staffRole === 'инженер' || staffRole === 'садовник' ? staffRole : workplaceFieldExpenseRole;
+    staffRole === 'инженер' || staffRole === 'садовник' || staffRole === 'уборщик'
+      ? staffRole
+      : workplaceFieldExpenseRole;
   const MENU_GROUPS: AdminMenuGroup[] = useMemo(() => {
     const built = buildRoleNavGroups({
       isComplexAdmin: canManageCriticalAccess,
@@ -2011,10 +2018,7 @@ function AdminPortal() {
       if (!systemRes.error && Array.isArray(systemRes.data)) {
         claimable += systemRes.data.length;
       }
-      const cleaningRes = await supabase.rpc('list_claimable_cleaning_orders');
-      if (!cleaningRes.error && Array.isArray(cleaningRes.data)) {
-        claimable += cleaningRes.data.length;
-      }
+      // Apartment cleaning_orders badge is pendingCleaningOrdersCount (section «уборка»).
       if (!cancelled) setOverviewClaimableCount(claimable);
     };
     void refreshClaimable();
@@ -4510,6 +4514,7 @@ function AdminPortal() {
             approved_by: sessionEmail,
             approved_at: new Date().toISOString(),
             approval_note: trimmed,
+            resubmitted_at: null,
           })
           .eq('id', modal.expenseId);
         if (error) {
@@ -4576,6 +4581,7 @@ function AdminPortal() {
   }
 
   async function startEditStaff(s: StaffMember) {
+    setError(null);
     setEditingStaff(s);
     setStaffForm({
       name: s.name,
@@ -4655,6 +4661,7 @@ function AdminPortal() {
   }
 
   function startNewStaff() {
+    setError(null);
     setEditingStaff(null);
     setStaffForm({
       name: '',
@@ -5402,8 +5409,6 @@ function AdminPortal() {
           startToday.setHours(0, 0, 0, 0);
           return due < startToday.getTime() + 2 * 24 * 60 * 60 * 1000;
         }).length;
-        const engineerNearest = overviewTasks.slice(0, 8);
-
         // Accountant workplace: finance registers and expenses first.
         if (isAccountantPrimary || (isAccountantRole && !isEngineerRole)) {
           return (
@@ -5528,98 +5533,58 @@ function AdminPortal() {
             params.delete('wo');
             router.push(`${pathname}?${params.toString()}`, { scroll: false });
           };
-          const renderTaskRow = (task: MyWorkOrderRow) => {
-            const due = formatOverviewDue(task.scheduled_for);
-            const statusLabel =
-              task.status === 'in_progress'
-                ? t('admin.woStatusInProgress')
-                : t('admin.woStatusOpen');
-            return (
-              <button
-                key={task.id}
-                type="button"
-                onClick={() => {
-                  setFocusWorkOrderId(task.id);
-                  navigateAdminSection('мои_задачи');
-                }}
-                className="flex w-full items-center gap-3 py-2.5 text-left hover:bg-hover/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-                aria-label={`${task.title}. ${statusLabel}. ${due.label}`}
-              >
-                {overviewTaskStatusIcon(task.status)}
-                <span className="min-w-0 flex-1 break-words text-sm font-medium text-foreground">
-                  {task.title}
-                </span>
-                <span
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
-                    due.tone === 'success'
-                      ? 'bg-success-bg text-success'
-                      : due.tone === 'warning'
-                        ? 'bg-warning-bg text-warning'
-                        : 'bg-accent-bg text-accent'
-                  }`}
-                >
-                  <CalendarDays className="h-3 w-3" aria-hidden strokeWidth={1.75} />
-                  {due.label}
-                </span>
-                <span className="text-sm text-muted" aria-hidden>
-                  →
-                </span>
-              </button>
-            );
-          };
           return (
-            <div className="space-y-3">
-              <p className="text-sm text-secondary">{t('admin.overviewEngineerLead')}</p>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <AdminMetricCard
-                  icon={Clock}
-                  showChevron
-                  label={t('admin.overviewInProgress')}
-                  value={overviewTasksLoading ? '…' : String(engineerInProgressCount)}
-                  onClick={() => openMyTasks('in_progress')}
-                  aria-label={`${t('admin.overviewInProgress')}: ${engineerInProgressCount}`}
-                />
-                <AdminMetricCard
-                  icon={CircleDot}
-                  showChevron
-                  label={t('admin.overviewNeedAttention')}
-                  value={overviewTasksLoading ? '…' : String(engineerAttentionCount)}
-                  alert={engineerAttentionCount > 0}
-                  onClick={() => openMyTasks('attention')}
-                  aria-label={`${t('admin.overviewNeedAttention')}: ${engineerAttentionCount}`}
-                />
-                <AdminMetricCard
-                  icon={ClipboardList}
-                  showChevron
-                  label={t('admin.overviewAvailableClaim')}
-                  value={overviewTasksLoading ? '…' : String(overviewClaimableCount)}
-                  onClick={() => openAvailableRequests()}
-                  aria-label={`${t('admin.overviewAvailableClaim')}: ${overviewClaimableCount}`}
-                />
-              </div>
-              {overviewClaimableCount === 0 && !overviewTasksLoading ? (
-                <p className="text-sm text-secondary">{t('admin.overviewNoClaimable')}</p>
-              ) : null}
-              <AdminCard pad className="!p-3 md:!p-4">
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-sm font-semibold text-foreground">{t('admin.overviewNearestTasks')}</h2>
-                  <button
-                    type="button"
-                    onClick={() => openMyTasks()}
-                    className={adminBtnTertiaryClass}
-                  >
-                    {t('admin.allTasksLink')}
-                  </button>
-                </div>
-                {overviewTasksLoading ? (
-                  <p className="text-sm text-secondary">{t('common.loading')}</p>
-                ) : engineerNearest.length === 0 ? (
-                  <p className="text-sm text-secondary">{t('admin.overviewTasksEmpty')}</p>
-                ) : (
-                  <div className="divide-y divide-border">{engineerNearest.map(renderTaskRow)}</div>
-                )}
-              </AdminCard>
-            </div>
+            <AdminFieldOverview
+              loading={overviewTasksLoading}
+              tasks={overviewTasks}
+              inProgressCount={engineerInProgressCount}
+              attentionCount={engineerAttentionCount}
+              claimableCount={overviewClaimableCount}
+              internetOpenCount={internetOpenTasks}
+              showInternet={Boolean(showEngineerInternet)}
+              showReadings={Boolean(visibleSectionSet.has('показания'))}
+              showWater={showWater}
+              showElectricity={showElectricity}
+              showMyExpenses={Boolean(visibleSectionSet.has('мои_расходы'))}
+              returnedExpenseCount={returnedUkExpenses.length}
+              ownExpenseCount={ukExpenses.length}
+              formatDue={formatOverviewDue}
+              statusInProgressLabel={t('admin.woStatusInProgress')}
+              statusOpenLabel={t('admin.woStatusOpen')}
+              labels={{
+                lead: t('admin.overviewEngineerLead'),
+                myTasks: t('admin.myTasks'),
+                available: t('admin.availableRequests'),
+                internet: t('admin.internet'),
+                readings: t('admin.readingsNav'),
+                expenses: t('admin.myExpenses'),
+                inProgress: t('admin.overviewInProgress'),
+                needAttention: t('admin.overviewNeedAttention'),
+                noClaimable: t('admin.overviewNoClaimable'),
+                claimableHint: t('admin.overviewClaimableHint'),
+                internetOpen: t('admin.overviewInternetOpen'),
+                internetClear: t('admin.overviewInternetClear'),
+                readingsWater: t('admin.overviewReadingsWater'),
+                readingsElectricity: t('admin.overviewReadingsElectricity'),
+                readingsBoth: t('admin.overviewReadingsBoth'),
+                readingsOpen: t('admin.overviewReadingsOpen'),
+                expensesReturned: t('admin.overviewExpensesReturned'),
+                expensesClear: t('admin.overviewExpensesClear'),
+                expensesTotal: t('admin.overviewExpensesTotal'),
+                openSection: t('admin.overviewOpenSection'),
+                loading: t('common.loading'),
+                tasksEmpty: t('admin.overviewTasksEmpty'),
+              }}
+              onOpenMyTasks={openMyTasks}
+              onOpenAvailable={openAvailableRequests}
+              onOpenInternet={() => navigateAdminSection('интернет')}
+              onOpenReadings={() => navigateAdminSection('показания')}
+              onOpenExpenses={() => navigateAdminSection('мои_расходы')}
+              onOpenTask={(id) => {
+                setFocusWorkOrderId(id);
+                navigateAdminSection('мои_задачи');
+              }}
+            />
           );
         }
 
@@ -6539,11 +6504,11 @@ function AdminPortal() {
                   className={adminFieldClass}
                 >
                   <option value="">{t('form.allCategories')}</option>
-                  <option value="сантехника">{t('cat.plumbing')}</option>
-                  <option value="электрика">{t('cat.electric')}</option>
-                  <option value="уборка">{t('cat.cleaning')}</option>
-                  <option value="отопление">{t('cat.heating')}</option>
-                  <option value="другое">{t('cat.other')}</option>
+                  {REQUEST_WORK_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {labelCategory(cat, t)}
+                    </option>
+                  ))}
                 </select>
                 <select
                   value={reqPriorityFilter}
@@ -8625,7 +8590,7 @@ function AdminPortal() {
                         <>
                           <div className="hidden md:block">
                             <div className="overflow-x-auto">
-                              <table className="w-full min-w-[52rem] text-sm">
+                              <table className="w-full min-w-[56rem] text-sm">
                                 <thead>
                                   <tr className={adminTableHeadRowClass}>
                                     <th className={adminTableCellClass}>{t('admin.date')}</th>
@@ -8634,6 +8599,7 @@ function AdminPortal() {
                                     <th className={adminTableCellClass}>{t('admin.expBudgetCategory')}</th>
                                     <th className={adminTableCellClass}>{t('admin.amount')}</th>
                                     <th className={adminTableCellClass}>{t('admin.status')}</th>
+                                    <th className={adminTableCellClass}>{t('admin.expDetails')}</th>
                                     <th className={adminTableCellClass}>{t('admin.colActions')}</th>
                                   </tr>
                                 </thead>
@@ -8648,51 +8614,37 @@ function AdminPortal() {
                                       showBudget &&
                                       !published &&
                                       expenseNeedsAdminArticleAssignment(exp, budgetCategories);
-                                    const open = expenseDetailId === exp.id;
                                     const purpose = exp.title?.trim() || t('admin.expUntitled');
                                     const openingNote = String(exp.opening_notes ?? '').trim();
                                     const approvalNote = String(exp.approval_note ?? '').trim();
-                                    const description = String(exp.description ?? '').trim();
                                     const showOpeningNote =
                                       !opening &&
                                       Boolean(openingNote) &&
                                       openingNote.toLocaleLowerCase() !== purpose.toLocaleLowerCase();
+                                    const resubmitted = isExpenseResubmitted(exp);
                                     return (
-                                      <tr key={exp.id} className={adminTableRowClass}>
+                                      <tr
+                                        key={exp.id}
+                                        className={`${adminTableRowClass}${
+                                          resubmitted ? ' bg-warning/10' : ''
+                                        }`}
+                                      >
                                         <td className={adminTableCellClass}>{formatUkDate(exp.expense_date)}</td>
                                         <td className={adminTableCellClass}>
                                           <div className="font-medium text-foreground">{purpose}</div>
                                           {approvalNote ? (
-                                            <div className="mt-0.5 text-xs text-secondary">
+                                            <div className="mt-0.5 line-clamp-2 text-xs text-secondary">
                                               {t('admin.expApprovalNoteLabel')}: {approvalNote}
                                             </div>
                                           ) : null}
                                           {showOpeningNote ? (
-                                            <div className="mt-0.5 text-xs text-muted">{openingNote}</div>
+                                            <div className="mt-0.5 line-clamp-2 text-xs text-muted">{openingNote}</div>
                                           ) : null}
                                           {photos.length > 0 ? (
                                             <div className="mt-1.5">
                                               <ExpensePhotoStrip urls={photos} size="sm" />
                                             </div>
                                           ) : null}
-                                          {open && (
-                                            <div className="mt-2 space-y-2">
-                                              {description &&
-                                              description.toLocaleLowerCase() !==
-                                                approvalNote.toLocaleLowerCase() ? (
-                                                <div className="text-xs text-secondary">
-                                                  {t('admin.expDescriptionLabel')}: {description}
-                                                </div>
-                                              ) : null}
-                                              <div className="text-xs text-muted">
-                                                {exp.created_by || t('common.uk')}
-                                                {exp.approved_by
-                                                  ? ` · ${t('admin.expApprovedBy', { name: exp.approved_by })}`
-                                                  : ''}
-                                                {opening ? ` · ${t('admin.expOpeningBadgeHint')}` : ''}
-                                              </div>
-                                            </div>
-                                          )}
                                         </td>
                                         <td className={adminTableCellClass}>
                                           <StatusBadge
@@ -8709,7 +8661,11 @@ function AdminPortal() {
                                         <td className={adminTableCellClass}>
                                           <div className="flex flex-wrap gap-1">
                                             <StatusBadge
-                                              label={labelExpenseStatus(published, t, exp.status)}
+                                              label={
+                                                resubmitted
+                                                  ? t('admin.expStatusResubmitted')
+                                                  : labelExpenseStatus(published, t, exp.status)
+                                              }
                                               tone={
                                                 isExpenseReturned(exp)
                                                   ? 'danger'
@@ -8731,21 +8687,23 @@ function AdminPortal() {
                                               />
                                             ) : null}
                                             {exp.review_note && isExpenseReturned(exp) ? (
-                                              <div className="mt-1 text-xs text-danger">
+                                              <div className="mt-1 line-clamp-2 text-xs text-danger">
                                                 {exp.review_note}
                                               </div>
                                             ) : null}
                                           </div>
                                         </td>
                                         <td className={adminTableCellClass}>
+                                          <button
+                                            type="button"
+                                            onClick={() => setExpenseDetailId(exp.id)}
+                                            className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-accent hover:bg-hover"
+                                          >
+                                            {t('admin.expDetails')}
+                                          </button>
+                                        </td>
+                                        <td className={adminTableCellClass}>
                                           <div className="flex flex-wrap items-center justify-end gap-1">
-                                            <button
-                                              type="button"
-                                              onClick={() => setExpenseDetailId(open ? null : exp.id)}
-                                              className="rounded px-2 py-1 text-xs font-medium text-accent hover:bg-hover"
-                                            >
-                                              {t('admin.expDetails')}
-                                            </button>
                                             {!published && canApproveUkExpenses(staffRole) ? (
                                               <>
                                                 <button
@@ -8808,7 +8766,6 @@ function AdminPortal() {
                                 showBudget &&
                                 !published &&
                                 expenseNeedsAdminArticleAssignment(exp, budgetCategories);
-                              const open = expenseDetailId === exp.id;
                               const purpose = exp.title?.trim() || t('admin.expUntitled');
                               const openingNote = String(exp.opening_notes ?? '').trim();
                               const approvalNote = String(exp.approval_note ?? '').trim();
@@ -8816,21 +8773,26 @@ function AdminPortal() {
                                 !opening &&
                                 Boolean(openingNote) &&
                                 openingNote.toLocaleLowerCase() !== purpose.toLocaleLowerCase();
+                              const resubmitted = isExpenseResubmitted(exp);
                               return (
                                 <div
                                   key={exp.id}
-                                  className="rounded-xl border border-border bg-surface-secondary/40 p-3"
+                                  className={`rounded-xl border p-3 ${
+                                    resubmitted
+                                      ? 'border-warning/40 bg-warning/10'
+                                      : 'border-border bg-surface-secondary/40'
+                                  }`}
                                 >
                                   <div className="flex items-start justify-between gap-2">
                                     <div className="min-w-0">
                                       <div className="text-sm font-medium text-foreground">{purpose}</div>
                                       {approvalNote ? (
-                                        <div className="mt-0.5 text-xs text-secondary">
+                                        <div className="mt-0.5 line-clamp-2 text-xs text-secondary">
                                           {t('admin.expApprovalNoteLabel')}: {approvalNote}
                                         </div>
                                       ) : null}
                                       {showOpeningNote ? (
-                                        <div className="mt-0.5 text-xs text-muted">{openingNote}</div>
+                                        <div className="mt-0.5 line-clamp-2 text-xs text-muted">{openingNote}</div>
                                       ) : null}
                                       <div className="mt-1 text-xs text-muted">
                                         {formatUkDate(exp.expense_date)}
@@ -8846,7 +8808,11 @@ function AdminPortal() {
                                       tone="neutral"
                                     />
                                     <StatusBadge
-                                      label={labelExpenseStatus(published, t, exp.status)}
+                                      label={
+                                        resubmitted
+                                          ? t('admin.expStatusResubmitted')
+                                          : labelExpenseStatus(published, t, exp.status)
+                                      }
                                       tone={
                                         isExpenseReturned(exp)
                                           ? 'danger'
@@ -8869,8 +8835,8 @@ function AdminPortal() {
                                     ) : null}
                                     <button
                                       type="button"
-                                      onClick={() => setExpenseDetailId(open ? null : exp.id)}
-                                      className="text-xs font-medium text-accent"
+                                      onClick={() => setExpenseDetailId(exp.id)}
+                                      className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-medium text-accent"
                                     >
                                       {t('admin.expDetails')}
                                     </button>
@@ -8923,11 +8889,6 @@ function AdminPortal() {
                                       <ExpensePhotoStrip urls={photos} size="sm" />
                                     </div>
                                   ) : null}
-                                  {open && opening ? (
-                                    <div className="mt-2 text-xs text-muted">
-                                      {t('admin.expOpeningBadgeHint')}
-                                    </div>
-                                  ) : null}
                                 </div>
                               );
                             })}
@@ -8940,6 +8901,179 @@ function AdminPortal() {
               </div>
             )}
             </AdminCard>
+
+            {(() => {
+              const detail =
+                expenseDetailId != null
+                  ? ukExpenses.find((e) => e.id === expenseDetailId) ?? null
+                  : null;
+              if (!detail) return null;
+              const published = isExpensePublished(detail);
+              const opening = isOpeningExpense(detail);
+              const photos = expensePhotoUrls(detail);
+              const purpose = detail.title?.trim() || t('admin.expUntitled');
+              const description = String(detail.description ?? '').trim();
+              const approvalNote = String(detail.approval_note ?? '').trim();
+              const reviewNote = String(detail.review_note ?? '').trim();
+              const openingNote = String(detail.opening_notes ?? '').trim();
+              const resubmitted = isExpenseResubmitted(detail);
+              const objectLabel = detail.common_area
+                ? t('admin.invLocKind_common_area')
+                : detail.property_id != null
+                  ? formatPropertyIdentityFromList(properties, detail.property_id, t)
+                  : '—';
+              const cat = detail.budget_category_id
+                ? budgetCategories.find((c) => c.id === detail.budget_category_id) ?? null
+                : null;
+              return (
+                <AdminModal
+                  open
+                  size="lg"
+                  title={purpose}
+                  titleMeta={
+                    <span className="text-xs text-muted">
+                      {formatUkDate(detail.expense_date)} · {money(detail.amount)}
+                    </span>
+                  }
+                  closeLabel={t('common.close')}
+                  onClose={() => setExpenseDetailId(null)}
+                  onRequestClose={() => setExpenseDetailId(null)}
+                  footer={
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <AdminSecondaryButton type="button" onClick={() => setExpenseDetailId(null)}>
+                        {t('common.close')}
+                      </AdminSecondaryButton>
+                      {!published && canApproveUkExpenses(staffRole) ? (
+                        <>
+                          {!isExpenseReturned(detail) ? (
+                            <AdminSecondaryButton
+                              type="button"
+                              onClick={() => {
+                                setExpenseDetailId(null);
+                                openReturnExpenseNote(detail);
+                              }}
+                            >
+                              {t('admin.expReturn')}
+                            </AdminSecondaryButton>
+                          ) : null}
+                          <AdminPrimaryButton
+                            type="button"
+                            onClick={() => {
+                              setExpenseDetailId(null);
+                              openApproveExpenseNote(detail);
+                            }}
+                          >
+                            {t('admin.expPublish')}
+                          </AdminPrimaryButton>
+                        </>
+                      ) : null}
+                    </div>
+                  }
+                >
+                  <div className="space-y-4 text-sm">
+                    <div className="flex flex-wrap gap-1.5">
+                      <StatusBadge
+                        label={
+                          resubmitted
+                            ? t('admin.expStatusResubmitted')
+                            : labelExpenseStatus(published, t, detail.status)
+                        }
+                        tone={
+                          isExpenseReturned(detail)
+                            ? 'danger'
+                            : published
+                              ? 'info'
+                              : 'warning'
+                        }
+                      />
+                      <StatusBadge
+                        label={
+                          opening
+                            ? t('admin.expOriginOpening')
+                            : isClientExpenseCategory(cat)
+                              ? t('admin.expOriginClient')
+                              : isComplexBudgetUkExpense(detail, budgetCategories)
+                                ? t('admin.expOriginComplex')
+                                : t('admin.expOriginOperational')
+                        }
+                        tone="neutral"
+                      />
+                      {opening ? (
+                        <StatusBadge label={t('admin.expOpeningBadgeHint')} tone="neutral" />
+                      ) : null}
+                    </div>
+                    <dl className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <dt className="text-xs text-muted">{t('admin.expAuthor')}</dt>
+                        <dd className="mt-0.5 text-foreground">
+                          {detail.created_by || t('common.uk')}
+                          {detail.created_as_role
+                            ? ` · ${labelStaffRole(detail.created_as_role, t)}`
+                            : ''}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted">{t('admin.expObject')}</dt>
+                        <dd className="mt-0.5 text-foreground">{objectLabel}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted">{t('admin.expBudgetCategory')}</dt>
+                        <dd className="mt-0.5 text-foreground">
+                          {cat ? categoryLabel(cat, locale) : t('admin.expBudgetCategoryNone')}
+                        </dd>
+                      </div>
+                      {detail.approved_by ? (
+                        <div className="sm:col-span-2">
+                          <dt className="text-xs text-muted">
+                            {t('admin.expApprovedBy', { name: detail.approved_by })}
+                          </dt>
+                          {detail.approved_at ? (
+                            <dd className="mt-0.5 text-secondary">
+                              {formatOwnerDateTime(detail.approved_at, locale)}
+                            </dd>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </dl>
+                    <div>
+                      <p className="text-xs text-muted">{t('admin.expDescriptionLabel')}</p>
+                      <p className="mt-1 whitespace-pre-wrap text-foreground">
+                        {description || t('admin.expNoDescription')}
+                      </p>
+                    </div>
+                    {approvalNote ? (
+                      <div>
+                        <p className="text-xs text-muted">{t('admin.expApprovalNoteLabel')}</p>
+                        <p className="mt-1 whitespace-pre-wrap text-foreground">{approvalNote}</p>
+                      </div>
+                    ) : null}
+                    {reviewNote ? (
+                      <div>
+                        <p className="text-xs text-muted">{t('admin.expReturnNote')}</p>
+                        <p className="mt-1 whitespace-pre-wrap text-danger">{reviewNote}</p>
+                      </div>
+                    ) : null}
+                    {openingNote &&
+                    openingNote.toLocaleLowerCase() !== purpose.toLocaleLowerCase() ? (
+                      <div>
+                        <p className="text-xs text-muted">{t('admin.expOriginOpening')}</p>
+                        <p className="mt-1 whitespace-pre-wrap text-secondary">{openingNote}</p>
+                      </div>
+                    ) : null}
+                    <div>
+                      <p className="text-xs text-muted">{t('admin.expReceiptFiles')}</p>
+                      {photos.length > 0 ? (
+                        <div className="mt-2">
+                          <ExpensePhotoStrip urls={photos} size="md" />
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-secondary">{t('admin.expReceiptMissing')}</p>
+                      )}
+                    </div>
+                  </div>
+                </AdminModal>
+              );
+            })()}
 
             <AdminModal
               open={expenseNoteModal != null}
@@ -9055,11 +9189,53 @@ function AdminPortal() {
                   </AdminPrimaryButton>
                 </div>
               ) : null}
-              {canEditStaff && showStaffForm ? (
-                <form onSubmit={handleSaveStaff} className={adminFormPanelClass}>
-                  <h3 className="text-sm font-semibold text-foreground">
-                    {editingStaff ? t('admin.staffEdit') : t('admin.staffNew')}
-                  </h3>
+              {canEditStaff ? (
+                <AdminModal
+                  open={showStaffForm}
+                  size="workplace"
+                  title={editingStaff ? t('admin.staffEdit') : t('admin.staffNew')}
+                  titleMeta={
+                    editingStaff
+                      ? [editingStaff.name, labelStaffRole(editingStaff.role, t)]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : t('admin.staffPositionVsAccessHint')
+                  }
+                  closeLabel={t('common.close')}
+                  entityKey={editingStaff ? `staff-edit-${editingStaff.id}` : 'staff-new'}
+                  onClose={() => {
+                    if (staffSubmitting) return;
+                    setShowStaffForm(false);
+                  }}
+                  onRequestClose={() => {
+                    if (staffSubmitting) return;
+                    setShowStaffForm(false);
+                  }}
+                  footer={
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <AdminSecondaryButton
+                        type="button"
+                        disabled={staffSubmitting}
+                        onClick={() => setShowStaffForm(false)}
+                      >
+                        {t('common.cancel')}
+                      </AdminSecondaryButton>
+                      <AdminPrimaryButton
+                        type="submit"
+                        form="admin-staff-form"
+                        disabled={staffSubmitting}
+                      >
+                        {staffSubmitting ? t('admin.staffSaving') : t('common.save')}
+                      </AdminPrimaryButton>
+                    </div>
+                  }
+                >
+                <form
+                  id="admin-staff-form"
+                  onSubmit={handleSaveStaff}
+                  className="space-y-3"
+                >
+                  {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
                   <p className="text-xs text-muted">{t('admin.staffPositionVsAccessHint')}</p>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <input className={adminFieldClass}
@@ -9328,33 +9504,40 @@ function AdminPortal() {
                       ) : null}
                     </div>
                   ) : null}
-                  <div className="flex flex-wrap gap-2">
-                    <AdminPrimaryButton type="submit" disabled={staffSubmitting}>
-                      {staffSubmitting ? t('admin.staffSaving') : t('common.save')}
-                    </AdminPrimaryButton>
-                    <AdminSecondaryButton
-                      type="button"
-                      disabled={staffSubmitting}
-                      onClick={() => setShowStaffForm(false)}
-                    >
-                      {t('common.cancel')}
-                    </AdminSecondaryButton>
-                  </div>
                 </form>
+                </AdminModal>
               ) : null}
               {staffForList.length === 0 ? (
-                showStaffForm ? null : (
-                  <AdminEmptyState
-                    title={
-                      staffListTab === 'archive' ? t('admin.staffTabArchive') : t('admin.staffEmpty')
-                    }
-                  />
-                )
+                <AdminEmptyState
+                  title={
+                    staffListTab === 'archive' ? t('admin.staffTabArchive') : t('admin.staffEmpty')
+                  }
+                />
               ) : (
                 <>
                   <div className="space-y-2 md:hidden">
                     {staffForList.map((s) => (
-                      <div key={s.id} className="rounded-[12px] border border-border bg-surface p-3">
+                      <div
+                        key={s.id}
+                        role={canEditStaff ? 'button' : undefined}
+                        tabIndex={canEditStaff ? 0 : undefined}
+                        onClick={canEditStaff ? () => void startEditStaff(s) : undefined}
+                        onKeyDown={
+                          canEditStaff
+                            ? (e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  void startEditStaff(s);
+                                }
+                              }
+                            : undefined
+                        }
+                        className={`rounded-[12px] border border-border bg-surface p-3 ${
+                          canEditStaff
+                            ? 'cursor-pointer hover:bg-hover/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40'
+                            : ''
+                        }`}
+                      >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="truncate text-sm font-medium text-foreground" title={s.name}>
@@ -9394,7 +9577,11 @@ function AdminPortal() {
                           </div>
                         ) : null}
                         {canEditStaff ? (
-                          <div className="mt-2 flex flex-wrap items-center gap-1">
+                          <div
+                            className="mt-2 flex flex-wrap items-center gap-1"
+                            onClick={(e) => e.stopPropagation()}
+                            onKeyDown={(e) => e.stopPropagation()}
+                          >
                             {s.email?.trim() ? (
                               <AdminSecondaryButton
                                 type="button"
@@ -9455,7 +9642,15 @@ function AdminPortal() {
                       </thead>
                       <tbody>
                         {staffForList.map((s) => (
-                          <tr key={s.id} className={adminTableRowClass}>
+                          <tr
+                            key={s.id}
+                            className={`${adminTableRowClass} ${
+                              canEditStaff
+                                ? 'cursor-pointer hover:bg-hover/50 focus-within:bg-hover/30'
+                                : ''
+                            }`}
+                            onClick={canEditStaff ? () => void startEditStaff(s) : undefined}
+                          >
                             <td className={`${adminTableCellClass} max-w-[12rem] font-medium text-foreground`}>
                               <span className="block truncate" title={s.name}>
                                 {s.name}
@@ -9498,7 +9693,10 @@ function AdminPortal() {
                             </td>
                             {canEditStaff ? (
                               <td className={adminTableCellClass}>
-                                <div className="flex flex-wrap items-center gap-1">
+                                <div
+                                  className="flex flex-wrap items-center gap-1"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
                                   {s.email?.trim() ? (
                                     <button
                                       type="button"
@@ -10514,20 +10712,24 @@ function AdminPortal() {
           : 'overflow-y-auto pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0'
       }`}>
         <div className="sticky top-0 z-10 shrink-0 border-b border-border bg-surface">
-          <div className="flex items-center justify-between gap-3 px-3 py-2 md:px-6 md:py-3 max-[640px]:py-1.5">
-            <div className="min-w-0">
-              <p className="truncate text-xs font-bold tracking-[0.02em] text-foreground">
-                {complexBranding.complexName.trim() || (complexBranding.loading ? '…' : '—')}
-              </p>
-              {/* Field cabinets already name the section in the sidebar / bottom nav. */}
-              {!workplaceCabinetTitle ? (
+          <div
+            className={`flex items-center gap-3 px-3 py-2 md:px-6 md:py-3 max-[640px]:py-1.5 ${
+              workplaceCabinetTitle ? 'justify-end' : 'justify-between'
+            }`}
+          >
+            {/* Staff cabinets: section name lives in the sidebar / bottom nav only. */}
+            {workplaceCabinetTitle ? (
+              <h1 className="sr-only">{menuByKey.get(activeMenu)?.label}</h1>
+            ) : (
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold tracking-[0.02em] text-foreground">
+                  {complexBranding.complexName.trim() || (complexBranding.loading ? '…' : '—')}
+                </p>
                 <h1 className="truncate text-base font-semibold md:text-lg">
                   {menuByKey.get(activeMenu)?.label}
                 </h1>
-              ) : (
-                <h1 className="sr-only">{menuByKey.get(activeMenu)?.label}</h1>
-              )}
-            </div>
+              </div>
+            )}
             <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"

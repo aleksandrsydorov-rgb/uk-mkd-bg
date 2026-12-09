@@ -51,6 +51,30 @@ describe('field expense cabinet scope', () => {
   it('normalizes only field expense cabinet roles', () => {
     expect(normalizeFieldExpenseCabinetRole('инженер')).toBe('инженер');
     expect(normalizeFieldExpenseCabinetRole('садовник')).toBe('садовник');
+    expect(normalizeFieldExpenseCabinetRole('уборщик')).toBe('уборщик');
     expect(normalizeFieldExpenseCabinetRole('охрана')).toBeNull();
   });
+
+  it('shows cleaner expenses in cleaner cabinet', () => {
+    expect(
+      ukExpenseBelongsToCabinet({
+        createdBy: 'cleaner@x.com',
+        createdAsRole: 'уборщик',
+        sessionEmail: 'cleaner@x.com',
+        cabinetRole: 'уборщик',
+        primaryFieldRole: 'уборщик',
+      }),
+    ).toBe(true);
+
+    expect(
+      ukExpenseBelongsToCabinet({
+        createdBy: 'cleaner@x.com',
+        createdAsRole: 'уборщик',
+        sessionEmail: 'cleaner@x.com',
+        cabinetRole: 'инженер',
+        primaryFieldRole: 'инженер',
+      }),
+    ).toBe(false);
+  });
 });
+

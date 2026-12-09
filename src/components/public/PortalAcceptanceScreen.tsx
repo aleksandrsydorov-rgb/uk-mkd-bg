@@ -119,7 +119,12 @@ export function PortalAcceptanceScreen() {
       }
       setStatus(nextStatus);
       setTerms(false);
-      setPrivacy(false);
+      // Carry forward PD consent from onboarding (auth metadata) onto privacy checkbox.
+      const metaConsent = Boolean(
+        (data.user.user_metadata as { onboarding_pd_consent_at?: unknown } | null)
+          ?.onboarding_pd_consent_at,
+      );
+      setPrivacy(Boolean(nextStatus.privacy && metaConsent));
       setRules(false);
     })();
     return () => {
@@ -131,6 +136,10 @@ export function PortalAcceptanceScreen() {
     if (!status?.terms) return;
     if (!terms) {
       setError(t('legal.acceptRequired'));
+      return;
+    }
+    if (status.privacy && !privacy) {
+      setError(t('onboarding.pdConsentRequired'));
       return;
     }
     setBusy(true);
@@ -216,6 +225,7 @@ export function PortalAcceptanceScreen() {
                   offer={status.privacy}
                   statement={status.statements.ack_privacy}
                   checked={privacy}
+                  required
                   onChange={setPrivacy}
                 />
               ) : null}
@@ -227,10 +237,24 @@ export function PortalAcceptanceScreen() {
                   onChange={setRules}
                 />
               ) : null}
+              {!terms || (status.privacy && !privacy) ? (
+                <div
+                  className="space-y-1 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-foreground"
+                  role="status"
+                >
+                  <p className="font-medium">{t('onboarding.requiredActionsTitle')}</p>
+                  <ul className="list-disc space-y-0.5 pl-5 text-secondary">
+                    {!terms ? <li>{t('legal.acceptRequired')}</li> : null}
+                    {status.privacy && !privacy ? (
+                      <li>{t('onboarding.pdConsentRequired')}</li>
+                    ) : null}
+                  </ul>
+                </div>
+              ) : null}
               <button
                 type="button"
                 className="inline-flex rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-                disabled={busy}
+                disabled={busy || !terms || Boolean(status.privacy && !privacy)}
                 onClick={() => void continueToCabinet()}
               >
                 {busy ? t('common.saving') : t('legal.acceptContinue')}

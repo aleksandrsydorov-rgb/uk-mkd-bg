@@ -34,6 +34,7 @@ import { ApartmentCombobox, type ApartmentOption } from '@/components/admin/Apar
 import { StatusBadge } from '@/components/account/ownerUi';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { formatPropertyIdentityFromList } from '@/lib/propertyIdentity';
+import { localizeWorkOrderCleaningInstructions } from '@/lib/cleaningInstructions';
 
 type PropertyOption = ApartmentOption;
 
@@ -420,7 +421,9 @@ export function AdminWorkOrders({
   }
 
   function instructionsLine(text: string | null | undefined) {
-    const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+    const value = localizeWorkOrderCleaningInstructions(text, t)
+      .replace(/\s+/g, ' ')
+      .trim();
     if (!value) return null;
     return t('admin.woInstructionsLine', { text: value });
   }

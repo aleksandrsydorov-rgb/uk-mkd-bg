@@ -6,7 +6,11 @@ import { PublicFooter } from '@/components/public/PublicFooter';
 import { useI18n } from '@/i18n/I18nProvider';
 import { CLIENT_STORAGE_INVENTORY, COOKIE_BANNER_REQUIRED } from '@/lib/portalLegal/cookies';
 import { portalLegalKind, type PortalLegalSlug } from '@/lib/portalLegal/kinds';
-import { OPERATOR_FACTS } from '@/lib/portalLegal/operatorFacts';
+import {
+  OPERATOR_REGISTRY_LINKS,
+  operatorMissingFields,
+} from '@/lib/portalLegal/operatorFacts';
+import { usePublicOperatorFacts } from '@/lib/portalLegal/usePublicOperatorFacts';
 import type { LegalArchiveItem, LegalSnapshot } from '@/lib/portalLegal/server';
 
 function formatDate(value: string | null, locale: string) {
@@ -65,7 +69,7 @@ export function LegalDocumentView({
   return (
     <div className="legal-page">
       <main className="legal-main">
-        <p className="legal-kicker">{t('legal.footerComplex')}</p>
+        <LegalPageKicker />
         <h1>{t(`legal.link${slug === 'operator' ? 'Contacts' : slug === 'terms' ? 'Terms' : slug === 'privacy' ? 'Privacy' : slug === 'cookies' ? 'Cookies' : 'Rules'}`)}</h1>
         {slug === 'operator' ? <OperatorFacts /> : null}
         {slug === 'cookies' ? <CookieFacts /> : null}
@@ -145,33 +149,87 @@ export function LegalDocumentView({
   );
 }
 
+function LegalPageKicker() {
+  const { t } = useI18n();
+  const { facts } = usePublicOperatorFacts();
+  return (
+    <p className="legal-kicker">
+      {facts.complex_display_name || t('legal.footerComplexFallback')}
+    </p>
+  );
+}
+
 function OperatorFacts() {
   const { t } = useI18n();
+  const { facts, ready } = usePublicOperatorFacts();
+  const missing = operatorMissingFields(facts);
+
+  if (!ready) {
+    return (
+      <section className="legal-facts">
+        <p>{t('common.loading')}</p>
+      </section>
+    );
+  }
+
+  const title = facts.operator_name || t('legal.operatorPending');
+
   return (
     <section className="legal-facts">
+      {facts.complex_display_name ? (
+        <p className="legal-note">{facts.complex_display_name}</p>
+      ) : null}
       <p>
-        <strong>{OPERATOR_FACTS.operatorName}</strong>
-        {' · ЕИК '}
-        {OPERATOR_FACTS.eik}
+        <strong>{title}</strong>
+        {facts.eik ? ` · ЕИК ${facts.eik}` : null}
       </p>
+      {facts.registration_country ? (
+        <p>
+          {t('legal.registrationCountryLabel')}: {facts.registration_country}
+        </p>
+      ) : null}
+      {facts.manager ? (
+        <p>
+          {t('legal.managerLabel')}
+          {facts.manager_title ? ` (${facts.manager_title})` : ''}: {facts.manager}
+        </p>
+      ) : null}
+      {facts.registered_address ? (
+        <p>
+          {t('legal.addressLabel')}: {facts.registered_address}
+        </p>
+      ) : null}
+      {facts.correspondence_address ? (
+        <p>
+          {t('legal.correspondenceAddressLabel')}: {facts.correspondence_address}
+        </p>
+      ) : null}
+      {facts.phone ? (
+        <p>
+          {t('legal.phoneLabel')}: {facts.phone}
+        </p>
+      ) : null}
+      {facts.email ? (
+        <p>
+          {t('legal.emailLabel')}: {facts.email}
+        </p>
+      ) : null}
       <p>
-        {t('legal.managerLabel')}: {OPERATOR_FACTS.manager}
+        {t('legal.vatLabel')}:{' '}
+        {facts.vat_number
+          ? facts.vat_number
+          : facts.vat_registered
+            ? t('legal.vatRegisteredYes')
+            : t('legal.vatRegisteredNo')}
       </p>
-      <p>
-        {t('legal.addressLabel')}: {OPERATOR_FACTS.registeredAddress}
-      </p>
-      <p className="legal-note">{t('legal.addressUnverified')}</p>
-      <p>
-        {t('legal.certificateLabel')}:{' '}
-        {t('legal.certificateValue', {
-          number: OPERATOR_FACTS.certificateNumber,
-          issued: OPERATOR_FACTS.certificateIssuedOn,
-          until: OPERATOR_FACTS.certificateValidUntil,
-        })}
-      </p>
+      {facts.apartment_count != null ? (
+        <p>
+          {t('legal.apartmentCountLabel')}: {facts.apartment_count}
+        </p>
+      ) : null}
       <h2>{t('legal.registriesTitle')}</h2>
       <ul>
-        {OPERATOR_FACTS.registries.map((item) => (
+        {OPERATOR_REGISTRY_LINKS.map((item) => (
           <li key={item.id}>
             <a href={item.href} rel="noreferrer">
               {item.id === 'commercial' ? t('legal.registryCommercial') : t('legal.registryMrrb')}
@@ -179,13 +237,23 @@ function OperatorFacts() {
           </li>
         ))}
       </ul>
-      <h2>{t('legal.missingTitle')}</h2>
-      <ul>
-        <li>{t('legal.missingPhone')}</li>
-        <li>{t('legal.missingEmail')}</li>
-        <li>{t('legal.missingActivity')}</li>
-        <li>{t('legal.missingVat')}</li>
-      </ul>
+      {missing.length > 0 ? (
+        <>
+          <h2>{t('legal.missingTitle')}</h2>
+          <ul>
+            {missing.includes('operatorName') ? <li>{t('legal.missingOperatorName')}</li> : null}
+            {missing.includes('eik') ? <li>{t('legal.missingEik')}</li> : null}
+            {missing.includes('manager') ? <li>{t('legal.missingManager')}</li> : null}
+            {missing.includes('registeredAddress') ? (
+              <li>{t('legal.missingRegisteredAddress')}</li>
+            ) : null}
+            {missing.includes('phone') ? <li>{t('legal.missingPhone')}</li> : null}
+            {missing.includes('email') ? <li>{t('legal.missingEmail')}</li> : null}
+            {missing.includes('activityAddress') ? <li>{t('legal.missingActivity')}</li> : null}
+            {missing.includes('vatStatus') ? <li>{t('legal.missingVat')}</li> : null}
+          </ul>
+        </>
+      ) : null}
     </section>
   );
 }

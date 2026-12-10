@@ -6,7 +6,12 @@ import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { ownerVisibleError } from '@/lib/ownerError';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
-import { AdminInlineAlert, AdminPrimaryButton, adminCardClass } from '@/components/admin/AdminUi';
+import {
+  AdminInlineAlert,
+  AdminPrimaryButton,
+  AdminSecondaryButton,
+  adminCardClass,
+} from '@/components/admin/AdminUi';
 import {
   bookCardChangeFieldLabelKey,
   formatBookCardChangeValue,
@@ -123,6 +128,25 @@ export function AdminOwnerFirstEntryReviews({
     }
   }
 
+  async function rejectCardChange(id: number) {
+    setBusyId(id);
+    setError(null);
+    setSuccess(null);
+    try {
+      const { error: rpcErr } = await supabase.rpc(
+        'admin_reject_owner_book_card_change' as never,
+        { p_request_id: id, p_note: null } as never,
+      );
+      if (rpcErr) throw rpcErr;
+      setSuccess(t('admin.uaCardChangeRejected'));
+      await load();
+    } catch (e: unknown) {
+      setError(ownerVisibleError(e, t('admin.errGeneric')));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   if (loading) {
     return <p className="text-sm text-muted">{t('common.loading')}</p>;
   }
@@ -199,6 +223,13 @@ export function AdminOwnerFirstEntryReviews({
                       >
                         {t('admin.uaCardChangeApply')}
                       </AdminPrimaryButton>
+                      <AdminSecondaryButton
+                        type="button"
+                        disabled={busyId === c.id}
+                        onClick={() => void rejectCardChange(c.id)}
+                      >
+                        {t('admin.uaCardChangeReject')}
+                      </AdminSecondaryButton>
                       {onOpenBook ? (
                         <button
                           type="button"

@@ -36,12 +36,27 @@ export const SETTINGS_TABS = [
   'security',
 ] as const;
 
+/** Field/owner personal settings: no Overview launcher (it only duplicated these two). */
+export const PERSONAL_SETTINGS_TABS = ['notify', 'security'] as const;
+
 export type SettingsTabId = (typeof SETTINGS_TABS)[number];
+export type PersonalSettingsTabId = (typeof PERSONAL_SETTINGS_TABS)[number];
 
 export function parseSettingsTab(raw: string | null | undefined): SettingsTabId {
   const v = String(raw ?? '').trim();
   if ((SETTINGS_TABS as readonly string[]).includes(v)) return v as SettingsTabId;
   return 'hub';
+}
+
+export function parsePersonalSettingsTab(
+  raw: string | null | undefined,
+): PersonalSettingsTabId {
+  const v = String(raw ?? '').trim();
+  if ((PERSONAL_SETTINGS_TABS as readonly string[]).includes(v)) {
+    return v as PersonalSettingsTabId;
+  }
+  // Legacy ?tab=hub (and unknown) → notifications.
+  return 'notify';
 }
 
 type OverviewCardKey = string;
@@ -140,7 +155,7 @@ export function AdminSettingsHub({
   overviewCards,
 }: Props) {
   const visibleTabs = personalOnly
-    ? (['hub', 'notify', 'security'] as const satisfies readonly SettingsTabId[])
+    ? (PERSONAL_SETTINGS_TABS as readonly SettingsTabId[])
     : SETTINGS_TABS;
   const tabs = visibleTabs.map((id) => {
     const icons = {
@@ -171,63 +186,59 @@ export function AdminSettingsHub({
 
   let body: ReactNode = null;
 
-  if (activeTab === 'hub') {
+  // Personal cabinets never show Overview — resolve legacy hub to notify below.
+  if (personalOnly && (activeTab === 'hub' || activeTab === 'complex' || activeTab === 'modules' || activeTab === 'access' || activeTab === 'finance')) {
+    // Fall through: page should rewrite URL; render notify as safe default.
+    body = (
+      <NotificationPreferencesPanel
+        supabase={supabase}
+        t={t}
+        roleHint={personalRoleHint}
+        compact
+      />
+    );
+  } else if (activeTab === 'hub') {
     body = (
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
-          {!personalOnly ? (
-            <>
-              <HubRow
-                title={t('admin.settingsTabComplex')}
-                lead={t('admin.settingsHubComplexLead')}
-                icon={Building2}
-                onClick={() => onTabChange('complex')}
-              />
-              <HubRow
-                title={t('admin.settingsTabModules')}
-                lead={t('admin.settingsHubModulesLead')}
-                icon={Boxes}
-                onClick={() => onTabChange('modules')}
-              />
-              <HubRow
-                title={t('admin.settingsTabAccess')}
-                lead={t('admin.settingsHubAccessLead')}
-                icon={KeyRound}
-                onClick={() => onTabChange('access')}
-              />
-              <HubRow
-                title={t('admin.settingsTabNotify')}
-                lead={t('admin.settingsHubNotifyLead')}
-                icon={Bell}
-                onClick={() => onNavigateSection('уведомления')}
-              />
-              <HubRow
-                title={t('admin.settingsTabFinance')}
-                lead={t('admin.settingsHubFinanceLead')}
-                icon={Wallet}
-                onClick={() => onTabChange('finance')}
-              />
-            </>
-          ) : (
-            <HubRow
-              title={t('admin.settingsTabNotify')}
-              lead={t('admin.settingsPersonalNotifyLead')}
-              icon={Bell}
-              onClick={() => onTabChange('notify')}
-            />
-          )}
+          <HubRow
+            title={t('admin.settingsTabComplex')}
+            lead={t('admin.settingsHubComplexLead')}
+            icon={Building2}
+            onClick={() => onTabChange('complex')}
+          />
+          <HubRow
+            title={t('admin.settingsTabModules')}
+            lead={t('admin.settingsHubModulesLead')}
+            icon={Boxes}
+            onClick={() => onTabChange('modules')}
+          />
+          <HubRow
+            title={t('admin.settingsTabAccess')}
+            lead={t('admin.settingsHubAccessLead')}
+            icon={KeyRound}
+            onClick={() => onTabChange('access')}
+          />
+          <HubRow
+            title={t('admin.settingsTabNotify')}
+            lead={t('admin.settingsHubNotifyLead')}
+            icon={Bell}
+            onClick={() => onNavigateSection('уведомления')}
+          />
+          <HubRow
+            title={t('admin.settingsTabFinance')}
+            lead={t('admin.settingsHubFinanceLead')}
+            icon={Wallet}
+            onClick={() => onTabChange('finance')}
+          />
           <HubRow
             title={t('admin.settingsTabSecurity')}
-            lead={
-              personalOnly
-                ? t('admin.settingsPersonalSecurityLead')
-                : t('admin.settingsHubSecurityLead')
-            }
+            lead={t('admin.settingsHubSecurityLead')}
             icon={Shield}
             onClick={() => onTabChange('security')}
           />
         </div>
-        {canManageCriticalAccess && !personalOnly ? (
+        {canManageCriticalAccess ? (
           <HubRow
             title={t('admin.is1Title')}
             lead={t('admin.settingsHubInitialSetupLead')}
@@ -236,10 +247,6 @@ export function AdminSettingsHub({
           />
         ) : null}
       </div>
-    );
-  } else if (personalOnly && (activeTab === 'complex' || activeTab === 'modules' || activeTab === 'access' || activeTab === 'finance')) {
-    body = (
-      <p className="text-sm text-secondary">{t('admin.errNoAccess')}</p>
     );
   } else if (activeTab === 'complex') {
     body = (
@@ -443,7 +450,11 @@ export function AdminSettingsHub({
           aria-label={t('admin.settingsTitle')}
           tabs={tabs}
           active={activeTab}
-          onChange={(id) => onTabChange(parseSettingsTab(id))}
+          onChange={(id) =>
+            onTabChange(
+              personalOnly ? parsePersonalSettingsTab(id) : parseSettingsTab(id),
+            )
+          }
           className="border-0 bg-transparent p-0 shadow-none"
         />
         <div className="border-t border-border pt-4">{body}</div>

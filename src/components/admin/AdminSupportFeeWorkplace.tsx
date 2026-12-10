@@ -427,6 +427,8 @@ export function AdminSupportFeeWorkplace({
   const [termsAdminPercent, setTermsAdminPercent] = useState<SupportFeeAdminPercent | 0>(0);
   const [termsReason, setTermsReason] = useState('');
   const [termsBusy, setTermsBusy] = useState(false);
+  /** After «Применить» terms — offer Register payment → pay popup. */
+  const [termsPayReadyId, setTermsPayReadyId] = useState<string>('');
   const [payReceiptFields, setPayReceiptFields] = useState<PaymentReceiptPayFieldValues>(emptyReceiptPayFields);
   const [waiveBusyId, setWaiveBusyId] = useState<string | null>(null);
   const [lastPayReceipt, setLastPayReceipt] = useState<PaymentReceiptRow | null>(null);
@@ -859,11 +861,14 @@ export function AdminSupportFeeWorkplace({
     setError(null);
     setLastPayReceipt(null);
     setLastPayAmountLabel(null);
-    setTermsAssessmentId('');
-    setTermsReason('');
-    setTermsMode('policy');
-    setTermsAdminAdjustment('none');
-    setTermsAdminPercent(0);
+    // Keep just-applied terms so the pay popup opens on the updated quote.
+    if (!termsPayReadyId) {
+      setTermsAssessmentId('');
+      setTermsReason('');
+      setTermsMode('policy');
+      setTermsAdminAdjustment('none');
+      setTermsAdminPercent(0);
+    }
     setPayOpen(true);
     setPayEffectiveDate(sofiaCalendarYmd());
     setPayAmountDirty(false);
@@ -1182,6 +1187,7 @@ export function AdminSupportFeeWorkplace({
         }
       }
       setSuccess(t('admin.sfTermsSaved'));
+      setTermsPayReadyId(aid);
       void loadAssessments();
     } finally {
       setTermsBusy(false);
@@ -1313,6 +1319,13 @@ export function AdminSupportFeeWorkplace({
           onSave={() => {
             setTermsAssessmentId(focus.id);
             void handleSaveTerms(focus.id);
+          }}
+          showRegisterPayment={
+            termsPayReadyId === focus.id && payPopupId !== forPropertyId
+          }
+          onRegisterPayment={() => {
+            setPayOpen(false);
+            openPayPopup(forPropertyId, null);
           }}
         />
       </div>

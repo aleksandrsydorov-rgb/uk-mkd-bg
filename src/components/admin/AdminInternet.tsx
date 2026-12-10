@@ -21,7 +21,9 @@ import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 import { AdminUtilityFinanceWorkplace } from '@/components/admin/AdminUtilityFinanceWorkplace';
 import { AdminInternetConnectionsWorkplace } from '@/components/admin/AdminInternetConnectionsWorkplace';
 import { AdminInternetHistoryWorkplace } from '@/components/admin/AdminInternetHistoryWorkplace';
+import { AdminEngineerInternet } from '@/components/admin/AdminEngineerInternet';
 import type { UtilityModuleTotals } from '@/lib/utilityFinanceRegister';
+import type { PropertyIdentityFields } from '@/lib/propertyIdentity';
 
 type PropertyOption = {
   id: number;
@@ -38,13 +40,15 @@ function firstRow<T>(data: T[] | T | null | undefined): T | null {
 
 const INTERNET_PANEL_TABS: readonly AdminUtilityTab[] = [
   'overview',
+  'tasks',
   'connections',
   'payments',
   'history',
 ];
 
 /**
- * Коммунальные → Интернет: Overview | Connections | Payments | History.
+ * Коммунальные → Интернет: Overview | Заявки | Connections | Payments | History.
+ * Internet enable/disable WOs live under Заявки only — not the general claim pool.
  * Финансы → Интернет: payments register only (panel=finance).
  */
 export function AdminInternet({
@@ -57,6 +61,7 @@ export function AdminInternet({
   onTabChange,
   focusPropertyId = '',
   onPropertyChange,
+  onOpenTasksCountChange,
 }: {
   supabase: SupabaseClient<Database>;
   properties: PropertyOption[];
@@ -68,6 +73,8 @@ export function AdminInternet({
   onTabChange?: (tab: AdminUtilityTab) => void;
   focusPropertyId?: number | '';
   onPropertyChange?: (id: number | '') => void;
+  /** Sidebar badge: open internet enable/disable work orders. */
+  onOpenTasksCountChange?: (count: number) => void;
 }) {
   const { t, locale } = useI18n();
   const pathname = usePathname() || '/admin';
@@ -98,11 +105,12 @@ export function AdminInternet({
   const internetTabs = useMemo(() => {
     const items: { id: AdminUtilityTab; label: string }[] = [
       { id: 'overview', label: t('admin.utilTabOverview') },
+      { id: 'tasks', label: t('admin.internetTabTasks') },
       { id: 'connections', label: t('admin.internetTabConnections') },
       { id: 'payments', label: t('admin.waterTabPayments') },
       { id: 'history', label: t('admin.waterTabHistory') },
     ];
-    // finance stays URL-routable from Финансы nav; not shown in the four-tab chrome.
+    // finance stays URL-routable from Финансы nav; not shown in the main tab chrome.
     if (canSee) items.push({ id: 'finance', label: t('admin.utilTabFinance') });
     return items;
   }, [t, canSee]);
@@ -248,7 +256,7 @@ export function AdminInternet({
 
   // Legacy tab=operations deep-link → connections.
   const effectiveTab =
-    panel === 'operations' || activeTab === 'connections'
+    panel === 'operations'
       ? 'connections'
       : (INTERNET_PANEL_TABS as readonly string[]).includes(activeTab)
         ? activeTab
@@ -304,9 +312,7 @@ export function AdminInternet({
             <button
               type="button"
               className="hover:text-accent hover:underline"
-              onClick={() =>
-                setConnectionFilterSignal({ status: 'pending_enable', nonce: Date.now() })
-              }
+              onClick={() => selectTab('tasks')}
             >
               {t('admin.internetPendingEnable')}:{' '}
               {fundLoading || pendingEnable == null ? '—' : String(pendingEnable)}
@@ -315,9 +321,7 @@ export function AdminInternet({
             <button
               type="button"
               className="hover:text-accent hover:underline"
-              onClick={() =>
-                setConnectionFilterSignal({ status: 'pending_disable', nonce: Date.now() })
-              }
+              onClick={() => selectTab('tasks')}
             >
               {t('admin.internetPendingDisable')}:{' '}
               {fundLoading || pendingDisable == null ? '—' : String(pendingDisable)}
@@ -364,6 +368,15 @@ export function AdminInternet({
             onModuleTotals={setModuleTotals}
           />
         </>
+      ) : null}
+
+      {effectiveTab === 'tasks' ? (
+        <AdminEngineerInternet
+          supabase={supabase}
+          locale={locale}
+          properties={sorted as PropertyIdentityFields[]}
+          onOpenCountChange={onOpenTasksCountChange}
+        />
       ) : null}
 
       {effectiveTab === 'connections' ? (

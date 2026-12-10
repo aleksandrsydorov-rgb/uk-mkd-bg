@@ -24,6 +24,7 @@ import {
   type ElectricityMeter,
   type MeterReadingRow,
 } from '@/lib/electricity';
+import { presentMeterReadingSourceLabel } from '@/lib/meterReadingHistory';
 import {
   AdminInlineAlert,
   AdminPrimaryButton,
@@ -57,6 +58,7 @@ export function AdminElectricityApartmentPanel({
   const [balanceOk, setBalanceOk] = useState(false);
   const [meters, setMeters] = useState<ElectricityMeter[]>([]);
   const [readings, setReadings] = useState<MeterReadingRow[]>([]);
+  const [staffNameByEmail, setStaffNameByEmail] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -118,6 +120,47 @@ export function AdminElectricityApartmentPanel({
     () => pairElectricityReadings(readings, meters),
     [readings, meters],
   );
+
+  const staffEmailsKey = useMemo(() => {
+    const emails = new Set<string>();
+    for (const pair of pairs) {
+      if (pair.source !== 'staff') continue;
+      const email = pair.submitted_by?.trim().toLowerCase();
+      if (email) emails.add(email);
+    }
+    return [...emails].sort().join('\0');
+  }, [pairs]);
+
+  useEffect(() => {
+    if (!staffEmailsKey) {
+      setStaffNameByEmail({});
+      return;
+    }
+    const emails = staffEmailsKey.split('\0').filter(Boolean);
+    let cancelled = false;
+    void (async () => {
+      const { data, error: rpcErr } = await supabase.rpc('lookup_staff_display_names', {
+        p_emails: emails,
+      });
+      if (cancelled) return;
+      if (rpcErr || !Array.isArray(data)) {
+        setStaffNameByEmail({});
+        return;
+      }
+      const next: Record<string, string> = {};
+      for (const row of data as Array<{ email?: string | null; name?: string | null }>) {
+        const email = String(row.email ?? '')
+          .trim()
+          .toLowerCase();
+        const name = String(row.name ?? '').trim();
+        if (email && name) next[email] = name;
+      }
+      setStaffNameByEmail(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase, staffEmailsKey]);
 
   const cells = moneyCellsFromUtilityBalance(balance, {
     loaded: !loading && balanceOk,
@@ -219,8 +262,22 @@ export function AdminElectricityApartmentPanel({
                       <td className={`${colCompact} text-right tabular-nums`}>
                         {pair.night != null ? formatKwh(pair.night, locale) : '—'}
                       </td>
-                      <td className={`${colFlex} break-all`}>
-                        {pair.submitted_by?.trim() || '—'}
+                      <td className={`${colFlex} break-words`}>
+                        {presentMeterReadingSourceLabel(
+                          {
+                            source:
+                              pair.source === 'owner' ||
+                              pair.source === 'staff' ||
+                              pair.source === 'system'
+                                ? pair.source
+                                : pair.submitted_by
+                                  ? 'staff'
+                                  : 'system',
+                            submittedBy: pair.submitted_by,
+                          },
+                          t,
+                          staffNameByEmail,
+                        )}
                       </td>
                     </tr>
                   ))}

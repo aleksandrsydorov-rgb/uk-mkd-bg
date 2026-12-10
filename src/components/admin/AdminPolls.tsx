@@ -60,6 +60,13 @@ import {
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
 import { formatPropertyIdentityFromList } from '@/lib/propertyIdentity';
+import { downloadHtmlAsPdf } from '@/lib/pdfDownload';
+import {
+  buildPollPdfVoteRows,
+  buildPollResultsPdfHtmlPages,
+  pollPdfApartmentLabel,
+  pollPdfDecisionCode,
+} from '@/lib/pollResultsPdf';
 
 type PropertyLite = {
   id: number;
@@ -100,6 +107,7 @@ export function AdminPolls({
   const { confirm, dialog } = useAppConfirm(t('common.close'));
   const [showHistory, setShowHistory] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [pollFiles, setPollFiles] = useState<File[]>([]);
   /** Resume attachment upload for a poll already inserted (no duplicate poll row). */
   const [resumePollId, setResumePollId] = useState<number | null>(null);
@@ -155,6 +163,65 @@ export function AdminPolls({
     if (start !== '—') return start;
     if (end !== '—') return end;
     return '—';
+  }
+
+  async function exportPollPdf(poll: Poll) {
+    if (pdfBusy) return;
+    setPdfBusy(true);
+    try {
+      const options = pollOptions
+        .filter((o) => o.poll_id === poll.id)
+        .sort((a, b) => a.sort_order - b.sort_order);
+      const votes = pollVotes.filter((v) => v.poll_id === poll.id);
+      const props = properties.map((p) => ({
+        id: p.id,
+        apartment_number: p.apartment_number,
+        section_code: p.section_code,
+        block_code: p.block_code,
+        ideal_parts_percent: p.ideal_parts_percent,
+      }));
+      const decisionCode = pollPdfDecisionCode(poll, options, votes, props);
+      const voteRows = buildPollPdfVoteRows({
+        votes,
+        options,
+        properties: props,
+        formatApartment: (propertyId) => pollPdfApartmentLabel(props, propertyId, t),
+        formatWhen: (iso) => formatOwnerDateTime(iso, locale),
+      });
+      const htmlChunks = await buildPollResultsPdfHtmlPages({
+        options,
+        votes,
+        properties: props,
+        decisionLabel: labelPollDecision(decisionCode, t),
+        voteRows,
+        labels: {
+          title: poll.title?.trim() || t('admin.polls'),
+          generated: `${t('admin.pdfGenerated')}: ${formatOwnerDateTime(new Date().toISOString(), locale)}`,
+          period: formatPollPeriod(poll),
+          status: labelPollStatus(poll.status, t),
+          decision: t('admin.pollPdfDecision'),
+          resultsTitle: t('admin.pollPdfResults'),
+          votesTitle: t('admin.pollPdfVotes'),
+          colApartment: t('admin.aptLabel'),
+          colVote: t('admin.pollVote'),
+          colWeight: t('admin.pollWeight'),
+          colWhen: t('admin.pollWhen'),
+          optionApts: (n) => t('admin.pollPdfOptionApts', { n: String(n) }),
+          emptyVotes: t('admin.pollPdfEmptyVotes'),
+          pageOf: (page, total) =>
+            t('admin.pollPdfPage', { page: String(page), total: String(total) }),
+          snapshotHint: t('admin.pollPdfSnapshotHint'),
+        },
+      });
+      const stamp = new Date().toISOString().slice(0, 10);
+      await downloadHtmlAsPdf(`opros-${poll.id}-${stamp}.pdf`, htmlChunks[0] ?? '', {
+        htmlChunks,
+      });
+    } catch (e: unknown) {
+      onError(toUserFacingMessage(e, t, { fallback: t('admin.pollExportPdfFailed') }));
+    } finally {
+      setPdfBusy(false);
+    }
   }
 
   function openCreate() {
@@ -776,6 +843,13 @@ export function AdminPolls({
                   {selected.status === 'открыт' ? t('admin.pollClose') : t('admin.pollReopen')}
                 </AdminSecondaryButton>
               ) : null}
+              <AdminSecondaryButton
+                type="button"
+                disabled={pdfBusy}
+                onClick={() => void exportPollPdf(selected)}
+              >
+                {pdfBusy ? t('admin.pollExportPdfBusy') : t('admin.pollExportPdf')}
+              </AdminSecondaryButton>
               <button
                 type="button"
                 onClick={() => setShowHistory((v) => !v)}

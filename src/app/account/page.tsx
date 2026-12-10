@@ -60,7 +60,7 @@ import {
 } from '@/lib/guestMode';
 import { guestHasLocalAction, parseGuestPermissions } from '@/lib/guestPermissions';
 import { OwnerGuestMode } from '@/components/account/OwnerGuestMode';
-import { NotificationPreferencesPanel } from '@/components/notifications/NotificationPreferencesPanel';
+import { OwnerPersonalSettings } from '@/components/account/OwnerPersonalSettings';
 import { normalizeEmail } from '@/lib/email';
 import { type SupportFeeEntry } from '@/lib/finance';
 import {
@@ -4095,7 +4095,7 @@ function AccountPageInner() {
       case 'настройки':
         return (
           <OwnerWorkPanel>
-            <NotificationPreferencesPanel supabase={supabase} t={t} roleHint="owner" />
+            <OwnerPersonalSettings supabase={supabase} t={t} />
           </OwnerWorkPanel>
         );
 

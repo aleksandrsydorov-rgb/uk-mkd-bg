@@ -186,6 +186,8 @@ export function SupportFeeIndividualTermsEditor({
   onReason,
   onSave,
   onCancel,
+  showRegisterPayment,
+  onRegisterPayment,
 }: {
   billingYear: number;
   canEdit: boolean;
@@ -200,6 +202,9 @@ export function SupportFeeIndividualTermsEditor({
   onReason: (r: string) => void;
   onSave: () => void;
   onCancel?: () => void;
+  /** After successful Apply — show «Register payment» that opens the pay popup. */
+  showRegisterPayment?: boolean;
+  onRegisterPayment?: () => void;
 }) {
   const { t } = useI18n();
   const disabled = !canEdit || busy;
@@ -311,6 +316,11 @@ export function SupportFeeIndividualTermsEditor({
         >
           {t('admin.sfTermsSave')}
         </AdminPrimaryButton>
+        {showRegisterPayment && onRegisterPayment ? (
+          <AdminPrimaryButton type="button" disabled={busy} onClick={onRegisterPayment}>
+            {t('admin.recordPayment')}
+          </AdminPrimaryButton>
+        ) : null}
         {onCancel ? (
           <AdminSecondaryButton type="button" disabled={busy} onClick={onCancel}>
             {t('common.cancel')}

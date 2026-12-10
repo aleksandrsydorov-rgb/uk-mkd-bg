@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { useI18n } from '@/i18n/I18nProvider';
-import { OPERATOR_FACTS } from '@/lib/portalLegal/operatorFacts';
+import { usePublicOperatorFacts } from '@/lib/portalLegal/usePublicOperatorFacts';
 
 const LINKS = [
   ['/legal/operator', 'legal.linkContacts'],
@@ -15,6 +15,14 @@ const LINKS = [
 
 export function PublicFooter({ cabinetHref = '#resident-login' }: { cabinetHref?: string }) {
   const { t } = useI18n();
+  const { facts } = usePublicOperatorFacts();
+  const complexLabel = facts.complex_display_name || t('legal.footerComplexFallback');
+  const operatorLine = facts.operator_name
+    ? facts.eik
+      ? t('legal.footerOperatorLine', { name: facts.operator_name, eik: facts.eik })
+      : t('legal.footerOperatorNameOnly', { name: facts.operator_name })
+    : t('legal.footerOperatorPending');
+
   return (
     <footer className="home-foot">
       <div className="home-foot-inner">
@@ -36,10 +44,10 @@ export function PublicFooter({ cabinetHref = '#resident-login' }: { cabinetHref?
           </Link>
         </nav>
         <p className="legal-foot-identity">
-          {t('legal.footerComplex')}
-          <span> · {OPERATOR_FACTS.operatorName}</span>
+          {complexLabel}
+          {facts.operator_name ? <span> · {facts.operator_name}</span> : null}
         </p>
-        <p className="legal-foot-identity legal-foot-identity-sub">{t('legal.footerOperator')}</p>
+        <p className="legal-foot-identity legal-foot-identity-sub">{operatorLine}</p>
         <nav className="home-foot-extra" aria-label={t('legal.linkContacts')}>
           {LINKS.map(([href, key], index) => (
             <span key={href} className="home-foot-extra-item">

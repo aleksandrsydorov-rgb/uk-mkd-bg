@@ -254,6 +254,7 @@ import { AdminSupportFeeWorkplace } from '@/components/admin/AdminSupportFeeWork
 import { AdminOwnerDeposit } from '@/components/admin/AdminOwnerDeposit';
 import {
   AdminSettingsHub,
+  parsePersonalSettingsTab,
   parseSettingsTab,
   type SettingsTabId,
 } from '@/components/admin/AdminSettingsHub';
@@ -684,8 +685,6 @@ function AdminPortal() {
   const isCleanerRole = staffRolesAll.some((r) => isCleanerRoleFn(r));
   const isAccountantRole = staffRolesAll.some((r) => isUkAccountantRole(r));
   const isFieldExpenseRole = isEngineerRole || isGardenerRole || isCleanerRole;
-  const isPersonalSettingsRole =
-    isEngineerRole || isGardenerRole || isCleanerRole || isAccountantRole;
   /** Field issue/return for materials is not implemented — hide empty inventory workplaces. */
   const showFieldInventoryWorkplace = false;
   const menuByKey = useMemo(() => {
@@ -820,6 +819,8 @@ function AdminPortal() {
   const isAdminRole = staffRolesAll.some((r) => isUkAdminRole(r));
   const canEditStaff = isAdminRole;
   const canManageCriticalAccess = staffActive && isAdminRole;
+  /** Non-admin staff: personal settings = notifications + security only (no Overview hub). */
+  const isPersonalSettingsRole = !canManageCriticalAccess;
   const canReadPropertyDirectory = staffActive && (
     isAdminRole || isAccountantRole || isEngineerRole
   );
@@ -1969,7 +1970,9 @@ function AdminPortal() {
         return;
       }
       const rows = ((data as MyWorkOrderRow[] | null) ?? []).filter(
-        (r) => r.status === 'open' || r.status === 'in_progress',
+        (r) =>
+          (r.status === 'open' || r.status === 'in_progress') &&
+          !String(r.internet_action ?? '').trim(),
       );
       const priorityRank = (p: string) => (p === 'high' ? 0 : p === 'normal' ? 1 : 2);
       rows.sort((a, b) => {
@@ -2016,7 +2019,9 @@ function AdminPortal() {
       }
       const systemRes = await supabase.rpc('list_claimable_system_work_orders');
       if (!systemRes.error && Array.isArray(systemRes.data)) {
-        claimable += systemRes.data.length;
+        claimable += systemRes.data.filter(
+          (r: { internet_action?: string | null }) => !String(r.internet_action ?? '').trim(),
+        ).length;
       }
       // Apartment cleaning_orders badge is pendingCleaningOrdersCount (section «уборка»).
       if (!cancelled) setOverviewClaimableCount(claimable);
@@ -2046,7 +2051,9 @@ function AdminPortal() {
         return;
       }
       const n = ((data as MyWorkOrderRow[] | null) ?? []).filter(
-        (r) => r.status === 'open' || r.status === 'in_progress',
+        (r) =>
+          (r.status === 'open' || r.status === 'in_progress') &&
+          !String(r.internet_action ?? '').trim(),
       ).length;
       setMyActiveTasksCount(n);
     };
@@ -2451,10 +2458,10 @@ function AdminPortal() {
   }, [allowed, authReady, openUtilityTab, searchParams, sectionQuery, showElectricityFinance, staffRole]);
 
   // Legacy Settings → Notifications tab → dedicated admin section.
-  // Engineer keeps personal notify tab inside «Мои настройки».
+  // Personal staff cabinets keep notify + security inside «Мои настройки».
   useEffect(() => {
     if (!allowed || !authReady || loading) return;
-    if (isEngineerRole) return;
+    if (isPersonalSettingsRole) return;
     if (sectionQuery !== 'настройки') return;
     if (searchParams.get('tab') !== 'notify') return;
     if (!visibleSectionSet.has('уведомления')) return;
@@ -2465,13 +2472,32 @@ function AdminPortal() {
   }, [
     allowed,
     authReady,
-    isEngineerRole,
+    isPersonalSettingsRole,
     loading,
     pathname,
     router,
     searchParams,
     sectionQuery,
     visibleSectionSet,
+  ]);
+
+  // Personal settings: drop Overview hub — only notifications + security.
+  useEffect(() => {
+    if (!allowed || !authReady || loading) return;
+    if (!isPersonalSettingsRole) return;
+    if (sectionQuery !== 'настройки') return;
+    const raw = searchParams.get('tab');
+    const next = parsePersonalSettingsTab(raw);
+    if (raw === next) return;
+    openSectionTab('настройки', next);
+  }, [
+    allowed,
+    authReady,
+    isPersonalSettingsRole,
+    loading,
+    openSectionTab,
+    searchParams,
+    sectionQuery,
   ]);
 
   useEffect(() => {
@@ -5289,10 +5315,17 @@ function AdminPortal() {
             title: `${t('admin.internetOverviewCard')} · ${internetOpenTasks}`,
             tone: 'warning',
             icon: 'internet',
-            onOpen: () =>
-              navigateAdminSection(
-                showEngineerInternet || showInternet ? 'интернет' : 'обзор',
-              ),
+            onOpen: () => {
+              if (showEngineerInternet) {
+                navigateAdminSection('интернет');
+                return;
+              }
+              if (showInternet) {
+                openUtilityTab('интернет', 'tasks');
+                return;
+              }
+              navigateAdminSection('обзор');
+            },
           });
         }
         if (showCard('service_lock') && showServiceLock && (serviceLockActiveCount ?? 0) > 0) {
@@ -7110,6 +7143,7 @@ function AdminPortal() {
               const url = qs ? `${pathname}?${qs}` : pathname;
               window.history.replaceState(window.history.state, '', url);
             }}
+            onOpenTasksCountChange={setInternetOpenTasks}
           />
         );
       }
@@ -9808,7 +9842,10 @@ function AdminPortal() {
         const eligibleOverviewCards = OVERVIEW_CARD_KEYS.filter(
           (key) => overviewCardEligibility[key],
         );
-        const settingsTab = parseSettingsTab(searchParams.get('tab'));
+        const settingsTabRaw = searchParams.get('tab');
+        const settingsTab = isPersonalSettingsRole
+          ? parsePersonalSettingsTab(settingsTabRaw)
+          : parseSettingsTab(settingsTabRaw);
         return (
           <AdminSettingsHub
             t={t}
@@ -10325,12 +10362,21 @@ function AdminPortal() {
     };
   }
 
-  function navBadge(key: AdminSection) {
-    return adminNavBadgeCount(key, menuBadgeCounts());
+  function navBadge(key: AdminSection, groupId?: string) {
+    const counts = menuBadgeCounts();
+    // Finance → Интернет is payments only; enable/disable tasks badge utilities Internet.
+    if (key === 'интернет' && groupId === 'finance') {
+      return adminNavBadgeCount(key, { ...counts, internetOpenTasks: 0 });
+    }
+    return adminNavBadgeCount(key, counts);
   }
 
-  function navGroupBadge(items: readonly AdminSection[]) {
-    return adminNavGroupBadgeCount(items, menuBadgeCounts());
+  function navGroupBadge(items: readonly AdminSection[], groupId?: string) {
+    const counts = menuBadgeCounts();
+    if (groupId === 'finance') {
+      return adminNavGroupBadgeCount(items, { ...counts, internetOpenTasks: 0 });
+    }
+    return adminNavGroupBadgeCount(items, counts);
   }
 
   function renderNavButton(key: AdminSection, nested: boolean, groupId: string) {
@@ -10342,7 +10388,7 @@ function AdminPortal() {
       activeSection: activeMenu,
       tab: activeTabQuery,
     });
-    const badge = navBadge(key);
+    const badge = navBadge(key, groupId);
     return (
       <button
         key={`${groupId}-${key}`}
@@ -10592,7 +10638,7 @@ function AdminPortal() {
               {renderNavButton('обзор', false, 'overview')}
               {MENU_GROUPS.filter((group) => group.id !== 'overview' && group.items.length > 0).map((group) => {
                 const expanded = openNavGroup === group.id;
-                const groupBadge = navGroupBadge(group.items);
+                const groupBadge = navGroupBadge(group.items, group.id);
                 const groupChatTone = adminNavGroupBadgeIsChatTone(group.items, menuBadgeCounts());
                 return (
                   <div key={group.id} className="space-y-0.5">

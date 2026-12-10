@@ -165,7 +165,12 @@ export function AdminWorkOrders({
         }
         throw woRes.error;
       }
-      setRows((woRes.data as WorkOrderAdminRow[] | null) ?? []);
+      // Internet enable/disable WOs belong only in Интернет → Заявки.
+      setRows(
+        ((woRes.data as WorkOrderAdminRow[] | null) ?? []).filter(
+          (r) => !String(r.internet_action ?? '').trim(),
+        ),
+      );
       if (!asRes.error && asRes.data) {
         setAssignees(
           (asRes.data as { id: number; name: string; role: string }[]).map((s) => ({

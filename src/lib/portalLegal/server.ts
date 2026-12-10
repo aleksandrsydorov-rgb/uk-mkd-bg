@@ -1,4 +1,8 @@
 import { getSupabaseAnonKey, getSupabasePublicUrl } from '@/lib/supabase/env';
+import {
+  parsePublicOperatorFacts,
+  type PublicOperatorFacts,
+} from '@/lib/portalLegal/operatorFacts';
 
 export type LegalSnapshot = {
   revision_id: string;
@@ -78,4 +82,10 @@ export function loadPublicAttachment(attachmentId: string) {
     content_type: string;
     public_access: true;
   }>('public_portal_legal_attachment', { p_attachment_id: attachmentId });
+}
+
+export async function loadPublicOperatorFacts(): Promise<PublicOperatorFacts | null> {
+  const payload = await rpc<unknown>('public_portal_operator_facts', {});
+  if (payload == null) return null;
+  return parsePublicOperatorFacts(payload);
 }

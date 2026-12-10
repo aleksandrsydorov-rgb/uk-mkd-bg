@@ -25,6 +25,7 @@ import {
   type ElectricityReadingRegisterFilters,
   type ElectricityReadingRegisterRow,
 } from '@/lib/electricityReadingsRegister';
+import { presentMeterReadingSourceLabel } from '@/lib/meterReadingHistory';
 import {
   AdminEmptyState,
   AdminInlineAlert,
@@ -33,6 +34,20 @@ import {
 } from '@/components/admin/AdminUi';
 import { AdminUtilityRegisterFiltersBar } from '@/components/admin/AdminUtilityRegisterFiltersBar';
 import { SubmitReadingIconButton } from '@/components/admin/SubmitReadingIconButton';
+
+function whoEnteredLabel(
+  submittedBy: string | null | undefined,
+  t: (key: string) => string,
+  staffNameByEmail: Record<string, string>,
+): string {
+  const email = submittedBy?.trim() || null;
+  if (!email) return '—';
+  return presentMeterReadingSourceLabel(
+    { source: 'staff', submittedBy: email },
+    t,
+    staffNameByEmail,
+  );
+}
 
 type PropertyOption = {
   id: number;
@@ -81,6 +96,7 @@ export function AdminElectricityReadingsRegister({
   const [rows, setRows] = useState<ElectricityReadingRegisterRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [staffNameByEmail, setStaffNameByEmail] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     if (!canOperate) {
@@ -127,6 +143,46 @@ export function AdminElectricityReadingsRegister({
   useEffect(() => {
     void load();
   }, [load, refreshSignal]);
+
+  const staffEmailsKey = useMemo(() => {
+    const emails = new Set<string>();
+    for (const row of rows) {
+      const email = row.submittedBy?.trim().toLowerCase();
+      if (email) emails.add(email);
+    }
+    return [...emails].sort().join('\0');
+  }, [rows]);
+
+  useEffect(() => {
+    if (!staffEmailsKey) {
+      setStaffNameByEmail({});
+      return;
+    }
+    const emails = staffEmailsKey.split('\0').filter(Boolean);
+    let cancelled = false;
+    void (async () => {
+      const { data, error: rpcErr } = await supabase.rpc('lookup_staff_display_names', {
+        p_emails: emails,
+      });
+      if (cancelled) return;
+      if (rpcErr || !Array.isArray(data)) {
+        setStaffNameByEmail({});
+        return;
+      }
+      const next: Record<string, string> = {};
+      for (const row of data as Array<{ email?: string | null; name?: string | null }>) {
+        const email = String(row.email ?? '')
+          .trim()
+          .toLowerCase();
+        const name = String(row.name ?? '').trim();
+        if (email && name) next[email] = name;
+      }
+      setStaffNameByEmail(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase, staffEmailsKey]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -350,7 +406,7 @@ export function AdminElectricityReadingsRegister({
                         {row.readingDate ? formatOwnerDate(row.readingDate) : '—'}
                       </td>
                       <td className={`${leftClass} break-words whitespace-normal`}>
-                        {row.submittedBy?.trim() ? row.submittedBy : '—'}
+                        {whoEnteredLabel(row.submittedBy, t, staffNameByEmail)}
                       </td>
                       {canSubmit ? (
                         <td className="overflow-visible px-0.5 py-1 align-middle text-center">
@@ -399,7 +455,7 @@ export function AdminElectricityReadingsRegister({
                 },
                 {
                   label: t('admin.waterReadingsColWho'),
-                  value: row.submittedBy?.trim() ? row.submittedBy : '—',
+                  value: whoEnteredLabel(row.submittedBy, t, staffNameByEmail),
                 },
               ];
               return (

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { moduleCatalogStatusKind } from '@/components/admin/AdminModuleCatalogPanel';
-import { parseSettingsTab, SETTINGS_TABS } from '@/components/admin/AdminSettingsHub';
+import {
+  parsePersonalSettingsTab,
+  parseSettingsTab,
+  PERSONAL_SETTINGS_TABS,
+  SETTINGS_TABS,
+} from '@/components/admin/AdminSettingsHub';
 
 describe('moduleCatalogStatusKind', () => {
   it('separates not_implemented from disabled', () => {
@@ -69,5 +74,16 @@ describe('parseSettingsTab', () => {
     expect(parseSettingsTab('finance')).toBe('finance');
     expect(parseSettingsTab('nope')).toBe('hub');
     expect(SETTINGS_TABS).toContain('modules');
+  });
+});
+
+describe('parsePersonalSettingsTab', () => {
+  it('keeps only notify + security (legacy hub → notify)', () => {
+    expect(parsePersonalSettingsTab(null)).toBe('notify');
+    expect(parsePersonalSettingsTab('hub')).toBe('notify');
+    expect(parsePersonalSettingsTab('security')).toBe('security');
+    expect(parsePersonalSettingsTab('notify')).toBe('notify');
+    expect(parsePersonalSettingsTab('finance')).toBe('notify');
+    expect(PERSONAL_SETTINGS_TABS).toEqual(['notify', 'security']);
   });
 });

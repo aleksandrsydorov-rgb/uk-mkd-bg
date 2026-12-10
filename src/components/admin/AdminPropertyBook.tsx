@@ -1262,15 +1262,57 @@ export function AdminPropertyBook({
     setError(null);
     setSuccess(null);
     try {
-      const { error: rpcErr } = await supabase.rpc(
+      const { data, error: rpcErr } = await supabase.rpc(
         'admin_apply_owner_book_card_change' as never,
         { p_request_id: openCardChange.id, p_note: null } as never,
       );
       if (rpcErr) throw rpcErr;
-      setSuccess(t('admin.uaCardChangeApplied'));
+      const payload = data as { book_review_required?: boolean } | null;
+      setCardReviewRequired(payload?.book_review_required !== false);
       setOpenCardChange(null);
+      const okMsg = t('admin.uaCardChangeApplied');
       await load();
-      if (typeof selectedId === 'number') await loadOpenCardChange(selectedId);
+      if (typeof selectedId === 'number') {
+        await loadOpenCardChange(selectedId);
+        await openProperty(selectedId, { preferTab: cardTab });
+      }
+      setSuccess(okMsg);
+    } catch (err: unknown) {
+      setError(ownerVisibleError(err, t('admin.errGeneric'), t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function rejectOpenCardChange() {
+    if (!openCardChange) return;
+    const ok = await confirm({
+      title: t('admin.uaCardChangeRejectTitle'),
+      description: t('admin.uaCardChangeRejectBody'),
+      confirmLabel: t('admin.uaCardChangeReject'),
+      cancelLabel: t('common.cancel'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const { data, error: rpcErr } = await supabase.rpc(
+        'admin_reject_owner_book_card_change' as never,
+        { p_request_id: openCardChange.id, p_note: null } as never,
+      );
+      if (rpcErr) throw rpcErr;
+      const payload = data as { book_review_required?: boolean } | null;
+      setCardReviewRequired(payload?.book_review_required === true);
+      setOpenCardChange(null);
+      const okMsg = t('admin.uaCardChangeRejected');
+      await load();
+      if (typeof selectedId === 'number') {
+        await loadOpenCardChange(selectedId);
+        await openProperty(selectedId, { preferTab: cardTab });
+      }
+      setSuccess(okMsg);
     } catch (err: unknown) {
       setError(ownerVisibleError(err, t('admin.errGeneric'), t));
     } finally {
@@ -2855,7 +2897,10 @@ export function AdminPropertyBook({
               ...tabIssues.map((i) => {
                 const who = i.label ? `${i.label}: ` : '';
                 const code = String(i.code ?? 'unknown');
-                const labelKey = `admin.bookIssue_${code}`;
+                const labelKey =
+                  code === 'post_transfer_review' && openCardChange
+                    ? 'admin.bookIssue_owner_card_change_review'
+                    : `admin.bookIssue_${code}`;
                 const label = t(labelKey);
                 return `• ${who}${label === labelKey ? code : label}`;
               }),
@@ -2868,7 +2913,10 @@ export function AdminPropertyBook({
                 <ul className="space-y-1 text-xs text-secondary">
                   {tabIssues.map((issue, idx) => {
                     const code = String(issue.code ?? 'unknown');
-                    const labelKey = `admin.bookIssue_${code}`;
+                    const labelKey =
+                      code === 'post_transfer_review' && openCardChange
+                        ? 'admin.bookIssue_owner_card_change_review'
+                        : `admin.bookIssue_${code}`;
                     const label = t(labelKey);
                     return (
                       <li key={`${issue.code}-${issue.registry_people_id ?? idx}-${issue.field}`}>
@@ -2903,13 +2951,22 @@ export function AdminPropertyBook({
                         );
                       })}
                     </ul>
-                    <AdminPrimaryButton
-                      type="button"
-                      disabled={busy || cardEditing}
-                      onClick={() => void applyOpenCardChange()}
-                    >
-                      {t('admin.uaCardChangeApply')}
-                    </AdminPrimaryButton>
+                    <div className="flex flex-wrap gap-2">
+                      <AdminPrimaryButton
+                        type="button"
+                        disabled={busy || cardEditing}
+                        onClick={() => void applyOpenCardChange()}
+                      >
+                        {t('admin.uaCardChangeApply')}
+                      </AdminPrimaryButton>
+                      <AdminSecondaryButton
+                        type="button"
+                        disabled={busy || cardEditing}
+                        onClick={() => void rejectOpenCardChange()}
+                      >
+                        {t('admin.uaCardChangeReject')}
+                      </AdminSecondaryButton>
+                    </div>
                   </div>
                 ) : null}
                 <div className="flex flex-wrap gap-2">

@@ -132,8 +132,30 @@ function registerTitleKey(service: UtilityFinanceService) {
   return 'admin.utilRegInternetTitle';
 }
 
-function connectionStatusLabel(status: string, t: (k: string) => string) {
+function connectionStatusLabel(
+  status: string,
+  t: (k: string) => string,
+  /** Finance payments register: no enable/disable task wording. */
+  paymentsOnly = false,
+) {
   const s = String(status ?? '').toLowerCase();
+  if (paymentsOnly) {
+    // Technical queue stays in Интернет → Заявки; finance only needs on/off for billing.
+    if (s === 'active' || s === 'pending_disable' || s === 'pending_off') {
+      return t('admin.internetStatusActive');
+    }
+    if (
+      s === 'inactive' ||
+      s === 'disabled' ||
+      s === 'disconnected' ||
+      s === 'pending_enable' ||
+      s === 'pending_on'
+    ) {
+      return t('admin.internetStatusInactive');
+    }
+    if (s === 'none' || !s) return t('admin.internetStatusNone');
+    return status;
+  }
   if (s === 'active') return t('admin.internetStatusActive');
   if (s === 'inactive' || s === 'disabled' || s === 'disconnected') {
     return t('admin.internetStatusInactive');
@@ -142,6 +164,22 @@ function connectionStatusLabel(status: string, t: (k: string) => string) {
   if (s === 'pending_disable' || s === 'pending_off') return t('admin.internetPendingDisable');
   if (s === 'none' || !s) return t('admin.internetStatusNone');
   return status;
+}
+
+function connectionStatusTone(
+  status: string,
+  paymentsOnly = false,
+): 'success' | 'warning' | 'neutral' {
+  const s = String(status ?? '').toLowerCase();
+  if (paymentsOnly) {
+    if (s === 'active' || s === 'pending_disable' || s === 'pending_off') return 'success';
+    return 'neutral';
+  }
+  if (s === 'active') return 'success';
+  if (s === 'pending_enable' || s === 'pending_disable' || s === 'pending_on' || s === 'pending_off') {
+    return 'warning';
+  }
+  return 'neutral';
 }
 
 /** URL filter namespaces keep Финансы and Коммунальные screens independent. */
@@ -689,12 +727,32 @@ export function AdminUtilityFinanceWorkplace({
     [electricityRows, filters],
   );
   const visibleInternet = useMemo(() => {
+    const connFilter =
+      listPaymentAction &&
+      (filters.connection === 'pending_enable' || filters.connection === 'pending_disable')
+        ? ''
+        : filters.connection;
     const base = filterUtilityModuleRows(internetRows, filters).filter((row) => {
-      if (!filters.connection) return true;
-      return String(row.connectionStatus).toLowerCase() === filters.connection.toLowerCase();
+      if (!connFilter) return true;
+      const s = String(row.connectionStatus).toLowerCase();
+      if (listPaymentAction) {
+        if (connFilter === 'active') {
+          return s === 'active' || s === 'pending_disable' || s === 'pending_off';
+        }
+        if (connFilter === 'inactive') {
+          return (
+            s === 'inactive' ||
+            s === 'disabled' ||
+            s === 'disconnected' ||
+            s === 'pending_enable' ||
+            s === 'pending_on'
+          );
+        }
+      }
+      return s === connFilter.toLowerCase();
     });
     return sortUtilityModuleRows(base, filters.sort);
-  }, [internetRows, filters]);
+  }, [internetRows, filters, listPaymentAction]);
   const visibleCount =
     service === 'water'
       ? visibleWater.length
@@ -890,7 +948,13 @@ export function AdminUtilityFinanceWorkplace({
           <label className={utilityRegisterFilterLabelClass}>
             {t('admin.utilRegFilterConnection')}
             <select
-              value={filters.connection}
+              value={
+                listPaymentAction &&
+                (filters.connection === 'pending_enable' ||
+                  filters.connection === 'pending_disable')
+                  ? ''
+                  : filters.connection
+              }
               onChange={(e) => {
                 userFilterEditRef.current = true;
                 setFilters((f) => ({ ...f, connection: e.target.value }));
@@ -900,8 +964,12 @@ export function AdminUtilityFinanceWorkplace({
               <option value="">{t('admin.sfFilterAll')}</option>
               <option value="active">{t('admin.internetStatusActive')}</option>
               <option value="inactive">{t('admin.internetStatusInactive')}</option>
-              <option value="pending_enable">{t('admin.internetPendingEnable')}</option>
-              <option value="pending_disable">{t('admin.internetPendingDisable')}</option>
+              {!listPaymentAction ? (
+                <>
+                  <option value="pending_enable">{t('admin.internetPendingEnable')}</option>
+                  <option value="pending_disable">{t('admin.internetPendingDisable')}</option>
+                </>
+              ) : null}
               <option value="none">{t('admin.internetStatusNone')}</option>
             </select>
           </label>
@@ -1396,15 +1464,15 @@ export function AdminUtilityFinanceWorkplace({
                       </td>
                       <td className={`${adminTableCellClass} text-center`}>
                         <StatusBadge
-                          label={connectionStatusLabel(row.connectionStatus, t)}
-                          tone={
-                            row.connectionStatus === 'active'
-                              ? 'success'
-                              : row.connectionStatus === 'pending_enable' ||
-                                  row.connectionStatus === 'pending_disable'
-                                ? 'warning'
-                                : 'neutral'
-                          }
+                          label={connectionStatusLabel(
+                            row.connectionStatus,
+                            t,
+                            listPaymentAction,
+                          )}
+                          tone={connectionStatusTone(
+                            row.connectionStatus,
+                            listPaymentAction,
+                          )}
                         />
                       </td>
                       <td className={`${adminTableCellClass} text-center tabular-nums whitespace-nowrap`}>
@@ -1458,7 +1526,7 @@ export function AdminUtilityFinanceWorkplace({
                     {row.ownerName ? ` · ${row.ownerName}` : ''}
                   </p>
                   <p className="mt-1 text-sm">
-                    {connectionStatusLabel(row.connectionStatus, t)}
+                    {connectionStatusLabel(row.connectionStatus, t, listPaymentAction)}
                     {' · '}
                     <span className="tabular-nums whitespace-nowrap">{row.tariffLabel ?? '—'}</span>
                   </p>

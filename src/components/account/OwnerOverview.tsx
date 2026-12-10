@@ -464,8 +464,6 @@ export function OwnerOverview({
   }
 
   const panel = 'flex flex-col rounded-xl border border-border bg-background';
-  const rowBtn =
-    'flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40';
   const financeTile =
     'flex min-h-[6.5rem] flex-col justify-between rounded-xl border border-border bg-background px-3 py-3 text-left transition hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
 
@@ -536,7 +534,7 @@ export function OwnerOverview({
         </section>
 
         <section className={panel}>
-          <p className="px-3 pt-2 text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+          <p className="px-3 pt-2.5 pb-1 text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
             {t('account.needsAttention')}
           </p>
           {attention.length > 0 ? (
@@ -546,14 +544,17 @@ export function OwnerOverview({
                   key={item.key}
                   type="button"
                   onClick={item.onClick}
-                  className={`${rowBtn} bg-warning-bg/50 hover:bg-warning-bg`}
+                  className="flex w-full items-start gap-3 border-l-2 border-l-warning bg-warning-bg/50 px-3 py-2.5 text-left transition hover:bg-warning-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40"
                 >
-                  <span className="w-0.5 shrink-0 self-stretch rounded-full bg-warning" aria-hidden />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-foreground">{item.title}</span>
-                    <span className="block text-xs text-warning">{item.detail}</span>
+                    <span className="block truncate text-sm font-medium text-foreground">
+                      {item.title}
+                    </span>
+                    <span className="mt-0.5 block text-xs leading-snug text-warning">
+                      {item.detail}
+                    </span>
                   </span>
-                  <span className="shrink-0 text-muted" aria-hidden>
+                  <span className="mt-0.5 shrink-0 text-muted" aria-hidden>
                     →
                   </span>
                 </button>

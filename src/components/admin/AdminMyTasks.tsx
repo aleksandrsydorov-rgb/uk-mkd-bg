@@ -199,7 +199,12 @@ export function AdminMyTasks({
           throw tasksRes.error;
         }
       } else {
-        setRows((tasksRes.data as MyWorkOrderRow[] | null) ?? []);
+        // Internet WOs live only in engineer «Интернет» workplace.
+        setRows(
+          ((tasksRes.data as MyWorkOrderRow[] | null) ?? []).filter(
+            (r) => !String(r.internet_action ?? '').trim(),
+          ),
+        );
       }
 
       if (showAvailablePool && selfClaim) {
@@ -227,7 +232,12 @@ export function AdminMyTasks({
           }
           setSystemPool([]);
         } else {
-          setSystemPool((systemRes.data as ClaimableSystemWorkOrder[] | null) ?? []);
+          // Defense-in-depth until migration is applied: hide internet from claim pool.
+          setSystemPool(
+            ((systemRes.data as ClaimableSystemWorkOrder[] | null) ?? []).filter(
+              (r) => !String(r.internet_action ?? '').trim(),
+            ),
+          );
         }
       } else {
         setSystemPool([]);

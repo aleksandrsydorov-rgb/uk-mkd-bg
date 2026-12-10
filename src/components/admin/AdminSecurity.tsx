@@ -12,6 +12,7 @@ import {
   SECURITY_HANDOVER_ITEMS,
   SECURITY_REQUEST_KINDS,
   canSeeSecurityAdmin,
+  isOpenSecurityRequestStatus,
   securityStatusTone,
   type SecurityDeliveryMode,
   type SecurityHandoverItem,
@@ -36,6 +37,7 @@ import { AdminModal } from '@/components/admin/AdminModal';
 import { ApartmentCombobox, type ApartmentOption } from '@/components/admin/ApartmentCombobox';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import {
   comparePropertyIdentityOrder,
   formatPropertyIdentityFromList,
@@ -56,6 +58,7 @@ export function AdminSecurity({
   staffRole: string;
 }) {
   const { t, locale } = useI18n();
+  const { confirm, dialog } = useAppConfirm(t('common.close'));
   const canSee = canSeeSecurityAdmin(staffRole);
 
   const sorted = useMemo(
@@ -83,6 +86,8 @@ export function AdminSecurity({
   const [handoverItem, setHandoverItem] = useState<SecurityHandoverItem>('parcel');
   const [note, setNote] = useState('');
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const activePosts = useMemo(() => posts.filter((p) => p.active), [posts]);
   const selectedRequest = useMemo(
@@ -193,13 +198,66 @@ export function AdminSecurity({
     }
   }
 
+  function resetCreateForm() {
+    setPropertyId('');
+    setKind('guest_pass');
+    setPostId(activePosts.length === 1 ? activePosts[0].id : '');
+    setGuestName('');
+    setCourierName('');
+    setDeliveryNote('');
+    setDeliveryMode('hold_at_post');
+    setHandoverItem('parcel');
+    setNote('');
+    setFormError(null);
+  }
+
+  function openCreateRequest() {
+    resetCreateForm();
+    setSuccess(null);
+    setCreateOpen(true);
+  }
+
+  function closeCreateRequest() {
+    if (busy) return;
+    setCreateOpen(false);
+    setFormError(null);
+  }
+
+  async function handleCompleteRequest(requestId: string) {
+    const ok = await confirm({
+      title: t('admin.secCompleteTitle'),
+      description: t('admin.secCompleteBody'),
+      confirmLabel: t('admin.secComplete'),
+      cancelLabel: t('common.cancel'),
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const { error: rpcErr } = await supabase.rpc(
+        'admin_complete_security_request' as never,
+        { p_request_id: requestId, p_note: null } as never,
+      );
+      if (rpcErr) throw rpcErr;
+      setSuccess(t('admin.secCompleteDone'));
+      setSelectedRequestId(null);
+      await load();
+    } catch (e: unknown) {
+      setError(ownerVisibleError(e, t('admin.errGeneric')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleCreateRequest() {
     if (!propertyId) return;
     if (activePosts.length > 1 && !postId) {
-      setError(t('admin.secPostRequired'));
+      setFormError(t('admin.secPostRequired'));
       return;
     }
     setBusy(true);
+    setFormError(null);
     setError(null);
     setSuccess(null);
     try {
@@ -215,15 +273,12 @@ export function AdminSecurity({
         p_delivery_mode: kind === 'delivery' ? deliveryMode : null,
       });
       if (rpcErr) throw rpcErr;
-      setGuestName('');
-      setCourierName('');
-      setDeliveryNote('');
-      setDeliveryMode('hold_at_post');
-      setNote('');
+      resetCreateForm();
+      setCreateOpen(false);
       setSuccess(t('admin.secRequestCreated'));
       await load();
     } catch (e: unknown) {
-      setError(ownerVisibleError(e, t('admin.errGeneric')));
+      setFormError(ownerVisibleError(e, t('admin.errGeneric')));
     } finally {
       setBusy(false);
     }
@@ -245,6 +300,7 @@ export function AdminSecurity({
 
   return (
     <div className="space-y-4">
+      {dialog}
       <p className="text-sm text-secondary">{t('admin.securityLead')}</p>
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
       {success ? <AdminInlineAlert tone="success">{success}</AdminInlineAlert> : null}
@@ -330,172 +386,52 @@ export function AdminSecurity({
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-base font-semibold text-foreground">{t('admin.secRequests')}</h3>
-              <AdminSecondaryButton type="button" disabled={busy || loading} onClick={() => void load()}>
-                {t('admin.secRefresh')}
-              </AdminSecondaryButton>
+              <div className="flex flex-wrap items-center gap-2">
+                <AdminSecondaryButton type="button" disabled={busy || loading} onClick={() => void load()}>
+                  {t('admin.secRefresh')}
+                </AdminSecondaryButton>
+                <AdminPrimaryButton
+                  type="button"
+                  disabled={busy || loading}
+                  onClick={() => openCreateRequest()}
+                >
+                  {t('admin.secNewRequest')}
+                </AdminPrimaryButton>
+              </div>
             </div>
 
-            <div className={`${adminCardClass} space-y-3 p-4`}>
-              <h4 className="text-sm font-semibold text-foreground">{t('admin.secNewRequest')}</h4>
-              {postsLoadFailed ? (
-                <div className="space-y-2">
-                  <AdminInlineAlert tone="danger">
-                    {t('admin.secPostsLoadFailed')}
-                    <span className="mt-1 block text-xs opacity-90">{t('admin.secPostsLoadFailedHint')}</span>
-                  </AdminInlineAlert>
-                  <AdminSecondaryButton type="button" disabled={busy || loading} onClick={() => void load()}>
-                    {t('admin.secRefresh')}
-                  </AdminSecondaryButton>
-                </div>
-              ) : null}
-              {!postsLoadFailed && posts.length === 0 && !loading ? (
-                <div className="space-y-2">
-                  <AdminInlineAlert tone="warning">
-                    {t('admin.secNoPosts')}
-                    <span className="mt-1 block text-xs opacity-90">{t('admin.secNoPostsHint')}</span>
-                  </AdminInlineAlert>
-                  <AdminSecondaryButton type="button" disabled={busy} onClick={() => setPanelTab('posts')}>
-                    {t('admin.secTabPosts')}
-                  </AdminSecondaryButton>
-                </div>
-              ) : null}
-              {!postsLoadFailed && posts.length > 0 && activePosts.length === 0 && !loading ? (
-                <div className="space-y-2">
-                  <AdminInlineAlert tone="warning">
-                    {t('admin.secNoActivePosts')}
-                    <span className="mt-1 block text-xs opacity-90">{t('admin.secNoActivePostsHint')}</span>
-                  </AdminInlineAlert>
-                  <AdminSecondaryButton type="button" disabled={busy} onClick={() => setPanelTab('posts')}>
-                    {t('admin.secTabPosts')}
-                  </AdminSecondaryButton>
-                </div>
-              ) : null}
-              <ApartmentCombobox properties={sorted} value={propertyId} onChange={(id) => setPropertyId(id)} />
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('admin.secKind')}
-                  <select
-                    className={adminFieldClass}
-                    value={kind}
-                    onChange={(e) => setKind(e.target.value as SecurityRequestKind)}
-                    disabled={busy || postsLoadFailed || activePosts.length === 0}
-                  >
-                    {SECURITY_REQUEST_KINDS.map((k) => (
-                      <option key={k} value={k}>
-                        {kindLabel(k)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('admin.secPost')}
-                  <select
-                    className={adminFieldClass}
-                    value={postId}
-                    onChange={(e) => setPostId(e.target.value)}
-                    disabled={busy || postsLoadFailed || activePosts.length === 0}
-                  >
-                    {activePosts.length !== 1 ? (
-                      <option value="">{t('admin.secPostPick')}</option>
-                    ) : null}
-                    {activePosts.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+            {postsLoadFailed ? (
+              <div className="space-y-2">
+                <AdminInlineAlert tone="danger">
+                  {t('admin.secPostsLoadFailed')}
+                  <span className="mt-1 block text-xs opacity-90">{t('admin.secPostsLoadFailedHint')}</span>
+                </AdminInlineAlert>
               </div>
-              {kind === 'guest_pass' ? (
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('admin.secGuestName')}
-                  <input
-                    className={adminFieldClass}
-                    value={guestName}
-                    onChange={(e) => setGuestName(e.target.value)}
-                    disabled={busy}
-                  />
-                </label>
-              ) : null}
-              {kind === 'delivery' ? (
-                <>
-                  <fieldset className="grid gap-2">
-                    <legend className="text-sm text-secondary">{t('admin.secDeliveryMode')}</legend>
-                    {SECURITY_DELIVERY_MODES.map((mode) => (
-                      <label key={mode} className="flex items-start gap-2 text-sm text-foreground">
-                        <input
-                          type="radio"
-                          name="admin_delivery_mode"
-                          className="mt-1"
-                          checked={deliveryMode === mode}
-                          onChange={() => setDeliveryMode(mode)}
-                          disabled={busy}
-                        />
-                        <span>
-                          <span className="font-medium">{t(`admin.secDeliveryMode_${mode}`)}</span>
-                          <span className="mt-0.5 block text-xs text-muted">
-                            {t(`admin.secDeliveryModeHint_${mode}`)}
-                          </span>
-                        </span>
-                      </label>
-                    ))}
-                  </fieldset>
-                  <label className="grid gap-1 text-sm text-secondary">
-                    {t('admin.secCourier')}
-                    <input
-                      className={adminFieldClass}
-                      value={courierName}
-                      onChange={(e) => setCourierName(e.target.value)}
-                      disabled={busy}
-                    />
-                  </label>
-                  <label className="grid gap-1 text-sm text-secondary">
-                    {t('admin.secDeliveryNote')}
-                    <input
-                      className={adminFieldClass}
-                      value={deliveryNote}
-                      onChange={(e) => setDeliveryNote(e.target.value)}
-                      disabled={busy}
-                    />
-                  </label>
-                </>
-              ) : null}
-              {kind === 'handover' ? (
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('admin.secHandoverItem')}
-                  <select
-                    className={adminFieldClass}
-                    value={handoverItem}
-                    onChange={(e) => setHandoverItem(e.target.value as SecurityHandoverItem)}
-                    disabled={busy}
-                  >
-                    {SECURITY_HANDOVER_ITEMS.map((item) => (
-                      <option key={item} value={item}>
-                        {t(`admin.secHandover_${item}`)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-              <label className="grid gap-1 text-sm text-secondary">
-                {t('admin.noteOptional')}
-                <input
-                  className={adminFieldClass}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  disabled={busy}
-                />
-              </label>
-              <AdminPrimaryButton
-                type="button"
-                disabled={busy || postsLoadFailed || !propertyId || activePosts.length === 0}
-                onClick={() => void handleCreateRequest()}
-              >
-                {busy ? t('common.saving') : t('admin.secRequestCreate')}
-              </AdminPrimaryButton>
-            </div>
+            ) : null}
+            {!postsLoadFailed && posts.length === 0 && !loading ? (
+              <div className="space-y-2">
+                <AdminInlineAlert tone="warning">
+                  {t('admin.secNoPosts')}
+                  <span className="mt-1 block text-xs opacity-90">{t('admin.secNoPostsHint')}</span>
+                </AdminInlineAlert>
+                <AdminSecondaryButton type="button" disabled={busy} onClick={() => setPanelTab('posts')}>
+                  {t('admin.secTabPosts')}
+                </AdminSecondaryButton>
+              </div>
+            ) : null}
+            {!postsLoadFailed && posts.length > 0 && activePosts.length === 0 && !loading ? (
+              <div className="space-y-2">
+                <AdminInlineAlert tone="warning">
+                  {t('admin.secNoActivePosts')}
+                  <span className="mt-1 block text-xs opacity-90">{t('admin.secNoActivePostsHint')}</span>
+                </AdminInlineAlert>
+                <AdminSecondaryButton type="button" disabled={busy} onClick={() => setPanelTab('posts')}>
+                  {t('admin.secTabPosts')}
+                </AdminSecondaryButton>
+              </div>
+            ) : null}
 
             <div className="space-y-2">
               <h4 className="text-sm font-semibold text-foreground">{t('admin.secRequestsList')}</h4>
@@ -578,14 +514,194 @@ export function AdminSecurity({
       </section>
 
       <AdminModal
+        open={createOpen}
+        title={t('admin.secNewRequest')}
+        onClose={closeCreateRequest}
+        onRequestClose={closeCreateRequest}
+        size="lg"
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <AdminSecondaryButton type="button" disabled={busy} onClick={closeCreateRequest}>
+              {t('common.cancel')}
+            </AdminSecondaryButton>
+            <AdminPrimaryButton
+              type="button"
+              disabled={busy || postsLoadFailed || !propertyId || activePosts.length === 0}
+              onClick={() => void handleCreateRequest()}
+            >
+              {busy ? t('common.saving') : t('admin.secRequestCreate')}
+            </AdminPrimaryButton>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          {formError ? <AdminInlineAlert tone="danger">{formError}</AdminInlineAlert> : null}
+          {postsLoadFailed ? (
+            <div className="space-y-2">
+              <AdminInlineAlert tone="danger">
+                {t('admin.secPostsLoadFailed')}
+                <span className="mt-1 block text-xs opacity-90">{t('admin.secPostsLoadFailedHint')}</span>
+              </AdminInlineAlert>
+              <AdminSecondaryButton type="button" disabled={busy || loading} onClick={() => void load()}>
+                {t('admin.secRefresh')}
+              </AdminSecondaryButton>
+            </div>
+          ) : null}
+          {!postsLoadFailed && posts.length === 0 && !loading ? (
+            <AdminInlineAlert tone="warning">
+              {t('admin.secNoPosts')}
+              <span className="mt-1 block text-xs opacity-90">{t('admin.secNoPostsHint')}</span>
+            </AdminInlineAlert>
+          ) : null}
+          {!postsLoadFailed && posts.length > 0 && activePosts.length === 0 && !loading ? (
+            <AdminInlineAlert tone="warning">
+              {t('admin.secNoActivePosts')}
+              <span className="mt-1 block text-xs opacity-90">{t('admin.secNoActivePostsHint')}</span>
+            </AdminInlineAlert>
+          ) : null}
+          <ApartmentCombobox properties={sorted} value={propertyId} onChange={(id) => setPropertyId(id)} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="grid gap-1 text-sm text-secondary">
+              {t('admin.secKind')}
+              <select
+                className={adminFieldClass}
+                value={kind}
+                onChange={(e) => setKind(e.target.value as SecurityRequestKind)}
+                disabled={busy || postsLoadFailed || activePosts.length === 0}
+              >
+                {SECURITY_REQUEST_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {kindLabel(k)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm text-secondary">
+              {t('admin.secPost')}
+              <select
+                className={adminFieldClass}
+                value={postId}
+                onChange={(e) => setPostId(e.target.value)}
+                disabled={busy || postsLoadFailed || activePosts.length === 0}
+              >
+                {activePosts.length !== 1 ? (
+                  <option value="">{t('admin.secPostPick')}</option>
+                ) : null}
+                {activePosts.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {kind === 'guest_pass' ? (
+            <label className="grid gap-1 text-sm text-secondary">
+              {t('admin.secGuestName')}
+              <input
+                className={adminFieldClass}
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                disabled={busy}
+              />
+            </label>
+          ) : null}
+          {kind === 'delivery' ? (
+            <>
+              <fieldset className="grid gap-2">
+                <legend className="text-sm text-secondary">{t('admin.secDeliveryMode')}</legend>
+                {SECURITY_DELIVERY_MODES.map((mode) => (
+                  <label key={mode} className="flex items-start gap-2 text-sm text-foreground">
+                    <input
+                      type="radio"
+                      name="admin_delivery_mode"
+                      className="mt-1"
+                      checked={deliveryMode === mode}
+                      onChange={() => setDeliveryMode(mode)}
+                      disabled={busy}
+                    />
+                    <span>
+                      <span className="font-medium">{t(`admin.secDeliveryMode_${mode}`)}</span>
+                      <span className="mt-0.5 block text-xs text-muted">
+                        {t(`admin.secDeliveryModeHint_${mode}`)}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+              <label className="grid gap-1 text-sm text-secondary">
+                {t('admin.secCourier')}
+                <input
+                  className={adminFieldClass}
+                  value={courierName}
+                  onChange={(e) => setCourierName(e.target.value)}
+                  disabled={busy}
+                />
+              </label>
+              <label className="grid gap-1 text-sm text-secondary">
+                {t('admin.secDeliveryNote')}
+                <input
+                  className={adminFieldClass}
+                  value={deliveryNote}
+                  onChange={(e) => setDeliveryNote(e.target.value)}
+                  disabled={busy}
+                />
+              </label>
+            </>
+          ) : null}
+          {kind === 'handover' ? (
+            <label className="grid gap-1 text-sm text-secondary">
+              {t('admin.secHandoverItem')}
+              <select
+                className={adminFieldClass}
+                value={handoverItem}
+                onChange={(e) => setHandoverItem(e.target.value as SecurityHandoverItem)}
+                disabled={busy}
+              >
+                {SECURITY_HANDOVER_ITEMS.map((item) => (
+                  <option key={item} value={item}>
+                    {t(`admin.secHandover_${item}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <label className="grid gap-1 text-sm text-secondary">
+            {t('admin.noteOptional')}
+            <input
+              className={adminFieldClass}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              disabled={busy}
+            />
+          </label>
+        </div>
+      </AdminModal>
+
+      <AdminModal
         open={selectedRequest != null}
         title={t('admin.secRequestDetail')}
         onClose={() => setSelectedRequestId(null)}
         size="lg"
         footer={
-          <AdminSecondaryButton type="button" onClick={() => setSelectedRequestId(null)}>
-            {t('common.close')}
-          </AdminSecondaryButton>
+          <div className="flex flex-wrap justify-end gap-2">
+            {selectedRequest && isOpenSecurityRequestStatus(selectedRequest.status) ? (
+              <AdminPrimaryButton
+                type="button"
+                disabled={busy}
+                onClick={() => void handleCompleteRequest(selectedRequest.id)}
+              >
+                {busy ? t('common.saving') : t('admin.secComplete')}
+              </AdminPrimaryButton>
+            ) : null}
+            <AdminSecondaryButton
+              type="button"
+              disabled={busy}
+              onClick={() => setSelectedRequestId(null)}
+            >
+              {t('common.close')}
+            </AdminSecondaryButton>
+          </div>
         }
       >
         {selectedRequest ? (

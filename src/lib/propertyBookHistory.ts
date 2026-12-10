@@ -275,6 +275,11 @@ export function propertyBookHistoryTitle(
         ? t('admin.bookHistoryTitleOwnerChangeAppliedApt', { n: apt })
         : t('admin.bookHistoryTitleOwnerChangeApplied');
     }
+    if (kind === 'owner_book_card_change_rejected') {
+      return withApt
+        ? t('admin.bookHistoryTitleOwnerChangeRejectedApt', { n: apt })
+        : t('admin.bookHistoryTitleOwnerChangeRejected');
+    }
     return withApt ? t('admin.bookHistoryTitleBookApt', { n: apt }) : t('admin.bookHistoryTitleBook');
   }
 

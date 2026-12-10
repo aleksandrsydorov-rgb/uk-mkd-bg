@@ -342,6 +342,8 @@ export const ADMIN_UTILITY_TABS = [
   'finance',
   /** Internet: Подключения (connections register). */
   'connections',
+  /** Internet: enable/disable work orders (not the general claim pool). */
+  'tasks',
 ] as const;
 export type AdminUtilityTab = (typeof ADMIN_UTILITY_TABS)[number];
 

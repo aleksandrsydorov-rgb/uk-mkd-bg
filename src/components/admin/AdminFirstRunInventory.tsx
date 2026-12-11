@@ -272,7 +272,7 @@ export function AdminFirstRunInventory({
         }
         const state = await completeFirstRunStage(supabase, {
           stage: 'inventory_opening',
-          nextStage: 'complete',
+          nextStage: 'legal_documents',
           draft: {
             inventory_opening_deferred: true,
             inventory_opening_imported: imported,
@@ -288,7 +288,7 @@ export function AdminFirstRunInventory({
       }
       const state = await completeFirstRunStage(supabase, {
         stage: 'inventory_opening',
-        nextStage: 'complete',
+        nextStage: 'legal_documents',
         draft: {
           inventory_opening_deferred: false,
           inventory_opening_imported: true,

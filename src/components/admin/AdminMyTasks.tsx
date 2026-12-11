@@ -42,6 +42,7 @@ import {
   uploadPrivateFile,
 } from '@/lib/privateMedia';
 import { formatEur } from '@/lib/utilities';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 function statusTone(status: string): 'warning' | 'info' | 'success' | 'danger' | 'neutral' {
   if (status === 'open') return 'warning';
@@ -1270,11 +1271,9 @@ function WorkOrderExpenseForm({
         </label>
         <label className="block space-y-1 text-sm">
           <span className="text-muted">{t('admin.expOpeningTransition')}</span>
-          <input
-            type="date"
-            className={adminFieldClass}
+          <AppDateInput className={adminFieldClass}
             value={expenseDate}
-            onChange={(e) => setExpenseDate(e.target.value)}
+            onChange={(iso) => setExpenseDate(iso)}
             required
           />
         </label>

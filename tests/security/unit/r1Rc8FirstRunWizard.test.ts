@@ -158,6 +158,7 @@ describe('R1-RC8 first-run · gate + resume', () => {
       'budget',
       'uk_expenses_opening',
       'inventory_opening',
+      'legal_documents',
       'complete',
     ]);
   });
@@ -528,9 +529,11 @@ describe('R1-RC8 first-run · meters selection (optional)', () => {
     expect(previousVisibleStage(minimal, 'property_book_objects')).toBe('complex_card');
     expect(previousVisibleStage(minimal, 'property_book_owners')).toBe('property_book_objects');
     expect(previousVisibleStage(minimal, 'support_fee_opening')).toBe('property_book');
-    expect(previousVisibleStage(minimal, 'complete')).toBe('uk_expenses_opening');
+    expect(previousVisibleStage(minimal, 'complete')).toBe('legal_documents');
+    expect(previousVisibleStage(minimal, 'legal_documents')).toBe('uk_expenses_opening');
     expect(previousVisibleStage(minimal, 'meters_select')).toBe('property_book_owners');
     expect(minimal).toContain('property_book');
+    expect(minimal).toContain('legal_documents');
     expect(minimal).not.toContain('property_book_objects');
     expect(minimal).not.toContain('property_book_owners');
     expect(minimal).not.toContain('inventory_opening');

@@ -11,6 +11,7 @@ import {
   adminFieldClass,
 } from '@/components/admin/AdminUi';
 import { ApartmentCombobox } from '@/components/admin/ApartmentCombobox';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type PropertyOption = {
   id: number;
@@ -214,12 +215,11 @@ export function AdminWaterReadingSubmitForm({
           </label>
           <label className="block text-xs text-muted">
             {t('admin.date')}
-            <input
-              className={`mt-1 block w-full ${fieldClass}`}
-              type="date"
+            <AppDateInput className={`mt-1 block w-full ${fieldClass}`}
+              
               max={todayIsoDate()}
               value={submitDate}
-              onChange={(e) => onSubmitDateChange(e.target.value)}
+              onChange={(iso) => onSubmitDateChange(iso)}
               required
               disabled={busy}
             />

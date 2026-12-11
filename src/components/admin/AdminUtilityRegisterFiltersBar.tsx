@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { FilterX } from 'lucide-react';
 import { useI18n } from '@/i18n/I18nProvider';
 import { adminFieldClass } from '@/components/admin/AdminUi';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 /**
  * Shared register filters shell for utility workplaces (Water tabs and siblings).
@@ -158,10 +159,8 @@ export function AdminUtilityRegisterFiltersBar({
           {periodFrom ? (
             <label className={utilityRegisterFilterLabelClass}>
               {periodFrom.label ?? t('admin.utilRegDateFrom')}
-              <input
-                type="date"
-                value={periodFrom.value}
-                onChange={(e) => periodFrom.onChange(e.target.value)}
+              <AppDateInput value={periodFrom.value}
+                onChange={(iso) => periodFrom.onChange(iso)}
                 className={utilityRegisterFilterDateClass}
               />
             </label>
@@ -170,11 +169,9 @@ export function AdminUtilityRegisterFiltersBar({
           {periodTo ? (
             <label className={utilityRegisterFilterLabelClass}>
               {periodTo.label ?? t('admin.utilRegDateTo')}
-              <input
-                type="date"
-                value={periodTo.value}
+              <AppDateInput value={periodTo.value}
                 min={periodTo.min}
-                onChange={(e) => periodTo.onChange(e.target.value)}
+                onChange={(iso) => periodTo.onChange(iso)}
                 className={utilityRegisterFilterDateClass}
               />
             </label>

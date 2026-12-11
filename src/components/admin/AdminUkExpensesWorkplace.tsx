@@ -45,6 +45,7 @@ import {
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type UkExpense = Database['public']['Tables']['uk_expenses']['Row'];
 type PropertyRow = Database['public']['Tables']['properties']['Row'];
@@ -307,12 +308,10 @@ export function AdminUkExpensesWorkplace({
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="grid gap-1 text-xs text-secondary">
             {t('admin.date')}
-            <input
-              type="date"
-              required
+            <AppDateInput required
               className={adminFieldClass}
               value={expenseForm.expense_date}
-              onChange={(e) => setExpenseForm({ ...expenseForm, expense_date: e.target.value })}
+              onChange={(iso) => setExpenseForm({ ...expenseForm, expense_date: iso })}
             />
           </label>
           <label className="grid gap-1 text-xs text-secondary">

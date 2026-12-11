@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
+import { formatOwnerDateTime } from '@/lib/ownerFormat';
 import { toUserFacingMessage } from '@/lib/userFacingError';
 import {
   AdminCard,
@@ -467,7 +468,9 @@ export function AdminEmailSettings({
                     <td className="py-2 pr-3 text-xs text-muted">
                       {row.last_error_code ? t('admin.emailDiagDeliveryIssue') : '—'}
                     </td>
-                    <td className="py-2 text-xs text-muted">{row.created_at}</td>
+                    <td className="py-2 text-xs text-muted">
+                      {formatOwnerDateTime(row.created_at, 'ru')}
+                    </td>
                   </tr>
                 ))}
               </tbody>

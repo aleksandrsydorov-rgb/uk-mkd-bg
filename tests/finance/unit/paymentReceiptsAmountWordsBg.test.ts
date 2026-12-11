@@ -4,13 +4,18 @@ import { buildPaymentReceiptHtml } from '@/lib/paymentReceipts/buildReceiptHtml'
 import type { PaymentReceiptRow } from '@/lib/paymentReceipts/types';
 
 describe('amountEurToWordsBg', () => {
-  it('formats whole euros', () => {
+  it('formats whole euros with eurocents label', () => {
     expect(amountEurToWordsBg(400)).toContain('четиристотин евро');
-    expect(amountEurToWordsBg(400)).toContain('00/100');
+    expect(amountEurToWordsBg(400)).toBe('четиристотин евро и 00 евроцента');
   });
 
-  it('formats cents', () => {
-    expect(amountEurToWordsBg(417.58)).toMatch(/евро и 58\/100/);
+  it('formats cents as NN евроцент(а), not /100', () => {
+    expect(amountEurToWordsBg(417.58)).toBe(
+      'четиристотин седемнадесет евро и 58 евроцента',
+    );
+    expect(amountEurToWordsBg(1.01)).toBe('един евро и 01 евроцент');
+    expect(amountEurToWordsBg(2.02)).toMatch(/02 евроцента$/);
+    expect(amountEurToWordsBg(10.11)).toMatch(/11 евроцента$/);
   });
 });
 

@@ -51,6 +51,7 @@ import {
   normalizeFieldExpenseCabinetRole,
   ukExpenseBelongsToCabinet,
 } from '@/lib/staffRoles';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type UkExpense = Database['public']['Tables']['uk_expenses']['Row'];
 type BudgetCategory = {
@@ -736,11 +737,9 @@ export function AdminEngineerExpenses({
             </label>
             <label className="block space-y-1 text-sm">
               <span className="text-muted">{t('admin.expDate')}</span>
-              <input
-                type="date"
-                className={adminFieldClass}
+              <AppDateInput className={adminFieldClass}
                 value={expenseDate}
-                onChange={(e) => setExpenseDate(e.target.value)}
+                onChange={(iso) => setExpenseDate(iso)}
                 required
               />
             </label>

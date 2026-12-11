@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Check, Download, ExternalLink, FileText } from 'lucide-react';
 import { useI18n } from '@/i18n/I18nProvider';
+import { formatOwnerDateTime } from '@/lib/ownerFormat';
 import { loadMyAcknowledgements, type AcknowledgementItem } from '@/lib/portalLegal/acceptance';
 import { portalLegalSlug } from '@/lib/portalLegal/kinds';
 import { OwnerWorkPanel, PillTabs, StatusBadge } from '@/components/account/ownerUi';
@@ -178,10 +179,7 @@ export function OwnerLegalAcknowledgements({ supabase }: { supabase: SupabaseCli
             <ul className="divide-y divide-border rounded-xl border border-border">
               {rows.map((row) => {
                 const slug = portalLegalSlug(row.document_kind) ?? 'terms';
-                const when = new Intl.DateTimeFormat(
-                  locale === 'bg' ? 'bg-BG' : locale === 'ru' ? 'ru-RU' : 'en-GB',
-                  { dateStyle: 'long', timeStyle: 'short' },
-                ).format(new Date(row.confirmed_at));
+                const when = formatOwnerDateTime(row.confirmed_at, locale);
                 return (
                   <li
                     key={row.acknowledgement_id}

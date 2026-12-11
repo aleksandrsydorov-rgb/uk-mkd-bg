@@ -50,6 +50,7 @@ import {
   type UserActivationRow,
   type UserActivationStatusPresentation,
 } from '@/lib/userActivation';
+import { formatOwnerDateTime } from '@/lib/ownerFormat';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 type PanelTab = 'overview' | 'activation' | 'deactivation';
 
@@ -971,7 +972,7 @@ export function AdminUserActivation({
                     {metric === 'active_30' ? (
                       <td className={`${CELL} text-muted`}>
                         {row.last_activity_at
-                          ? new Date(row.last_activity_at).toLocaleString(locale)
+                          ? formatOwnerDateTime(row.last_activity_at, locale)
                           : '—'}
                       </td>
                     ) : null}

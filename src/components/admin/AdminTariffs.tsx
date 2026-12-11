@@ -60,6 +60,7 @@ import { StatusBadge } from '@/components/account/ownerUi';
 import { AdminSupportFeePolicyEditor } from '@/components/admin/AdminSupportFeePolicyEditor';
 import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 import { Pencil, Settings } from 'lucide-react';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type DecisionOption = {
   id: string;
@@ -1098,12 +1099,11 @@ export function AdminTariffs({
           {supportIntent === 'amend' ? (
             <label className="grid gap-1 text-sm text-secondary">
               {t('admin.tcValidFrom')}
-              <input
-                className={adminFieldClass}
-                type="date"
+              <AppDateInput className={adminFieldClass}
+                
                 min={today}
                 value={supportForm.amend_valid_from}
-                onChange={(e) => setSupportForm({ ...supportForm, amend_valid_from: e.target.value })}
+                onChange={(iso) => setSupportForm({ ...supportForm, amend_valid_from: iso })}
                 required
               />
             </label>
@@ -1164,11 +1164,10 @@ export function AdminTariffs({
           </label>
           <label className="grid gap-1 text-sm text-secondary">
             {t('admin.tcBasisDate')}
-            <input
-              className={adminFieldClass}
-              type="date"
+            <AppDateInput className={adminFieldClass}
+              
               value={supportForm.basis_date}
-              onChange={(e) => setSupportForm({ ...supportForm, basis_date: e.target.value })}
+              onChange={(iso) => setSupportForm({ ...supportForm, basis_date: iso })}
               required
             />
           </label>
@@ -1269,12 +1268,11 @@ export function AdminTariffs({
           {capitalIntent === 'amend' ? (
             <label className="grid gap-1 text-sm text-secondary">
               {t('admin.tcValidFrom')}
-              <input
-                className={adminFieldClass}
-                type="date"
+              <AppDateInput className={adminFieldClass}
+                
                 min={today}
                 value={supportForm.amend_valid_from}
-                onChange={(e) => setSupportForm({ ...supportForm, amend_valid_from: e.target.value })}
+                onChange={(iso) => setSupportForm({ ...supportForm, amend_valid_from: iso })}
                 required
               />
             </label>
@@ -1335,11 +1333,10 @@ export function AdminTariffs({
           </label>
           <label className="grid gap-1 text-sm text-secondary">
             {t('admin.tcBasisDate')}
-            <input
-              className={adminFieldClass}
-              type="date"
+            <AppDateInput className={adminFieldClass}
+              
               value={supportForm.basis_date}
-              onChange={(e) => setSupportForm({ ...supportForm, basis_date: e.target.value })}
+              onChange={(iso) => setSupportForm({ ...supportForm, basis_date: iso })}
               required
             />
           </label>
@@ -1396,12 +1393,11 @@ export function AdminTariffs({
           </label>
           <label className="grid gap-1 text-sm text-secondary">
             {t('admin.tcValidFrom')}
-            <input
-              className={adminFieldClass}
-              type="date"
+            <AppDateInput className={adminFieldClass}
+              
               min={today}
               value={waterForm.valid_from}
-              onChange={(e) => setWaterForm({ ...waterForm, valid_from: e.target.value })}
+              onChange={(iso) => setWaterForm({ ...waterForm, valid_from: iso })}
               required
             />
           </label>
@@ -1416,11 +1412,10 @@ export function AdminTariffs({
           </label>
           <label className="grid gap-1 text-sm text-secondary">
             {t('admin.tcBasisDate')}
-            <input
-              className={adminFieldClass}
-              type="date"
+            <AppDateInput className={adminFieldClass}
+              
               value={waterForm.basis_date}
-              onChange={(e) => setWaterForm({ ...waterForm, basis_date: e.target.value })}
+              onChange={(iso) => setWaterForm({ ...waterForm, basis_date: iso })}
             />
           </label>
           <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
@@ -1474,12 +1469,11 @@ export function AdminTariffs({
           </label>
           <label className="grid gap-1 text-sm text-secondary">
             {t('admin.tcValidFrom')}
-            <input
-              className={adminFieldClass}
-              type="date"
+            <AppDateInput className={adminFieldClass}
+              
               min={today}
               value={elForm.valid_from}
-              onChange={(e) => setElForm({ ...elForm, valid_from: e.target.value })}
+              onChange={(iso) => setElForm({ ...elForm, valid_from: iso })}
               required
             />
           </label>
@@ -1494,11 +1488,10 @@ export function AdminTariffs({
           </label>
           <label className="grid gap-1 text-sm text-secondary">
             {t('admin.tcBasisDate')}
-            <input
-              className={adminFieldClass}
-              type="date"
+            <AppDateInput className={adminFieldClass}
+              
               value={elForm.basis_date}
-              onChange={(e) => setElForm({ ...elForm, basis_date: e.target.value })}
+              onChange={(iso) => setElForm({ ...elForm, basis_date: iso })}
             />
           </label>
           <label className="grid gap-1 text-sm text-secondary sm:col-span-2">
@@ -1554,12 +1547,11 @@ export function AdminTariffs({
           </label>
           <label className="grid gap-1 text-sm text-secondary">
             {t('admin.tcValidFrom')}
-            <input
-              className={adminFieldClass}
-              type="date"
+            <AppDateInput className={adminFieldClass}
+              
               min={today}
               value={internetForm.valid_from}
-              onChange={(e) => setInternetForm({ ...internetForm, valid_from: e.target.value })}
+              onChange={(iso) => setInternetForm({ ...internetForm, valid_from: iso })}
               required
             />
           </label>
@@ -1574,11 +1566,10 @@ export function AdminTariffs({
           </label>
           <label className="grid gap-1 text-sm text-secondary">
             {t('admin.tcBasisDate')}
-            <input
-              className={adminFieldClass}
-              type="date"
+            <AppDateInput className={adminFieldClass}
+              
               value={internetForm.basis_date}
-              onChange={(e) => setInternetForm({ ...internetForm, basis_date: e.target.value })}
+              onChange={(iso) => setInternetForm({ ...internetForm, basis_date: iso })}
             />
           </label>
           <label className="grid gap-1 text-sm text-secondary sm:col-span-2">

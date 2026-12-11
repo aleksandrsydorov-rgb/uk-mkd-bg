@@ -130,6 +130,7 @@ import {
   AdminFirstRunInventory,
   type FirstRunInventoryNavHandle,
 } from '@/components/admin/AdminFirstRunInventory';
+import { AdminFirstRunLegalDocuments } from '@/components/admin/AdminFirstRunLegalDocuments';
 import { FirstRunFrame, FirstRunWelcome } from '@/components/admin/FirstRunFrame';
 import {
   FirstRunBookImport,
@@ -1793,7 +1794,7 @@ export function AdminFirstRunWizard({ supabase, t, onDone }: Props) {
   async function onOpeningContinue(none: boolean) {
     await run(async () => {
       const needInventory = moduleChoice.extra.includes('inventory');
-      const next: FirstRunStageKey = needInventory ? 'inventory_opening' : 'complete';
+      const next: FirstRunStageKey = needInventory ? 'inventory_opening' : 'legal_documents';
       applyState(
         await completeFirstRunStage(supabase, {
           stage: 'uk_expenses_opening',
@@ -1810,6 +1811,13 @@ export function AdminFirstRunWizard({ supabase, t, onDone }: Props) {
     await run(async () => {
       await activateModule('inventory');
       setNote(t('admin.firstRunInventoryCommitted'));
+      goStage('legal_documents');
+    });
+  }
+
+  async function onLegalFinished() {
+    await run(async () => {
+      setNote(t('admin.firstRunLegalCommitted'));
       goStage('complete');
     });
   }
@@ -1871,6 +1879,8 @@ export function AdminFirstRunWizard({ supabase, t, onDone }: Props) {
         return t('admin.firstRunStageOpeningExpenses');
       case 'inventory_opening':
         return t('admin.firstRunStageInventory');
+      case 'legal_documents':
+        return t('admin.firstRunStageLegal');
       default:
         return t('admin.firstRunStageComplete');
     }
@@ -2267,6 +2277,17 @@ export function AdminFirstRunWizard({ supabase, t, onDone }: Props) {
           onNavHandle={(handle) => {
             inventoryNavRef.current = handle;
           }}
+        />
+      ) : null}
+
+      {stage === 'legal_documents' ? (
+        <AdminFirstRunLegalDocuments
+          supabase={supabase}
+          t={t}
+          busy={busy}
+          onBusy={setBusy}
+          onState={applyState}
+          onFinished={onLegalFinished}
         />
       ) : null}
 

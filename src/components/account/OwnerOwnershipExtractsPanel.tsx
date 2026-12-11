@@ -8,7 +8,7 @@ import {
   labelCertifiedRequestStatus,
   labelTransfer,
 } from '@/i18n/labels';
-import { formatOwnerDateTime } from '@/lib/ownerFormat';
+import { formatOwnerDate, formatOwnerDateTime } from '@/lib/ownerFormat';
 import { isMissingRpcError } from '@/lib/ownershipChange';
 import { toUserFacingMessage } from '@/lib/userFacingError';
 import {
@@ -209,7 +209,7 @@ export function OwnerOwnershipExtractsPanel({
               · {labelTransfer(tr.status, t)}
             </div>
             <div className="text-muted">
-              {t('xfer.legalDate')}: {tr.legal_effective_date || '—'}
+              {t('xfer.legalDate')}: {formatOwnerDate(tr.legal_effective_date)}
               {' · '}
               {t('xfer.bookUpdated')}:{' '}
               {tr.book_updated_at ? formatOwnerDateTime(tr.book_updated_at, locale) : '—'}
@@ -217,7 +217,7 @@ export function OwnerOwnershipExtractsPanel({
             {(tr.document_type || tr.document_number) && (
               <div className="text-muted">
                 {tr.document_type} {tr.document_number}
-                {tr.document_date ? ` · ${tr.document_date}` : ''}
+                {tr.document_date ? ` · ${formatOwnerDate(tr.document_date)}` : ''}
                 {tr.has_supporting_document ? ` · ${t('xfer.docOnFile')}` : ''}
               </div>
             )}

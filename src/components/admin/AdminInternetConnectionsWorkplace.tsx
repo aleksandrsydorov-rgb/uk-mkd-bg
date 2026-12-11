@@ -41,6 +41,7 @@ import { WorkplaceCardShell } from '@/components/ui/WorkplaceCardShell';
 import { StatusBadge } from '@/components/account/ownerUi';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { IconButton } from '@/components/ui/IconButton';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type PropertyOption = {
   id: number;
@@ -523,7 +524,7 @@ export function AdminInternetConnectionsWorkplace({
       const raw = String((rpcErr as { message?: string }).message ?? '');
       const nextFree = raw.match(/next free start is (\d{4}-\d{2}-\d{2})/i);
       if (nextFree) {
-        setError(t('admin.errInternetPeriodOverlapNext', { date: nextFree[1] }));
+        setError(t('admin.errInternetPeriodOverlapNext', { date: formatOwnerDate(nextFree[1], locale) }));
         setPeriodStart(nextFree[1]);
         setPeriodQuote(null);
         return;
@@ -760,11 +761,10 @@ export function AdminInternetConnectionsWorkplace({
                       </label>
                       <label className="grid gap-1 text-sm">
                         {t('account.internetConnectedSince')}
-                        <input
-                          className={fieldClass}
-                          type="date"
+                        <AppDateInput className={fieldClass}
+                          
                           value={openingConnDate}
-                          onChange={(e) => setOpeningConnDate(e.target.value)}
+                          onChange={(iso) => setOpeningConnDate(iso)}
                         />
                       </label>
                       <div className="sm:col-span-2">
@@ -860,12 +860,11 @@ export function AdminInternetConnectionsWorkplace({
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="grid gap-1 text-sm text-secondary">
                       {t('account.internetPeriodFrom')}
-                      <input
-                        className={fieldClass}
-                        type="date"
+                      <AppDateInput className={fieldClass}
+                        
                         value={periodStart}
-                        onChange={(e) => {
-                          setPeriodStart(e.target.value);
+                        onChange={(iso) => {
+                          setPeriodStart(iso);
                           setPeriodQuote(null);
                         }}
                         required
@@ -873,12 +872,11 @@ export function AdminInternetConnectionsWorkplace({
                     </label>
                     <label className="grid gap-1 text-sm text-secondary">
                       {t('account.internetPeriodTo')}
-                      <input
-                        className={fieldClass}
-                        type="date"
+                      <AppDateInput className={fieldClass}
+                        
                         value={periodEnd}
-                        onChange={(e) => {
-                          setPeriodEnd(e.target.value);
+                        onChange={(iso) => {
+                          setPeriodEnd(iso);
                           setPeriodQuote(null);
                         }}
                         required

@@ -111,13 +111,24 @@ function integerToWords(n: number): string {
   return joinParts(parts);
 }
 
-/** e.g. 400.00 → «четиристотин евро и 00/100» */
+/** Bulgarian plural for eurocents: 1 евроцент, 2–4 евроцента, else евроцента. */
+function euroCentWord(cents: number): string {
+  const n = Math.max(0, Math.floor(cents));
+  const mod100 = n % 100;
+  const mod10 = n % 10;
+  if (mod100 >= 11 && mod100 <= 19) return 'евроцента';
+  if (mod10 === 1) return 'евроцент';
+  return 'евроцента';
+}
+
+/** e.g. 400.00 → «четиристотин евро и 00 евроцента»; 417.58 → «… и 58 евроцента». */
 export function amountEurToWordsBg(amount: number): string {
   if (!Number.isFinite(amount) || amount < 0) return '—';
   const rounded = Math.round(amount * 100) / 100;
   const whole = Math.floor(rounded + 1e-9);
   const cents = Math.round((rounded - whole) * 100);
   const words = integerToWords(whole);
-  const euroWord = whole === 1 ? 'евро' : 'евро';
-  return `${words} ${euroWord} и ${String(cents).padStart(2, '0')}/100`;
+  const euroWord = 'евро';
+  const centsLabel = `${String(cents).padStart(2, '0')} ${euroCentWord(cents)}`;
+  return `${words} ${euroWord} и ${centsLabel}`;
 }

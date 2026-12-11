@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '@/i18n/I18nProvider';
+import { formatOwnerDateTime } from '@/lib/ownerFormat';
 import {
   AdminCard,
   AdminInlineAlert,
@@ -480,12 +481,5 @@ export function NotificationsTemplatesPanel({ canManage, dirty, onDirtyChange }:
 }
 
 function formatWhen(iso: string, locale: string) {
-  try {
-    return new Intl.DateTimeFormat(locale === 'bg' ? 'bg-BG' : locale === 'en' ? 'en-GB' : 'ru-RU', {
-      dateStyle: 'short',
-      timeStyle: 'short',
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
+  return formatOwnerDateTime(iso, locale);
 }

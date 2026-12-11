@@ -3,6 +3,8 @@
  * Paid periods are factual coverage; gaps are not treated as continuously paid.
  */
 
+import { formatOwnerDate } from '@/lib/ownerFormat';
+
 export type InternetPaymentStatusCode =
   | 'unknown'
   | 'active_paid'
@@ -94,13 +96,15 @@ export function formatInternetPaymentStatusLabel(
 ): string {
   if (status.code === 'unknown') return t('admin.internetPaymentStatusUnknown');
   if (status.code === 'active_paid' && status.paidThrough) {
-    return t('admin.internetPaymentStatusPaidThrough', { date: status.paidThrough });
+    return t('admin.internetPaymentStatusPaidThrough', {
+      date: formatOwnerDate(status.paidThrough),
+    });
   }
   if (status.code === 'future' && status.futureStart) {
-    return t('admin.internetPaymentStatusFuture', { date: status.futureStart });
+    return t('admin.internetPaymentStatusFuture', { date: formatOwnerDate(status.futureStart) });
   }
   if (status.code === 'expired' && status.paidThrough) {
-    return t('admin.internetPaymentStatusExpired', { date: status.paidThrough });
+    return t('admin.internetPaymentStatusExpired', { date: formatOwnerDate(status.paidThrough) });
   }
   return t('admin.internetPaymentStatusUnknown');
 }

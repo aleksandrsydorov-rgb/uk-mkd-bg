@@ -30,6 +30,7 @@ import { FirstRunStatusBanner, FirstRunStatusStack } from '@/components/admin/Fi
 import { AppFilePicker } from '@/components/ui/AppFilePicker';
 import { useI18n } from '@/i18n/I18nProvider';
 import styles from './FirstRunFrame.module.css';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type T = (key: string, params?: Record<string, string | number>) => string;
 
@@ -850,12 +851,11 @@ export function FirstRunCapitalRepair({
           </label>
           <label className={styles.field}>
             {t('admin.firstRunCrFundDate')}
-            <input
-              className={styles.input}
-              type="date"
+            <AppDateInput className={styles.input}
+              
               value={date}
               disabled={fundLocked}
-              onChange={(e) => onDate(e.target.value)}
+              onChange={(iso) => onDate(iso)}
             />
             <span className={styles.hint}>{t('admin.firstRunCrFundDateHint')}</span>
           </label>

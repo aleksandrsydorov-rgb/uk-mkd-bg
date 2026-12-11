@@ -16,6 +16,7 @@ import {
 import { formatOccupancyPeriod, validateResidenceSave } from '@/lib/residenceStatus';
 import { OwnerField } from '@/components/account/ownerUi';
 import { useEffect, useState } from 'react';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 export type OccupancyStatus = 'owner' | 'standby' | 'rented';
 
@@ -276,7 +277,7 @@ export function OwnerOccupancy({
   const savedPeriodLabel = formatOccupancyPeriod({
     from: occupantFrom,
     until: occupantUntil,
-    formatDate: (iso) => fmtDate(iso) ?? iso,
+    formatDate: (iso) => formatOwnerDate(iso, dateLocale),
     openEndedLabel: t('account.occUntilUnknown'),
   });
 
@@ -581,22 +582,18 @@ export function OwnerOccupancy({
             {!untilUnknown ? (
               <label className="text-sm text-secondary">
                 {t('account.checkIn')}
-                <input
-                  type="date"
-                  className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                <AppDateInput className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
                   value={standbyFrom}
-                  onChange={(e) => setStandbyFrom(e.target.value)}
+                  onChange={(iso) => setStandbyFrom(iso)}
                 />
               </label>
             ) : null}
             <label className="text-sm text-secondary">
               {t('account.occUntil')}
-              <input
-                type="date"
-                disabled={untilUnknown}
+              <AppDateInput disabled={untilUnknown}
                 className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground disabled:opacity-50"
                 value={until}
-                onChange={(e) => setUntil(e.target.value)}
+                onChange={(iso) => setUntil(iso)}
               />
             </label>
             <label className="flex items-center gap-2 text-sm text-secondary sm:mt-6">
@@ -670,20 +667,16 @@ export function OwnerOccupancy({
           <div className="mt-3 grid gap-3 sm:grid-cols-1">
             <label className="text-sm text-secondary">
               {t('account.checkIn')}
-              <input
-                type="date"
-                className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+              <AppDateInput className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
                 value={rentedCheckIn}
-                onChange={(e) => setRentedCheckIn(e.target.value)}
+                onChange={(iso) => setRentedCheckIn(iso)}
               />
             </label>
             <label className="text-sm text-secondary">
               {t('account.checkOut')}
-              <input
-                type="date"
-                className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+              <AppDateInput className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
                 value={until}
-                onChange={(e) => setUntil(e.target.value)}
+                onChange={(iso) => setUntil(iso)}
               />
             </label>
           </div>
@@ -764,21 +757,17 @@ export function OwnerOccupancy({
               </label>
               <label className="text-sm text-secondary">
                 {t('account.checkIn')}
-                <input
-                  type="date"
-                  className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                <AppDateInput className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
                   value={guestForm.check_in}
-                  onChange={(e) => setGuestForm({ ...guestForm, check_in: e.target.value })}
+                  onChange={(iso) => setGuestForm({ ...guestForm, check_in: iso })}
                 />
               </label>
               {!guestForm.is_permanent ? (
                 <label className="text-sm text-secondary">
                   {t('account.checkOut')}
-                  <input
-                    type="date"
-                    className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                  <AppDateInput className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
                     value={guestForm.check_out}
-                    onChange={(e) => setGuestForm({ ...guestForm, check_out: e.target.value })}
+                    onChange={(iso) => setGuestForm({ ...guestForm, check_out: iso })}
                   />
                 </label>
               ) : null}

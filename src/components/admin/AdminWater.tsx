@@ -94,6 +94,7 @@ import {
   recordPaymentMaybeFromDeposit,
 } from '@/lib/ownerDeposit';
 import type { PaymentReceiptRow } from '@/lib/paymentReceipts/types';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type PropertyOption = {
   id: number;
@@ -1651,12 +1652,11 @@ export function AdminWater({
                 onChange={(e) => setInitialReading(e.target.value)}
                 required
               />
-              <input
-                className={fieldClass}
-                type="date"
+              <AppDateInput className={fieldClass}
+                
                 max={todayIsoDate()}
                 value={installedAt}
-                onChange={(e) => setInstalledAt(e.target.value)}
+                onChange={(iso) => setInstalledAt(iso)}
                 required
               />
               <div className="flex gap-2 sm:col-span-3">
@@ -1697,12 +1697,11 @@ export function AdminWater({
                 onChange={(e) => setReplaceInitial(e.target.value)}
                 required
               />
-              <input
-                className={fieldClass}
-                type="date"
+              <AppDateInput className={fieldClass}
+                
                 max={todayIsoDate()}
                 value={replaceDate}
-                onChange={(e) => setReplaceDate(e.target.value)}
+                onChange={(iso) => setReplaceDate(iso)}
                 required
               />
               <input

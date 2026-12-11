@@ -28,6 +28,7 @@ import { AdminModal } from '@/components/admin/AdminModal';
 import { WorkplaceCardShell } from '@/components/ui/WorkplaceCardShell';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import { formatOwnerDate } from '@/lib/ownerFormat';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type PropertyOption = {
   id: number;
@@ -605,12 +606,11 @@ export function AdminEngineerElectricityField({
                     onChange={(ev) => setAssignNumber(ev.target.value)}
                     required
                   />
-                  <input
-                    className={adminFieldClass}
-                    type="date"
+                  <AppDateInput className={adminFieldClass}
+                    
                     max={todayIsoDate()}
                     value={assignDate}
-                    onChange={(ev) => setAssignDate(ev.target.value)}
+                    onChange={(iso) => setAssignDate(iso)}
                     required
                   />
                   <input
@@ -655,12 +655,11 @@ export function AdminEngineerElectricityField({
                     onChange={(ev) => setReplaceNumber(ev.target.value)}
                     required
                   />
-                  <input
-                    className={adminFieldClass}
-                    type="date"
+                  <AppDateInput className={adminFieldClass}
+                    
                     max={todayIsoDate()}
                     value={replaceDate}
-                    onChange={(ev) => setReplaceDate(ev.target.value)}
+                    onChange={(iso) => setReplaceDate(iso)}
                     required
                   />
                   <input

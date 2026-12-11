@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { useI18n } from '@/i18n/I18nProvider';
 import { adminFieldClass } from '@/components/admin/AdminUi';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 export type WaterFinanceKindFilter = 'all' | 'charges' | 'payments';
 
@@ -41,22 +42,18 @@ export function HistoryJournalFilterBar({
       <div className="flex flex-wrap items-end gap-3">
         <label className="block text-xs text-muted">
           {t('admin.meterHistPeriodFrom')}
-          <input
-            type="date"
-            className={controlClass}
+          <AppDateInput className={controlClass}
             value={periodFrom}
             max={periodTo || undefined}
-            onChange={(e) => onPeriodFromChange(e.target.value)}
+            onChange={(iso) => onPeriodFromChange(iso)}
           />
         </label>
         <label className="block text-xs text-muted">
           {t('admin.meterHistPeriodTo')}
-          <input
-            type="date"
-            className={controlClass}
+          <AppDateInput className={controlClass}
             value={periodTo}
             min={periodFrom || undefined}
-            onChange={(e) => onPeriodToChange(e.target.value)}
+            onChange={(iso) => onPeriodToChange(iso)}
           />
         </label>
         {extra}

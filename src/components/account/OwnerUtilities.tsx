@@ -41,6 +41,7 @@ import {
 } from '@/components/meters/OwnerMeterHistoryList';
 import { OwnerMeterIdentityCard } from '@/components/meters/OwnerMeterIdentityCard';
 import { ChevronDown, ChevronUp } from 'lucide-react';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 type Variant = 'finance' | 'meters';
 export type FinanceTab =
   | 'overview'
@@ -724,14 +725,12 @@ export function OwnerUtilities({
               </label>
               <label className="block text-sm text-secondary">
                 {t('account.utilReadingDate')}
-                <input
-                  type="date"
-                  required
+                <AppDateInput required
                   max={today}
                   value={readingDate}
-                  onChange={(e) => {
+                  onChange={(iso) => {
                     onFormChange();
-                    setReadingDate(e.target.value);
+                    setReadingDate(iso);
                   }}
                   className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
                 />

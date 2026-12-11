@@ -56,6 +56,7 @@ import {
 import { StatusBadge } from '@/components/account/ownerUi';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { formatPropertyIdentity, formatPropertyIdentityFromList } from '@/lib/propertyIdentity';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 function formatPolicyPercent(raw: string | number, locale: string) {
   const v = Number(String(raw).replace(',', '.'));
@@ -460,11 +461,9 @@ export function AdminSupportFeeAnnual({
         {isDraft ? (
           <label className="mt-3 block text-sm text-secondary">
             {t('admin.sfDeadlineLabel')}
-            <input
-              type="date"
-              value={deadlineDate}
+            <AppDateInput value={deadlineDate}
               max={`${Number(year) - 1}-12-31`}
-              onChange={(e) => setDeadlineDate(e.target.value)}
+              onChange={(iso) => setDeadlineDate(iso)}
               className={`mt-1 block w-full max-w-xs ${adminFieldClass}`}
             />
             <span className="mt-1 block text-xs text-muted">

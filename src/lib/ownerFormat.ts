@@ -12,6 +12,7 @@ function ymdParts(raw: string): { y: number; m: number; d: number } | null {
   return { y, m: mo, d };
 }
 
+/** Platform display format: DD.MM.YYYY (day.month.year). */
 export function formatOwnerDate(iso: string | null | undefined, _locale?: string): string {
   if (iso == null || String(iso).trim() === '') return '—';
   const raw = String(iso).trim();
@@ -23,6 +24,27 @@ export function formatOwnerDate(iso: string | null | undefined, _locale?: string
   const dt = new Date(raw);
   if (Number.isNaN(dt.getTime()) || dt.getTime() === 0) return '—';
   return `${pad2(dt.getDate())}.${pad2(dt.getMonth() + 1)}.${dt.getFullYear()}`;
+}
+
+/** Same as formatOwnerDate, but empty string for empty/invalid (form fields). */
+export function formatOwnerDateOrEmpty(iso: string | null | undefined): string {
+  const formatted = formatOwnerDate(iso);
+  return formatted === '—' ? '' : formatted;
+}
+
+/** Parse DD.MM.YYYY (or D.M.YYYY) into YYYY-MM-DD. Returns null if invalid. */
+export function parseOwnerDateToIso(display: string): string | null {
+  const m = String(display ?? '')
+    .trim()
+    .match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if (!m) return null;
+  const d = Number(m[1]);
+  const mo = Number(m[2]);
+  const y = Number(m[3]);
+  if (!y || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(y, mo - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+  return `${y}-${pad2(mo)}-${pad2(d)}`;
 }
 
 export function formatOwnerDateTime(iso: string | null | undefined, locale: string): string {
@@ -43,7 +65,7 @@ export function chatDayLabel(iso: string, locale: string, today: string, yesterd
   const yest = new Date(now);
   yest.setDate(now.getDate() - 1);
   if (d.toDateString() === yest.toDateString()) return yesterday;
-  return d.toLocaleDateString(locale, { day: 'numeric', month: 'long' });
+  return formatOwnerDate(iso, locale);
 }
 
 export function announcementGroup(iso: string, today: string, yesterday: string, earlier: string): string {

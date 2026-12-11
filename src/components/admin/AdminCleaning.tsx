@@ -40,6 +40,7 @@ import {
   formatPropertyIdentityFromList,
 } from '@/lib/propertyIdentity';
 import { BrushCleaning } from 'lucide-react';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type PropertyOption = ApartmentOption;
 
@@ -490,16 +491,14 @@ export function AdminCleaning({
                           {canOperate &&
                           (row.status === 'pending' || row.status === 'confirmed') ? (
                             <div className="flex flex-col gap-1">
-                              <input
-                                type="date"
-                                className={adminFieldClass}
+                              <AppDateInput className={adminFieldClass}
                                 min={minPreferredDate}
                                 value={draftFor(row).date}
                                 disabled={busy}
-                                onChange={(e) =>
+                                onChange={(iso) =>
                                   setScheduleDrafts((prev) => ({
                                     ...prev,
-                                    [row.id]: { ...draftFor(row), date: e.target.value },
+                                    [row.id]: { ...draftFor(row), date: iso },
                                   }))
                                 }
                               />
@@ -685,12 +684,11 @@ export function AdminCleaning({
               </label>
               <label className="grid gap-1 text-sm text-secondary">
                 {t('admin.cleanPreferredDate')}
-                <input
-                  className={adminFieldClass}
-                  type="date"
+                <AppDateInput className={adminFieldClass}
+                  
                   min={minPreferredDate}
                   value={preferredDate}
-                  onChange={(e) => setPreferredDate(e.target.value)}
+                  onChange={(iso) => setPreferredDate(iso)}
                   disabled={busy}
                 />
               </label>

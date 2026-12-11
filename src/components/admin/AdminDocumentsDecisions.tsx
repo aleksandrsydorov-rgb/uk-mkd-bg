@@ -77,6 +77,7 @@ import { ApartmentCombobox } from '@/components/admin/ApartmentCombobox';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
 import { MAJORITY_PRESETS, labelAttendanceStatus, labelMajorityRule, labelMeetingWorkflowStatus } from '@/lib/generalMeetingWorkflow';
 import { buildInvitationDraft, isMandatoryAgendaItem, labelMandatoryAgendaTemplate, labelMeetingType, mandatoryAgendaForType, matchesMandatoryTemplate, parseMeetingElectionReady } from '@/lib/meetingCore';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type PropertyOption = {
   id: number;
@@ -1345,7 +1346,7 @@ export function AdminDocumentsDecisions({
       {renderAgendaTemplatePicker()}
       <input className={adminFieldClass} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder={t('docs.generalMeeting')} />
       <textarea className={adminFieldClass} rows={2} placeholder={t('docs.internalNotes')} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-      <input type="date" className={adminFieldClass} value={form.meeting_date} onChange={(e) => setForm({ ...form, meeting_date: e.target.value })} />
+      <AppDateInput className={adminFieldClass} value={form.meeting_date} onChange={(iso) => setForm({ ...form, meeting_date: iso })} />
       <input type="time" className={adminFieldClass} value={form.meeting_time} onChange={(e) => setForm({ ...form, meeting_time: e.target.value })} />
       <input className={adminFieldClass} placeholder={t('docs.location')} value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
       <select className={adminFieldClass} value={form.meeting_mode} onChange={(e) => setForm({ ...form, meeting_mode: e.target.value })}>
@@ -1824,11 +1825,9 @@ export function AdminDocumentsDecisions({
                 </label>
                 <label className="grid gap-1 text-sm font-medium text-foreground">
                   {t('docs.date')}
-                  <input
-                    type="date"
-                    className={adminFieldClass}
+                  <AppDateInput className={adminFieldClass}
                     value={docForm.document_date}
-                    onChange={(e) => setDocForm({ ...docForm, document_date: e.target.value })}
+                    onChange={(iso) => setDocForm({ ...docForm, document_date: iso })}
                   />
                 </label>
                 <AppFilePicker
@@ -1857,7 +1856,7 @@ export function AdminDocumentsDecisions({
                     <option value="technical">{t('docs.catTechnical')}</option>
                     <option value="other">{t('docs.catOther')}</option>
                   </select>
-                  <input type="date" className={adminFieldClass} value={docForm.document_date} onChange={(e) => setDocForm({ ...docForm, document_date: e.target.value })} />
+                  <AppDateInput className={adminFieldClass} value={docForm.document_date} onChange={(iso) => setDocForm({ ...docForm, document_date: iso })} />
                   <AppFilePicker
                     className="sm:col-span-2"
                     accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
@@ -2053,7 +2052,7 @@ export function AdminDocumentsDecisions({
                   })}
                   <input className={adminFieldClass} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
                   <textarea className={adminFieldClass} rows={2} placeholder={t('docs.internalNotes')} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-                  <input type="date" className={adminFieldClass} value={form.meeting_date} onChange={(e) => setForm({ ...form, meeting_date: e.target.value })} />
+                  <AppDateInput className={adminFieldClass} value={form.meeting_date} onChange={(iso) => setForm({ ...form, meeting_date: iso })} />
                   <input type="time" className={adminFieldClass} value={form.meeting_time} onChange={(e) => setForm({ ...form, meeting_time: e.target.value })} />
                   <input className={adminFieldClass} placeholder={t('docs.location')} value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
                   <select className={adminFieldClass} value={form.meeting_mode} onChange={(e) => setForm({ ...form, meeting_mode: e.target.value })}>
@@ -2625,7 +2624,7 @@ export function AdminDocumentsDecisions({
               <AdminInlineAlert tone="warning">{t('docs.notifyOwnersReminder')}</AdminInlineAlert>
               <label className="grid gap-1 text-sm">
                 {t('docs.newDate')}
-                <input type="date" className={adminFieldClass} value={rescheduleForm.meeting_date} onChange={(e) => setRescheduleForm({ ...rescheduleForm, meeting_date: e.target.value })} />
+                <AppDateInput className={adminFieldClass} value={rescheduleForm.meeting_date} onChange={(iso) => setRescheduleForm({ ...rescheduleForm, meeting_date: iso })} />
               </label>
               <label className="grid gap-1 text-sm">
                 {t('docs.newTime')}

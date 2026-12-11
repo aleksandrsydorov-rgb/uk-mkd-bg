@@ -31,6 +31,7 @@ import {
   adminCardClass,
   adminFieldClass,
 } from '@/components/admin/AdminUi';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 function formatPolicyPercent(raw: string | number, locale: string) {
   const v = Number(String(raw).replace(',', '.'));
@@ -365,12 +366,10 @@ export function AdminSupportFeePolicyEditor({
       {isDraft ? (
         <label className="block text-sm text-secondary">
           {t('admin.sfDeadlineLabel')}
-          <input
-            type="date"
-            value={deadlineDate}
+          <AppDateInput value={deadlineDate}
             max={`${year - 1}-12-31`}
             disabled={!canRate}
-            onChange={(e) => setDeadlineDate(e.target.value)}
+            onChange={(iso) => setDeadlineDate(iso)}
             className={`mt-1 block w-full max-w-xs ${adminFieldClass}`}
           />
           <span className="mt-1 block text-xs text-muted">

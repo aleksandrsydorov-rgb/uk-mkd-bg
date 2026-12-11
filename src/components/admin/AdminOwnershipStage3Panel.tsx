@@ -21,6 +21,7 @@ import {
 import { isMissingRpcError } from '@/lib/ownershipChange';
 import { toUserFacingMessage } from '@/lib/userFacingError';
 import { ApartmentCombobox } from '@/components/admin/ApartmentCombobox';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type PropertyOpt = {
   id: number;
@@ -488,11 +489,10 @@ export function AdminOwnershipStage3Panel({
                       value={deathDocNumber}
                       onChange={(e) => setDeathDocNumber(e.target.value)}
                     />
-                    <input
-                      className={adminFieldClass}
-                      type="date"
+                    <AppDateInput className={adminFieldClass}
+                      
                       value={deathDocDate}
-                      onChange={(e) => setDeathDocDate(e.target.value)}
+                      onChange={(iso) => setDeathDocDate(iso)}
                     />
                     <AppFilePicker
                       accept=".pdf,image/*"
@@ -615,11 +615,10 @@ export function AdminOwnershipStage3Panel({
                     onChange={(e) => setLiabBasisNumber(e.target.value)}
                     required
                   />
-                  <input
-                    className={adminFieldClass}
-                    type="date"
+                  <AppDateInput className={adminFieldClass}
+                    
                     value={liabBasisDate}
-                    onChange={(e) => setLiabBasisDate(e.target.value)}
+                    onChange={(iso) => setLiabBasisDate(iso)}
                     required
                   />
                   <label className="flex items-center gap-2 text-xs text-secondary">
@@ -720,11 +719,10 @@ export function AdminOwnershipStage3Panel({
                       onChange={(e) => setRepDocNumber(e.target.value)}
                       required
                     />
-                    <input
-                      className={adminFieldClass}
-                      type="date"
+                    <AppDateInput className={adminFieldClass}
+                      
                       value={repDocDate}
-                      onChange={(e) => setRepDocDate(e.target.value)}
+                      onChange={(iso) => setRepDocDate(iso)}
                       required
                     />
                     <AppFilePicker

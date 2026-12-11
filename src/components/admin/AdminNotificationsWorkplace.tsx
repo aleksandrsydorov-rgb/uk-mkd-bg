@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
+import { formatOwnerDateTime } from '@/lib/ownerFormat';
 import { toUserFacingMessage } from '@/lib/userFacingError';
 import {
   AdminInlineAlert,
@@ -49,6 +50,7 @@ import {
 import { isMissingRpcError } from '@/lib/ownershipChange';
 import { LayoutDashboard, Settings2, History, FileText, Mail } from 'lucide-react';
 import { NotificationsTemplatesPanel } from '@/components/admin/NotificationsTemplatesPanel';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 export const NOTIFICATIONS_TABS = ['overview', 'settings', 'templates', 'history'] as const;
 export type NotificationsTabId = (typeof NOTIFICATIONS_TABS)[number];
@@ -119,14 +121,7 @@ function eventSubjectLabel(
 }
 
 function formatWhen(iso: string, locale: string) {
-  try {
-    return new Intl.DateTimeFormat(locale === 'bg' ? 'bg-BG' : locale === 'en' ? 'en-GB' : 'ru-RU', {
-      dateStyle: 'short',
-      timeStyle: 'short',
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
+  return formatOwnerDateTime(iso, locale);
 }
 
 export function AdminNotificationsWorkplace({
@@ -1235,25 +1230,23 @@ function NotificationsHistory({
           <div className="grid grid-cols-2 gap-2">
             <label className="block space-y-1">
               <span className="text-xs text-muted">{t('admin.emailHistFrom')}</span>
-              <input
-                className={adminFieldClass}
-                type="date"
+              <AppDateInput className={adminFieldClass}
+                
                 value={from}
-                onChange={(e) => {
+                onChange={(iso) => {
                   setPage(0);
-                  setFrom(e.target.value);
+                  setFrom(iso);
                 }}
               />
             </label>
             <label className="block space-y-1">
               <span className="text-xs text-muted">{t('admin.emailHistTo')}</span>
-              <input
-                className={adminFieldClass}
-                type="date"
+              <AppDateInput className={adminFieldClass}
+                
                 value={to}
-                onChange={(e) => {
+                onChange={(iso) => {
                   setPage(0);
-                  setTo(e.target.value);
+                  setTo(iso);
                 }}
               />
             </label>

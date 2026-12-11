@@ -34,6 +34,7 @@ import { normalizeTariffListRow, sofiaTodayIsoDate, type TariffListRow } from '@
 import { FirstRunStatusBanner } from '@/components/admin/FirstRunStatusBanner';
 import { useI18n } from '@/i18n/I18nProvider';
 import styles from './FirstRunFrame.module.css';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type T = (key: string) => string;
 
@@ -808,14 +809,13 @@ export const FirstRunTariffPrepBlock = forwardRef<
               </label>
               <label className={styles.field}>
                 {t('admin.tcBasisDate')}
-                <input
-                  className={styles.input}
-                  type="date"
+                <AppDateInput className={styles.input}
+                  
                   value={utility.basis_date}
                   disabled={busy}
-                  onChange={(e) => {
+                  onChange={(iso) => {
                     markDirty();
-                    setUtility({ ...utility, basis_date: e.target.value });
+                    setUtility({ ...utility, basis_date: iso });
                   }}
                 />
                 <span className={styles.hint}>{t('admin.tcBasisDateOptionalHint')}</span>

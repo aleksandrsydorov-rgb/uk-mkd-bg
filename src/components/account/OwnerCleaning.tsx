@@ -18,6 +18,7 @@ import {
   type CleaningTimeSlot,
 } from '@/lib/cleaning';
 import { StatusBadge } from '@/components/account/ownerUi';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 export function OwnerCleaning({
   supabase,
@@ -209,12 +210,11 @@ export function OwnerCleaning({
           </label>
           <label className="grid gap-1 text-xs text-secondary">
             {t('account.cleanPreferredDate')}
-            <input
-              className={fieldClass}
-              type="date"
+            <AppDateInput className={fieldClass}
+              
               min={minPreferredDate}
               value={preferredDate}
-              onChange={(e) => setPreferredDate(e.target.value)}
+              onChange={(iso) => setPreferredDate(iso)}
               disabled={serviceLocked || busy}
             />
           </label>

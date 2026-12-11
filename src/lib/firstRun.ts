@@ -41,6 +41,8 @@ export const FIRST_RUN_STAGES = [
   'uk_expenses_opening',
   /** Optional: only when module "inventory" is selected. */
   'inventory_opening',
+  /** Mandatory: publish portal legal pack before finish. */
+  'legal_documents',
   'complete',
 ] as const;
 export type FirstRunStageKey = (typeof FIRST_RUN_STAGES)[number];
@@ -751,6 +753,7 @@ export function stageAfterModuleSave(
   if (!done('budget')) return 'budget';
   if (!done('uk_expenses_opening')) return 'uk_expenses_opening';
   if (choice.extra.includes('inventory') && !done('inventory_opening')) return 'inventory_opening';
+  if (!done('legal_documents')) return 'legal_documents';
   return 'complete';
 }
 

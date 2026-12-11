@@ -22,6 +22,7 @@ import {
 } from '@/components/admin/AdminUi';
 import { SignedStorageImage, SignedStorageLink } from '@/components/SignedStorageMedia';
 import { StatusBadge } from '@/components/account/ownerUi';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 function statusLabel(
   status: MeterReadingHistoryEntry['status'],
@@ -291,20 +292,16 @@ export function MeterReadingHistory({
           <div className="flex flex-wrap items-end gap-2">
             <label className="grid gap-0.5 text-xs text-secondary">
               <span>{t('admin.meterHistPeriodFrom')}</span>
-              <input
-                type="date"
-                className={`${adminFieldClass} min-h-9 max-w-[11rem] py-1.5`}
+              <AppDateInput className={`${adminFieldClass} min-h-9 max-w-[11rem] py-1.5`}
                 value={from}
-                onChange={(e) => setFrom(e.target.value)}
+                onChange={(iso) => setFrom(iso)}
               />
             </label>
             <label className="grid gap-0.5 text-xs text-secondary">
               <span>{t('admin.meterHistPeriodTo')}</span>
-              <input
-                type="date"
-                className={`${adminFieldClass} min-h-9 max-w-[11rem] py-1.5`}
+              <AppDateInput className={`${adminFieldClass} min-h-9 max-w-[11rem] py-1.5`}
                 value={to}
-                onChange={(e) => setTo(e.target.value)}
+                onChange={(iso) => setTo(iso)}
               />
             </label>
             {from || to ? (

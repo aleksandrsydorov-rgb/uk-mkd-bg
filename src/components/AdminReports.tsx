@@ -57,6 +57,7 @@ import {
   sumCapitalOperationalReceipts,
 } from '@/lib/capitalRepairUi';
 import { useI18n } from '@/i18n/I18nProvider';
+import { formatOwnerDate } from '@/lib/ownerFormat';
 import {
   labelListing,
   labelOccupancy,
@@ -1106,7 +1107,7 @@ export function AdminReports({
             rows.map((r) => {
               const apt = r.property_id != null ? byId.get(r.property_id) : undefined;
               return [
-                escapeHtml(r.created_at.slice(0, 10)),
+                escapeHtml(formatOwnerDate(r.created_at)),
                 escapeHtml(apt?.apartment_number ?? '—'),
                 escapeHtml(r.subject || r.description),
                 escapeHtml(labelRequestStatus(r.status, t)),

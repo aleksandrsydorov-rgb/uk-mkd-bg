@@ -134,6 +134,7 @@ import {
   type ApartmentBookOwnerRow,
 } from '@/lib/apartmentBookOwners';
 import {
+  adminSectionForFinanceKey,
   moneyCellsFromUtilityBalance,
   parseUtilityBalanceRpcRow,
   supportFeeMoneyCells,
@@ -141,6 +142,11 @@ import {
   type ApartmentFinanceSectionKey,
 } from '@/lib/apartmentFinanceSummary';
 import { AdminApartmentFinanceHistoryShell } from '@/components/admin/AdminApartmentFinanceHistoryShell';
+import { AdminApartmentFinancePaymentShell } from '@/components/admin/AdminApartmentFinancePaymentShell';
+import {
+  RegisterPaymentColumnHeader,
+  RegisterPaymentIconButton,
+} from '@/components/admin/RegisterPaymentIconButton';
 import {
   APARTMENT_CARD_PROPERTY_PARAM,
   APARTMENT_CARD_SECTION,
@@ -394,6 +400,7 @@ import {
 } from '@/lib/registry';
 import { buildFittedRegistryPdfHtmlPages, downloadHtmlAsPdf } from '@/lib/pdfDownload';
 import { formatOccupancyPeriod } from '@/lib/residenceStatus';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type Property = Database['public']['Tables']['properties']['Row'];
 type Request = Database['public']['Tables']['requests']['Row'];
@@ -1348,8 +1355,9 @@ function AdminPortal() {
     }
   }
 
-  async function loadAll() {
-    setLoading(true);
+  async function loadAll(opts?: { quiet?: boolean }) {
+    const quiet = Boolean(opts?.quiet);
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       const emptyList = <T,>() => Promise.resolve({ data: [] as T[], error: null });
@@ -1686,7 +1694,7 @@ function AdminPortal() {
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('admin.errGeneric')));
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }
 
@@ -3028,6 +3036,17 @@ function AdminPortal() {
     propertyId: number,
     section: 'вода' | 'электроэнергия' | 'интернет',
   ) {
+    await openPaymentFromApartment(
+      propertyId,
+      section === 'вода' ? 'water' : section === 'электроэнергия' ? 'electricity' : 'internet',
+    );
+  }
+
+  /** Close apartment card and open the module payments register for this apartment. */
+  async function openPaymentFromApartment(
+    propertyId: number,
+    key: ApartmentFinanceSectionKey,
+  ) {
     const ok = await confirmLeaveApartmentCard();
     if (!ok) return;
     apartmentCardDirtyRef.current = false;
@@ -3036,7 +3055,7 @@ function AdminPortal() {
     if (typeof window === 'undefined') return;
     const live = window.location.search.replace(/^\?/, '');
     const params = new URLSearchParams(live);
-    params.set('section', section);
+    params.set('section', adminSectionForFinanceKey(key));
     params.set('tab', 'payments');
     params.set('property', String(propertyId));
     clearApartmentCardParams(params);
@@ -3044,8 +3063,8 @@ function AdminPortal() {
     router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }
 
-  /** Finance summary row → open journal card for this apartment (stay on current section). */
-  async function openFinanceHistoryFromApartment(
+  /** Finance summary row → payment history overlay on top of the open apartment card. */
+  function openFinanceHistoryFromApartment(
     propertyId: number,
     key: ApartmentFinanceSectionKey,
   ) {
@@ -3054,19 +3073,7 @@ function AdminPortal() {
         ? detailProperty
         : properties.find((p) => p.id === propertyId) ?? null;
     if (!property) return;
-    const ok = await confirmLeaveApartmentCard();
-    if (!ok) return;
-    apartmentCardDirtyRef.current = false;
-    setDetailProperty(null);
-    // Drop apartment-card overlay params only — do not jump into module History.
-    if (typeof window !== 'undefined') {
-      const live = window.location.search.replace(/^\?/, '');
-      const params = new URLSearchParams(live);
-      clearApartmentCardParams(params);
-      const qs = params.toString();
-      const url = qs ? `${pathname}?${qs}` : pathname;
-      window.history.replaceState(window.history.state, '', url);
-    }
+    // Keep apartment card open — history is a stacked workplace overlay with receipts.
     setAptFinanceHistoryShell({ property, key });
   }
 
@@ -4390,7 +4397,7 @@ function AdminPortal() {
       const ok = await confirm({
         title: t('common.confirmAction'),
         description: t('admin.expDuplicateWarn', {
-          date: dup.expense_date,
+          date: formatOwnerDate(dup.expense_date, locale),
           title: dup.title,
           amount: String(dup.amount),
         }),
@@ -5158,7 +5165,7 @@ function AdminPortal() {
             file,
           })
         }
-        onChanged={loadAll}
+        onChanged={() => loadAll({ quiet: true })}
         onDelete={
           canManageCriticalAccess && !detailProperty.archived_at
             ? () => { void handleDeleteProp(detailProperty.id); }
@@ -5185,6 +5192,22 @@ function AdminPortal() {
         canRegisterElectricityPayment={showElectricityFinance}
         onRegisterElectricityPayment={() => {
           void openUtilityPaymentFromApartment(detailProperty.id, 'электроэнергия');
+        }}
+        canRegisterFinancePayment={(key) => {
+          switch (key) {
+            case 'support_fee':
+              return canReadSupportFinance && showSupportFee;
+            case 'capital':
+              return showCapital;
+            case 'water':
+              return showWaterFinance || showWater;
+            case 'electricity':
+              return showElectricityFinance;
+            case 'internet':
+              return showInternetFinance || showInternet;
+            default:
+              return false;
+          }
         }}
         onOpenFinanceHistory={(key) => {
           void openFinanceHistoryFromApartment(detailProperty.id, key);
@@ -7591,12 +7614,11 @@ function AdminPortal() {
                       onChange={(e) => setElInitialNight(e.target.value)}
                       required
                     />
-                    <input
-                      className={fieldClass}
-                      type="date"
+                    <AppDateInput className={fieldClass}
+                      
                       max={todayIsoDate()}
                       value={elInstalledAt}
-                      onChange={(e) => setElInstalledAt(e.target.value)}
+                      onChange={(iso) => setElInstalledAt(iso)}
                       required
                     />
                     <div className="flex gap-2 sm:col-span-2 lg:col-span-4">
@@ -7646,12 +7668,11 @@ function AdminPortal() {
                       onChange={(e) => setElReplaceNight(e.target.value)}
                       required
                     />
-                    <input
-                      className={fieldClass}
-                      type="date"
+                    <AppDateInput className={fieldClass}
+                      
                       max={todayIsoDate()}
                       value={elReplaceDate}
-                      onChange={(e) => setElReplaceDate(e.target.value)}
+                      onChange={(iso) => setElReplaceDate(iso)}
                       required
                     />
                     <input
@@ -10264,6 +10285,7 @@ function ApartmentDetailModal({
   onRegisterWaterPayment,
   canRegisterElectricityPayment = false,
   onRegisterElectricityPayment,
+  canRegisterFinancePayment,
   onOpenFinanceHistory,
   enabledModules = {
     support_fee: true,
@@ -10305,6 +10327,8 @@ function ApartmentDetailModal({
   onRegisterWaterPayment?: () => void;
   canRegisterElectricityPayment?: boolean;
   onRegisterElectricityPayment?: () => void;
+  /** Per-row payment action on Finance summary (in-card popup, no section navigation). */
+  canRegisterFinancePayment?: (key: ApartmentFinanceSectionKey) => boolean;
   /** Open module history shell filtered to this apartment. */
   onOpenFinanceHistory?: (key: ApartmentFinanceSectionKey) => void;
   /** Building modules that may appear on this card (off = hidden, no RPC). */
@@ -10366,6 +10390,9 @@ function ApartmentDetailModal({
     electricityOk: false,
     internetOk: false,
   });
+  const [financePaySectionKey, setFinancePaySectionKey] =
+    useState<ApartmentFinanceSectionKey | null>(null);
+  const [financeReloadNonce, setFinanceReloadNonce] = useState(0);
 
   const formsDirty = isGuestFormDirty(guestForm) || isPetFormDirty(petForm);
   const contentScrollRef = useRef<HTMLDivElement | null>(null);
@@ -10425,6 +10452,8 @@ function ApartmentDetailModal({
       electricityOk: false,
       internetOk: false,
     });
+    setFinancePaySectionKey(null);
+    setFinanceReloadNonce(0);
     tabScrollRef.current = {};
     onDirtyChange?.(false);
   }, [property.id]); // eslint-disable-line react-hooks/exhaustive-deps -- intentional: tab URL must not wipe forms
@@ -10645,7 +10674,7 @@ function ApartmentDetailModal({
     return () => {
       cancelled = true;
     };
-  }, [activeTab, property.id, supabase, modulesGate]);
+  }, [activeTab, property.id, supabase, modulesGate, financeReloadNonce]);
 
   function formatFinanceMoneyCell(cell: ApartmentFinanceMoneyCell) {
     if (cell.status === 'missing') return '—';
@@ -10971,13 +11000,14 @@ function ApartmentDetailModal({
             </div>
           )}
 
-          {/* ФИНАНСЫ — read-only per-module summary (no combined total, no payment UI) */}
+          {/* ФИНАНСЫ — per-module debt/overpay + register-payment action (no combined total) */}
           {activeTab === 'финансы' && (() => {
             const sf = supportFeeMoneyCells({
               outstanding: supportOutstanding,
               overpayment: supportOver,
             });
             const modulesLoaded = financeBalances.status === 'ready';
+            const showPayCol = Boolean(canRegisterFinancePayment);
             const rows: Array<{
               key: ApartmentFinanceSectionKey;
               label: string;
@@ -11049,12 +11079,15 @@ function ApartmentDetailModal({
                   {t('admin.aptFinanceSummaryTitle')}
                 </h4>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[20rem] text-sm">
+                  <table className="w-full min-w-[22rem] text-sm">
                     <thead>
                       <tr className="bg-background/80 text-left text-xs text-secondary">
                         <th className="px-3 py-2 font-medium">{t('admin.aptFinanceSectionCol')}</th>
                         <th className="px-3 py-2 text-right font-medium">{t('admin.aptFinanceDebtCol')}</th>
                         <th className="px-3 py-2 text-right font-medium">{t('admin.aptFinanceOverpayCol')}</th>
+                        {showPayCol ? (
+                          <RegisterPaymentColumnHeader className="px-2 py-2" />
+                        ) : null}
                       </tr>
                     </thead>
                     <tbody>
@@ -11062,6 +11095,8 @@ function ApartmentDetailModal({
                         const openHistory = onOpenFinanceHistory
                           ? () => onOpenFinanceHistory(row.key)
                           : undefined;
+                        const canPay =
+                          showPayCol && (canRegisterFinancePayment?.(row.key) ?? false);
                         return (
                           <tr
                             key={row.key}
@@ -11117,6 +11152,17 @@ function ApartmentDetailModal({
                                 ? '…'
                                 : formatFinanceMoneyCell(row.overpay)}
                             </td>
+                            {showPayCol ? (
+                              <td className="px-2 py-1.5 text-center">
+                                {canPay ? (
+                                  <RegisterPaymentIconButton
+                                    onClick={() => setFinancePaySectionKey(row.key)}
+                                  />
+                                ) : (
+                                  <span className="inline-block min-h-10 min-w-10" aria-hidden />
+                                )}
+                              </td>
+                            ) : null}
                           </tr>
                         );
                       })}
@@ -11124,9 +11170,13 @@ function ApartmentDetailModal({
                   </table>
                 </div>
                 <p className="border-t border-border px-3 py-2 text-xs text-muted">
-                  {onOpenFinanceHistory
-                    ? `${t('admin.aptFinanceHistoryHint')}. ${t('admin.aptFinanceMissingLegend')}`
-                    : t('admin.aptFinanceMissingLegend')}
+                  {[
+                    onOpenFinanceHistory ? t('admin.aptFinanceHistoryHint') : null,
+                    showPayCol ? t('admin.aptFinanceRegisterPayHint') : null,
+                    t('admin.aptFinanceMissingLegend'),
+                  ]
+                    .filter(Boolean)
+                    .join('. ')}
                 </p>
               </div>
             );
@@ -11345,21 +11395,17 @@ function ApartmentDetailModal({
                   </label>
                   <label className="flex min-w-0 flex-col gap-1 text-xs text-secondary">
                     <span>{t('admin.aptGuestCheckIn')}</span>
-                    <input
-                      type="date"
-                      className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
+                    <AppDateInput className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
                       value={guestForm.check_in}
-                      onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, check_in: e.target.value })}
+                      onChange={(iso) => setGuestFormAndDirty({ ...guestFormRef.current, check_in: iso })}
                       aria-label={t('admin.aptGuestCheckIn')}
                     />
                   </label>
                   <label className="flex min-w-0 flex-col gap-1 text-xs text-secondary">
                     <span>{t('admin.aptGuestCheckOut')}</span>
-                    <input
-                      type="date"
-                      className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
+                    <AppDateInput className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
                       value={guestForm.check_out}
-                      onChange={(e) => setGuestFormAndDirty({ ...guestFormRef.current, check_out: e.target.value })}
+                      onChange={(iso) => setGuestFormAndDirty({ ...guestFormRef.current, check_out: iso })}
                       aria-label={t('admin.aptGuestCheckOut')}
                     />
                   </label>
@@ -11562,6 +11608,20 @@ function ApartmentDetailModal({
           )}
         </div>
       </WorkplaceCardShell>
+      {financePaySectionKey ? (
+        <AdminApartmentFinancePaymentShell
+          open
+          supabase={supabase}
+          property={property}
+          sectionKey={financePaySectionKey}
+          supportOutstanding={supportOutstanding}
+          onClose={() => setFinancePaySectionKey(null)}
+          onPaid={async () => {
+            setFinanceReloadNonce((n) => n + 1);
+            await onChanged();
+          }}
+        />
+      ) : null}
     </>
   );
 }

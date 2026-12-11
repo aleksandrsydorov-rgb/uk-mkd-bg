@@ -22,6 +22,7 @@ import {
   Landmark,
   LayoutGrid,
   Receipt,
+  FileText,
   Package,
   ScrollText,
   Users,
@@ -96,6 +97,7 @@ const STAGE_ICON: Record<FirstRunStageKey, LucideIcon> = {
   budget: Wallet,
   uk_expenses_opening: ScrollText,
   inventory_opening: Package,
+  legal_documents: FileText,
   complete: BadgeCheck,
 };
 
@@ -116,6 +118,7 @@ const ICON_CLASS: Record<FirstRunStageKey, string> = {
   budget: 'text-emerald-700',
   uk_expenses_opening: 'text-emerald-800',
   inventory_opening: 'text-amber-700',
+  legal_documents: 'text-slate-700',
   complete: 'text-teal-700',
 };
 

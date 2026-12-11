@@ -87,6 +87,175 @@ export function parsePublicOperatorFacts(raw: unknown): PublicOperatorFacts {
   };
 }
 
+type OperatorLocaleLabels = {
+  complex: string;
+  complexAddress: string;
+  name: string;
+  legalForm: string;
+  eik: string;
+  country: string;
+  phone: string;
+  email: string;
+  registeredAddress: string;
+  correspondenceAddress: string;
+  manager: string;
+  vat: string;
+  vatYes: string;
+  vatNo: string;
+};
+
+function operatorLocaleLabels(locale: 'bg' | 'ru' | 'en'): OperatorLocaleLabels {
+  if (locale === 'bg') {
+    return {
+      complex: 'Комплекс',
+      complexAddress: 'Адрес на комплекса',
+      name: 'Оператор',
+      legalForm: 'Правна форма',
+      eik: 'ЕИК',
+      country: 'Държава на регистрация',
+      phone: 'Телефон',
+      email: 'Имейл',
+      registeredAddress: 'Адрес по регистъра',
+      correspondenceAddress: 'Адрес за кореспонденция',
+      manager: 'Управител',
+      vat: 'ДДС',
+      vatYes: 'регистриран по ЗДДС',
+      vatNo: 'не е регистриран по ЗДДС',
+    };
+  }
+  if (locale === 'ru') {
+    return {
+      complex: 'Комплекс',
+      complexAddress: 'Адрес комплекса',
+      name: 'Оператор',
+      legalForm: 'Правовая форма',
+      eik: 'ЕИК',
+      country: 'Страна регистрации',
+      phone: 'Телефон',
+      email: 'E-mail',
+      registeredAddress: 'Адрес по реестру',
+      correspondenceAddress: 'Адрес для корреспонденции',
+      manager: 'Управитель',
+      vat: 'НДС',
+      vatYes: 'зарегистрирован по НДС',
+      vatNo: 'не зарегистрирован по НДС',
+    };
+  }
+  return {
+    complex: 'Complex',
+    complexAddress: 'Complex address',
+    name: 'Operator',
+    legalForm: 'Legal form',
+    eik: 'Registration no.',
+    country: 'Registration country',
+    phone: 'Phone',
+    email: 'Email',
+    registeredAddress: 'Registry address',
+    correspondenceAddress: 'Correspondence address',
+    manager: 'Manager',
+    vat: 'VAT',
+    vatYes: 'VAT-registered',
+    vatNo: 'Not VAT-registered',
+  };
+}
+
+/** Full operator imprint from the complex card (no apartment count) — draft body BG/RU/EN. */
+export function formatOperatorImprintBody(
+  facts: PublicOperatorFacts,
+  locale: 'bg' | 'ru' | 'en',
+): string {
+  const labels = operatorLocaleLabels(locale);
+  const lines: string[] = [];
+  if (facts.complex_display_name) lines.push(`${labels.complex}: ${facts.complex_display_name}`);
+  if (facts.complex_address) lines.push(`${labels.complexAddress}: ${facts.complex_address}`);
+  const operatorLine = [facts.operator_name, facts.legal_form].filter(Boolean).join(', ');
+  if (operatorLine) lines.push(`${labels.name}: ${operatorLine}`);
+  if (facts.eik) lines.push(`${labels.eik}: ${facts.eik}`);
+  if (facts.registration_country) lines.push(`${labels.country}: ${facts.registration_country}`);
+  if (facts.manager) {
+    lines.push(
+      `${labels.manager}${facts.manager_title ? ` (${facts.manager_title})` : ''}: ${facts.manager}`,
+    );
+  }
+  if (facts.registered_address) {
+    lines.push(`${labels.registeredAddress}: ${facts.registered_address}`);
+  }
+  if (facts.correspondence_address) {
+    lines.push(`${labels.correspondenceAddress}: ${facts.correspondence_address}`);
+  }
+  if (facts.phone) lines.push(`${labels.phone}: ${facts.phone}`);
+  if (facts.email) lines.push(`${labels.email}: ${facts.email}`);
+  lines.push(
+    `${labels.vat}: ${
+      facts.vat_number ? facts.vat_number : facts.vat_registered ? labels.vatYes : labels.vatNo
+    }`,
+  );
+  return lines.join('\n');
+}
+
+/** Compact contact lines for cookie/terms/privacy contact sections. */
+export function formatOperatorContactBlock(
+  facts: PublicOperatorFacts,
+  locale: 'bg' | 'ru' | 'en',
+): string {
+  const labels = operatorLocaleLabels(locale);
+  const lines: string[] = [];
+  if (facts.operator_name) lines.push(`${labels.name}: ${facts.operator_name}`);
+  if (facts.eik) lines.push(`${labels.eik}: ${facts.eik}`);
+  if (facts.manager) {
+    lines.push(
+      `${labels.manager}: ${facts.manager}${facts.manager_title ? ` (${facts.manager_title})` : ''}`,
+    );
+  }
+  const address = facts.correspondence_address || facts.registered_address;
+  if (address) lines.push(`${labels.registeredAddress}: ${address}`);
+  if (facts.phone) lines.push(`${labels.phone}: ${facts.phone}`);
+  if (facts.email) lines.push(`${labels.email}: ${facts.email}`);
+  return lines.join('\n');
+}
+
+const CONTACT_ANCHORS: Record<'bg' | 'ru' | 'en', string[]> = {
+  bg: [
+    'Въпроси — контактите на оператора.',
+    'За въпроси — контактите на оператора.',
+    'За връзка по въпроси относно тази политика и за упражняване на права — контактите на оператора.',
+  ],
+  ru: [
+    'Вопросы — на контакты оператора.',
+    'По вопросам этой политики и для осуществления прав — на контакты оператора.',
+  ],
+  en: [
+    'Questions: operator contacts.',
+    'Contact the operator for questions.',
+    'For questions about this policy and to exercise your rights — contact the operator.',
+  ],
+};
+
+/**
+ * Appends complex-card contacts under the document’s contact placeholder, once.
+ * Keeps contacts in sync with the card when drafts are (re)filled from templates.
+ */
+export function applyOperatorContactsToLegalBody(
+  body: string,
+  locale: 'bg' | 'ru' | 'en',
+  facts: PublicOperatorFacts,
+): string {
+  const block = formatOperatorContactBlock(facts, locale);
+  if (!block || !body) return body;
+  if (
+    (facts.email && body.includes(facts.email)) ||
+    (facts.phone && body.includes(facts.phone)) ||
+    (facts.eik && body.includes(facts.eik) && facts.operator_name && body.includes(facts.operator_name))
+  ) {
+    return body;
+  }
+  for (const anchor of CONTACT_ANCHORS[locale]) {
+    if (!body.includes(anchor)) continue;
+    return body.replace(anchor, `${anchor}\n${block}`);
+  }
+  return body;
+}
+
 export function operatorMissingFields(facts: PublicOperatorFacts): Array<
   'phone' | 'email' | 'activityAddress' | 'vatStatus' | 'operatorName' | 'eik' | 'manager' | 'registeredAddress'
 > {

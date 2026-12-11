@@ -34,6 +34,7 @@ import {
   type GuestPermissions,
 } from '@/lib/guestPermissions';
 import { type BuildingModulesState } from '@/lib/modules';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type GuestAccessRow = Database['public']['Tables']['property_guest_accesses']['Row'] & {
   permissions?: unknown;
@@ -381,11 +382,9 @@ export function OwnerGuestMode({
           <div />
           <div>
             <label className="mb-1 block text-sm text-secondary">{t('account.guestModeValidFrom')}</label>
-            <input
-              type="date"
-              className={fieldClass}
+            <AppDateInput className={fieldClass}
               value={validFrom}
-              onChange={(e) => setValidFrom(e.target.value)}
+              onChange={(iso) => setValidFrom(iso)}
               disabled={busy || activeCount >= 2}
             />
           </div>
@@ -394,11 +393,9 @@ export function OwnerGuestMode({
               {t('account.guestModeValidUntil')}
               {requiresValidUntil(relationType) ? ' *' : ''}
             </label>
-            <input
-              type="date"
-              className={fieldClass}
+            <AppDateInput className={fieldClass}
               value={validUntil}
-              onChange={(e) => setValidUntil(e.target.value)}
+              onChange={(iso) => setValidUntil(iso)}
               disabled={busy || activeCount >= 2}
               required={requiresValidUntil(relationType)}
             />

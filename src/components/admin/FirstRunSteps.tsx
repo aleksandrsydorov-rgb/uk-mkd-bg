@@ -85,6 +85,7 @@ import {
 } from '@/lib/modules';
 import { FirstRunStageActions } from '@/components/admin/FirstRunFrame';
 import { AppFilePicker } from '@/components/ui/AppFilePicker';
+import { formatOwnerDate } from '@/lib/ownerFormat';
 import { formatPropertyIdentity } from '@/lib/propertyIdentity';
 import styles from './FirstRunFrame.module.css';
 
@@ -1007,7 +1008,7 @@ function FirstRunMetersPreviewTable({
                     ) : (
                       <td>{formatMeterReadingCell(row.initial_reading)}</td>
                     )}
-                    <td>{row.installed_at?.trim() || '—'}</td>
+                    <td>{row.installed_at?.trim() ? formatOwnerDate(row.installed_at) : '—'}</td>
                     <td className={status.invalid ? styles.fieldError : undefined}>
                       {presentMeterOpeningBalanceStatus(status, t)}
                     </td>

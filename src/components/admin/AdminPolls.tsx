@@ -67,6 +67,7 @@ import {
   pollPdfApartmentLabel,
   pollPdfDecisionCode,
 } from '@/lib/pollResultsPdf';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 type PropertyLite = {
   id: number;
@@ -556,20 +557,16 @@ export function AdminPolls({
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs text-secondary">{t('admin.pollStarts')}</label>
-              <input
-                type="date"
-                className={adminFieldClass}
+              <AppDateInput className={adminFieldClass}
                 value={pollForm.voting_starts}
-                onChange={(e) => setPollForm({ ...pollForm, voting_starts: e.target.value })}
+                onChange={(iso) => setPollForm({ ...pollForm, voting_starts: iso })}
               />
             </div>
             <div>
               <label className="mb-1 block text-xs text-secondary">{t('admin.pollEnds')}</label>
-              <input
-                type="date"
-                className={adminFieldClass}
+              <AppDateInput className={adminFieldClass}
                 value={pollForm.deadline}
-                onChange={(e) => setPollForm({ ...pollForm, deadline: e.target.value })}
+                onChange={(iso) => setPollForm({ ...pollForm, deadline: iso })}
               />
             </div>
             <div>

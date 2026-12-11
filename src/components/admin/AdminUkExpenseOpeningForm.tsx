@@ -20,6 +20,7 @@ import {
   adminCardClass,
   adminFieldClass,
 } from '@/components/admin/AdminUi';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 export function AdminUkExpenseOpeningForm({
   supabase,
@@ -127,15 +128,13 @@ export function AdminUkExpenseOpeningForm({
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className="grid gap-1 text-xs text-secondary">
           {t('admin.date')}
-          <input
-            type="date"
-            required
+          <AppDateInput required
             min={bounds.from}
             max={transitionDate < bounds.to ? transitionDate : bounds.to}
             className={adminFieldClass}
             value={expenseDate}
-            onChange={(e) => {
-              const next = e.target.value;
+            onChange={(iso) => {
+              const next = iso;
               setExpenseDate(next);
               setSourceRef(defaultUkExpenseOpeningManualSourceRef({ expenseDate: next }));
             }}
@@ -143,14 +142,12 @@ export function AdminUkExpenseOpeningForm({
         </label>
         <label className="grid gap-1 text-xs text-secondary">
           {t('admin.expOpeningTransition')}
-          <input
-            type="date"
-            required
+          <AppDateInput required
             min={bounds.from}
             max={today}
             className={adminFieldClass}
             value={transitionDate}
-            onChange={(e) => setTransitionDate(e.target.value)}
+            onChange={(iso) => setTransitionDate(iso)}
           />
         </label>
         <label className="grid gap-1 text-xs text-secondary">

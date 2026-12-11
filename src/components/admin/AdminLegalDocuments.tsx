@@ -2,11 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { FileText } from 'lucide-react';
+import { FileText, X } from 'lucide-react';
 import { useI18n } from '@/i18n/I18nProvider';
 import { legalAdminCall } from '@/lib/portalLegal/adminClient';
-import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
 import {
+  ensureLegalWorkingTranslations,
+  fillLegalDraftFromTemplates,
+} from '@/lib/portalLegal/firstRunPack';
+import { isFirstRunLegalKind } from '@/lib/portalLegal/firstRunTemplates';
+import { LegalBody } from '@/components/legal/LegalBody';
+import { SectionPanelTabs } from '@/components/ui/SectionPanelTabs';
+import { AppDateInput } from '@/components/ui/AppDateInput';
+import {
+  AdminInlineAlert,
+  AdminTableShell,
+  adminBtnDangerClass,
   adminBtnPrimaryClass,
   adminBtnSecondaryClass,
   adminCardClass,
@@ -15,6 +25,9 @@ import {
   adminTableHeadRowClass,
   adminTableRowClass,
 } from '@/components/admin/AdminUi';
+import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
+import { formatOwnerDate, formatOwnerDateTime } from '@/lib/ownerFormat';
+import type { Translate } from '@/i18n/translate';
 
 type RevisionRow = {
   id: string;
@@ -102,6 +115,8 @@ type CoverageRow = {
 const KINDS = ['portal_terms', 'privacy', 'cookies', 'house_rules', 'operator_contacts'] as const;
 const KIND_TAB_ORDER = ['cookies', 'house_rules', 'operator_contacts', 'portal_terms', 'privacy'] as const;
 const LOCALES = ['bg', 'ru', 'en'] as const;
+/** Extra tab in the same panel as document kinds (acknowledgement history). */
+const REGISTRY_TAB = 'registry';
 
 function kindKey(kind: string) {
   if (kind === 'portal_terms') return 'legal.admin.kindTerms';
@@ -111,32 +126,22 @@ function kindKey(kind: string) {
   return 'legal.admin.kindOperator';
 }
 
-async function fileBase64(file: File) {
-  const data = await file.arrayBuffer();
-  const bytes = new Uint8Array(data);
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
 export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<'documents' | 'registry'>('documents');
-  const [selectedKind, setSelectedKind] = useState<string>(KIND_TAB_ORDER[0]);
+  const { confirm, dialog } = useAppConfirm(t('common.close'));
+  const [panel, setPanel] = useState<string>(KIND_TAB_ORDER[0]);
+  const selectedKind = panel === REGISTRY_TAB ? KIND_TAB_ORDER[0] : panel;
+  const showRegistry = panel === REGISTRY_TAB;
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'success' | 'danger'>('success');
   const [busy, setBusy] = useState(false);
   const [detail, setDetail] = useState<RevisionDetail | null>(null);
   const [locale, setLocale] = useState<(typeof LOCALES)[number]>('bg');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [effective, setEffective] = useState('');
-  const [requireAcceptance, setRequireAcceptance] = useState(true);
-  const [offerRead, setOfferRead] = useState(false);
-  const [approvalRef, setApprovalRef] = useState('');
-  const [approvalDate, setApprovalDate] = useState('');
   const [publishOpen, setPublishOpen] = useState(false);
-  const [attachmentPublic, setAttachmentPublic] = useState(false);
   const [query, setQuery] = useState('');
   const [filterKind, setFilterKind] = useState('');
   const [filterRevision, setFilterRevision] = useState('');
@@ -148,10 +153,26 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
   const [obligationId, setObligationId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<AckRow | null>(null);
 
+  const showNotice = useCallback((text: string, tone: 'success' | 'danger') => {
+    setNotice(text);
+    setNoticeTone(tone);
+  }, []);
+
   const explain = useCallback(
     (message: string) => {
       if (message.includes('portal_legal_approval_required')) return t('legal.admin.approvalRequired');
-      if (message.includes('portal_legal_forbidden') || message.includes('42501')) return t('legal.admin.forbidden');
+      if (message.includes('portal_legal_not_draft')) return t('legal.admin.notDraft');
+      if (message.includes('portal_legal_not_found')) return t('legal.admin.notFound');
+      if (
+        message.includes('portal_legal_admin_delete_draft') ||
+        message.includes('PGRST202') ||
+        message.includes('Could not find the function')
+      ) {
+        return t('legal.admin.deleteUnavailable');
+      }
+      if (message.includes('portal_legal_forbidden') || message.includes('42501')) {
+        return t('legal.admin.forbidden');
+      }
       return t('legal.admin.failed');
     },
     [t],
@@ -160,22 +181,32 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
   const loadCatalog = useCallback(async () => {
     const result = await legalAdminCall(supabase, 'portal_legal_admin_catalog', {});
     if (!result.ok) {
-      setNotice(explain(result.message));
+      showNotice(explain(result.message), 'danger');
       return;
     }
     const data = result.data as Catalog;
     setCatalog(data);
     setEffective((current) => current || data.today);
-    setSelectedKind((current) => {
+    setPanel((current) => {
+      if (current === REGISTRY_TAB) return current;
       if (data.kinds.some((k) => k.document_kind === current)) return current;
       const ordered = KIND_TAB_ORDER.find((id) => data.kinds.some((k) => k.document_kind === id));
       return ordered ?? data.kinds[0]?.document_kind ?? current;
     });
-  }, [explain, supabase]);
+  }, [explain, showNotice, supabase]);
 
   useEffect(() => {
     void loadCatalog();
   }, [loadCatalog]);
+
+  useEffect(() => {
+    if (!detail) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !publishOpen) setDetail(null);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [detail, publishOpen]);
 
   function openText(next: RevisionDetail, nextLocale: (typeof LOCALES)[number]) {
     const row = next.texts.find((item) => item.locale === nextLocale);
@@ -187,19 +218,24 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
   async function openRevision(id: string) {
     setBusy(true);
     setNotice('');
-    const result = await legalAdminCall(supabase, 'portal_legal_admin_revision', { p_revision_id: id });
-    setBusy(false);
+    let result = await legalAdminCall(supabase, 'portal_legal_admin_revision', { p_revision_id: id });
     if (!result.ok || !result.data) {
-      setNotice(explain(result.ok ? 'portal_legal_not_found' : result.message));
+      setBusy(false);
+      showNotice(explain(result.ok ? 'portal_legal_not_found' : result.message), 'danger');
       return;
     }
-    const next = result.data as RevisionDetail;
+    let next = result.data as RevisionDetail;
+    // Drafts: merge operator contacts / seed missing locales from pack templates.
+    if (next.status === 'draft' && isFirstRunLegalKind(next.document_kind)) {
+      const filled = await fillLegalDraftFromTemplates(supabase, id);
+      if (filled.ok) {
+        result = await legalAdminCall(supabase, 'portal_legal_admin_revision', { p_revision_id: id });
+        if (result.ok && result.data) next = result.data as RevisionDetail;
+      }
+    }
+    setBusy(false);
     setDetail(next);
-    setSelectedKind(next.document_kind);
-    setRequireAcceptance(next.acceptance_required);
-    setOfferRead(next.offer_acknowledgement);
-    setApprovalRef(next.approval_act_ref ?? '');
-    setApprovalDate(next.approval_act_date ?? '');
+    setPanel(next.document_kind);
     openText(next, 'bg');
   }
 
@@ -211,14 +247,27 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
       p_effective: effective,
       p_from_revision: fromId,
     });
-    setBusy(false);
     if (!result.ok) {
-      setNotice(explain(result.message));
+      setBusy(false);
+      showNotice(explain(result.message), 'danger');
       return;
     }
+    const draftId = String(result.data);
+    // Empty draft: seed BG/RU/EN from the go-live pack (same as cookies).
+    if (!fromId && isFirstRunLegalKind(kind)) {
+      const filled = await fillLegalDraftFromTemplates(supabase, draftId);
+      if (!filled.ok) {
+        setBusy(false);
+        showNotice(explain(filled.message), 'danger');
+        await loadCatalog();
+        await openRevision(draftId);
+        return;
+      }
+    }
+    setBusy(false);
     await loadCatalog();
-    await openRevision(String(result.data));
-    setNotice(t('legal.admin.saved'));
+    await openRevision(draftId);
+    showNotice(t('legal.admin.saved'), 'success');
   }
 
   async function saveText() {
@@ -232,52 +281,66 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
     });
     setBusy(false);
     if (!result.ok) {
-      setNotice(explain(result.message));
+      showNotice(explain(result.message), 'danger');
       return;
     }
     await openRevision(detail.id);
-    setNotice(t('legal.admin.saved'));
-  }
-
-  async function addAttachment(file: File) {
-    if (!detail) return;
-    setBusy(true);
-    const encoded = await fileBase64(file);
-    const result = await legalAdminCall(supabase, 'portal_legal_admin_add_attachment', {
-      p_revision_id: detail.id,
-      p_file_name: file.name,
-      p_content_type: file.type || 'application/octet-stream',
-      p_base64: encoded,
-      p_public: attachmentPublic,
-    });
-    setBusy(false);
-    if (!result.ok) {
-      setNotice(explain(result.message));
-      return;
-    }
-    await openRevision(detail.id);
-    setNotice(t('legal.admin.saved'));
+    showNotice(t('legal.admin.saved'), 'success');
   }
 
   async function publish() {
     if (!detail) return;
     setBusy(true);
+    if (isFirstRunLegalKind(detail.document_kind)) {
+      const translations = await ensureLegalWorkingTranslations(supabase, detail.id);
+      if (!translations.ok) {
+        setBusy(false);
+        showNotice(explain(translations.message), 'danger');
+        return;
+      }
+    }
     const result = await legalAdminCall(supabase, 'portal_legal_admin_publish', {
       p_revision_id: detail.id,
-      p_acceptance_required: requireAcceptance,
-      p_offer_acknowledgement: offerRead,
-      p_approval_ref: approvalRef,
-      p_approval_date: approvalDate || null,
+      // Locked by kind: terms always require accept; privacy always offers ack.
+      p_acceptance_required: detail.document_kind === 'portal_terms',
+      p_offer_acknowledgement: detail.document_kind === 'privacy',
+      p_approval_ref: null,
+      p_approval_date: null,
     });
     setBusy(false);
     if (!result.ok) {
-      setNotice(explain(result.message));
+      showNotice(explain(result.message), 'danger');
       return;
     }
     setPublishOpen(false);
     await loadCatalog();
     await openRevision(detail.id);
-    setNotice(t('legal.admin.publishedOk'));
+    showNotice(t('legal.admin.publishedOk'), 'success');
+  }
+
+  async function deleteDraft() {
+    if (!detail || detail.status !== 'draft') return;
+    const ok = await confirm({
+      title: t('legal.admin.deleteDraftTitle'),
+      description: t('legal.admin.deleteDraftConfirm'),
+      confirmLabel: t('legal.admin.deleteDraft'),
+      cancelLabel: t('legal.admin.cancel'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setBusy(true);
+    setNotice('');
+    const result = await legalAdminCall(supabase, 'portal_legal_admin_delete_draft', {
+      p_revision_id: detail.id,
+    });
+    setBusy(false);
+    if (!result.ok) {
+      showNotice(explain(result.message), 'danger');
+      return;
+    }
+    setDetail(null);
+    await loadCatalog();
+    showNotice(t('legal.admin.deletedOk'), 'success');
   }
 
   const exportHref = useMemo(() => {
@@ -307,7 +370,10 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
     ]);
     setBusy(false);
     if (!list.ok || !cover.ok) {
-      setNotice(explain(!list.ok ? list.message : !cover.ok ? cover.message : 'portal_legal_forbidden'));
+      showNotice(
+        explain(!list.ok ? list.message : !cover.ok ? cover.message : 'portal_legal_forbidden'),
+        'danger',
+      );
       return;
     }
     setAcks((list.data as AckRow[]) ?? []);
@@ -316,45 +382,43 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
     setCoverage(coverageData.rows ?? []);
   }
 
-  const kindTabs = useMemo(() => {
+  const panelTabs = useMemo(() => {
     const fromCatalog = catalog?.kinds.map((k) => k.document_kind) ?? [...KINDS];
     const ordered = [
       ...KIND_TAB_ORDER.filter((id) => fromCatalog.includes(id)),
       ...fromCatalog.filter((id) => !(KIND_TAB_ORDER as readonly string[]).includes(id)),
     ];
-    return ordered.map((id) => ({ id, label: t(kindKey(id)) }));
+    return [
+      ...ordered.map((id) => ({ id, label: t(kindKey(id)) })),
+      { id: REGISTRY_TAB, label: t('legal.admin.registry') },
+    ];
   }, [catalog, t]);
 
   const activeKind =
-    catalog?.kinds.find((k) => k.document_kind === selectedKind) ??
-    catalog?.kinds[0] ??
-    null;
+    showRegistry
+      ? null
+      : catalog?.kinds.find((k) => k.document_kind === selectedKind) ??
+        catalog?.kinds[0] ??
+        null;
 
   const groups = useMemo(() => {
     const revisions = activeKind?.revisions ?? [];
     return {
-      visitor: revisions.filter((row) => row.visitor_current),
-      owner: revisions.filter((row) => row.owner_obligation),
+      published: revisions.filter((row) => row.status === 'published' && !row.scheduled),
       scheduled: revisions.filter((row) => row.scheduled),
       drafts: revisions.filter((row) => row.status === 'draft'),
-      archive: revisions.filter(
-        (row) => row.status === 'superseded' && !row.visitor_current && !row.owner_obligation,
-      ),
+      archive: revisions.filter((row) => row.status === 'superseded'),
     };
   }, [activeKind]);
 
-  const previous =
-    activeKind?.revisions.find((row) => row.status !== 'draft') ?? activeKind?.revisions[0];
-
-  const selectedText = detail?.texts.find((item) => item.locale === locale);
   const publishScheduled = Boolean(detail?.effective_on && catalog?.today && detail.effective_on > catalog.today);
   const consequence = !detail
     ? ''
     : [
         detail.document_kind === 'portal_terms'
-          ? t(requireAcceptance ? 'legal.admin.consequenceRequired' : 'legal.admin.consequenceKeep')
-          : detail.document_kind === 'privacy' || detail.document_kind === 'house_rules'
-            ? t(offerRead ? 'legal.admin.consequenceOffer' : 'legal.admin.consequenceNone')
+          ? t('legal.admin.consequenceRequired')
+          : detail.document_kind === 'privacy'
+            ? t('legal.admin.consequenceOffer')
             : t('legal.admin.consequenceNone'),
         publishScheduled ? t('legal.admin.consequenceLater') : '',
       ]
@@ -363,60 +427,43 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <label className="grid max-w-xs gap-1 text-sm text-secondary">
-          {t('legal.admin.effectiveLabel')}
-          <input
-            className={adminFieldClass}
-            type="date"
-            value={effective}
-            onChange={(event) => setEffective(event.target.value)}
-          />
-        </label>
-        <div className="inline-flex rounded-[14px] border border-border bg-surface p-1 shadow-[0_1px_0_rgba(15,23,42,0.03)]">
-          <button
-            type="button"
-            className={`rounded-[10px] px-3.5 py-2 text-sm font-medium transition-colors ${
-              tab === 'documents' ? 'bg-accent text-white' : 'text-foreground hover:bg-accent-bg'
-            }`}
-            onClick={() => setTab('documents')}
-          >
-            {t('legal.admin.documents')}
-          </button>
-          <button
-            type="button"
-            className={`rounded-[10px] px-3.5 py-2 text-sm font-medium transition-colors ${
-              tab === 'registry' ? 'bg-accent text-white' : 'text-foreground hover:bg-accent-bg'
-            }`}
-            onClick={() => setTab('registry')}
-          >
-            {t('legal.admin.registry')}
-          </button>
-        </div>
-      </div>
-
-      {notice ? <p className="text-sm text-secondary">{notice}</p> : null}
+      {dialog}
+      {notice ? (
+        <AdminInlineAlert tone={noticeTone} onDismiss={() => setNotice('')}>
+          {notice}
+        </AdminInlineAlert>
+      ) : null}
 
       <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
-        {tab === 'documents' ? (
-          <>
-            <SectionPanelTabs
-              aria-label={t('legal.admin.documents')}
-              items={kindTabs}
-              value={activeKind?.document_kind ?? selectedKind}
-              onChange={(id) => {
-                setSelectedKind(id);
-                if (detail && detail.document_kind !== id) setDetail(null);
-              }}
-            />
+        <SectionPanelTabs
+          aria-label={t('legal.admin.title')}
+          items={panelTabs}
+          value={panel}
+          onChange={(id) => {
+            setPanel(id);
+            if (id === REGISTRY_TAB) {
+              setDetail(null);
+              return;
+            }
+            if (detail && detail.document_kind !== id) setDetail(null);
+          }}
+        />
 
-            {activeKind ? (
+        {showRegistry ? null : activeKind ? (
               <div className="space-y-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <h2 className="text-base font-semibold text-foreground">
                     {t(kindKey(activeKind.document_kind))}
                   </h2>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="flex items-center gap-2 text-sm text-secondary">
+                      <span className="whitespace-nowrap">{t('legal.admin.effectiveLabel')}</span>
+                      <AppDateInput
+                        className={`${adminFieldClass} w-[11rem]`}
+                        value={effective}
+                        onChange={setEffective}
+                      />
+                    </label>
                     <button
                       type="button"
                       className={adminBtnSecondaryClass}
@@ -425,201 +472,21 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
                     >
                       {t('legal.admin.newDraft')}
                     </button>
-                    <button
-                      type="button"
-                      className={adminBtnSecondaryClass}
-                      disabled={busy || !effective || !previous}
-                      onClick={() => void createDraft(activeKind.document_kind, previous?.id ?? null)}
-                    >
-                      {t('legal.admin.fromPrevious')}
-                    </button>
                   </div>
                 </div>
 
-                {activeKind.document_kind === 'house_rules' ? (
-                  <p className="text-sm text-secondary">{t('legal.admin.rulesStayDraft')}</p>
-                ) : null}
-
-                <div className="divide-y divide-border rounded-[14px] border border-border">
-                  <RevisionRoleRow
-                    label={t('legal.admin.visitorNow')}
-                    empty={t('legal.admin.emptyVisitor')}
-                    rows={groups.visitor}
-                    onOpen={openRevision}
-                  />
-                  <RevisionRoleRow
-                    label={t('legal.admin.ownerMustAccept')}
-                    empty={t('legal.admin.emptyOwner')}
-                    rows={groups.owner}
-                    onOpen={openRevision}
-                  />
+                <div className="space-y-4">
+                  <RevisionList label={t('legal.admin.published')} rows={groups.published} onOpen={openRevision} />
+                  <RevisionList label={t('legal.admin.scheduled')} rows={groups.scheduled} onOpen={openRevision} />
+                  <RevisionList label={t('legal.admin.drafts')} rows={groups.drafts} onOpen={openRevision} />
+                  <RevisionList label={t('legal.admin.archive')} rows={groups.archive} onOpen={openRevision} />
                 </div>
-
-                <RevisionList label={t('legal.admin.scheduled')} rows={groups.scheduled} onOpen={openRevision} />
-                <RevisionList label={t('legal.admin.drafts')} rows={groups.drafts} onOpen={openRevision} />
-                <RevisionList label={t('legal.admin.archive')} rows={groups.archive} onOpen={openRevision} />
               </div>
             ) : (
               <p className="py-8 text-center text-sm text-muted">{t('legal.admin.empty')}</p>
             )}
 
-            {detail ? (
-              <div className="space-y-3 border-t border-border pt-4">
-                <h2 className="text-base font-semibold">
-                  {t(kindKey(detail.document_kind))} · {t('legal.revision', { number: detail.revision_number })}
-                </h2>
-                <p className="text-sm text-secondary">
-                  {detail.published_at
-                    ? t('legal.admin.publishedOn', { date: detail.published_at.slice(0, 10) })
-                    : t('legal.admin.drafts')}
-                  {detail.effective_on ? ` · ${t('legal.admin.effectiveOn', { date: detail.effective_on })}` : ''}
-                  {detail.visitor_current ? ` · ${t('legal.admin.visitorNow')}` : ''}
-                  {detail.owner_obligation ? ` · ${t('legal.admin.ownerMustAccept')}` : ''}
-                  {detail.scheduled ? ` · ${t('legal.admin.scheduled')}` : ''}
-                </p>
-                <div className="flex gap-2">
-                  {LOCALES.map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      className={locale === item ? adminBtnPrimaryClass : adminBtnSecondaryClass}
-                      onClick={() => openText(detail, item)}
-                    >
-                      {item.toUpperCase()}
-                    </button>
-                  ))}
-                </div>
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('legal.admin.titleField')}
-                  <input
-                    className={adminFieldClass}
-                    value={title}
-                    disabled={detail.status !== 'draft'}
-                    onChange={(event) => setTitle(event.target.value)}
-                  />
-                </label>
-                <label className="grid gap-1 text-sm text-secondary">
-                  {t('legal.admin.bodyField')}
-                  <textarea
-                    className={`${adminFieldClass} min-h-40`}
-                    value={body}
-                    disabled={detail.status !== 'draft'}
-                    onChange={(event) => setBody(event.target.value)}
-                  />
-                </label>
-                {detail.status === 'draft' ? (
-                  <button type="button" className={adminBtnPrimaryClass} disabled={busy} onClick={() => void saveText()}>
-                    {t('legal.admin.save')}
-                  </button>
-                ) : null}
-                {selectedText ? (
-                  <div className="rounded-lg border border-border p-3">
-                    <p className="text-sm font-medium">{t('legal.admin.preview')}</p>
-                    <h3 className="mt-2 text-base font-semibold">{selectedText.title}</h3>
-                    <p className="mt-2 whitespace-pre-wrap text-sm">{selectedText.body}</p>
-                    <p className="mt-2 text-xs text-muted">{selectedText.body_sha256}</p>
-                  </div>
-                ) : null}
-                {detail.document_kind === 'portal_terms' ? (
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={requireAcceptance}
-                      disabled={detail.status !== 'draft'}
-                      onChange={(event) => setRequireAcceptance(event.target.checked)}
-                    />
-                    {t('legal.admin.requireAcceptance')}
-                  </label>
-                ) : null}
-                {detail.document_kind === 'privacy' || detail.document_kind === 'house_rules' ? (
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={offerRead}
-                      disabled={detail.status !== 'draft'}
-                      onChange={(event) => setOfferRead(event.target.checked)}
-                    />
-                    {t('legal.admin.offerRead')}
-                  </label>
-                ) : null}
-                {detail.document_kind === 'house_rules' ? (
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <label className="grid gap-1 text-sm text-secondary">
-                      {t('legal.admin.approvalRef')}
-                      <input
-                        className={adminFieldClass}
-                        value={approvalRef}
-                        disabled={detail.status !== 'draft'}
-                        onChange={(event) => setApprovalRef(event.target.value)}
-                      />
-                    </label>
-                    <label className="grid gap-1 text-sm text-secondary">
-                      {t('legal.admin.approvalDate')}
-                      <input
-                        className={adminFieldClass}
-                        type="date"
-                        value={approvalDate}
-                        disabled={detail.status !== 'draft'}
-                        onChange={(event) => setApprovalDate(event.target.value)}
-                      />
-                    </label>
-                    <p className="text-sm text-secondary sm:col-span-2">{t('legal.admin.approvalRequired')}</p>
-                  </div>
-                ) : null}
-                {detail.status === 'draft' ? (
-                  <div className="space-y-2">
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={attachmentPublic}
-                        onChange={(event) => setAttachmentPublic(event.target.checked)}
-                      />
-                      {attachmentPublic ? t('legal.admin.attachmentPublic') : t('legal.admin.attachmentClosed')}
-                    </label>
-                    <input
-                      type="file"
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        if (file) void addAttachment(file);
-                        event.target.value = '';
-                      }}
-                    />
-                  </div>
-                ) : null}
-                <ul className="text-sm">
-                  {detail.attachments.map((item) => (
-                    <li key={item.id}>
-                      <a className="text-accent hover:underline" href={`/api/admin/legal-attachment/${item.id}`}>
-                        {item.file_name}
-                      </a>
-                      <span className="text-muted">
-                        {' '}
-                        · {item.public_access ? t('legal.admin.attachmentPublic') : t('legal.admin.attachmentClosed')}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                {detail.audit.length > 0 ? (
-                  <div>
-                    <p className="text-sm font-medium">{t('legal.admin.audit')}</p>
-                    <ul className="text-sm text-secondary">
-                      {detail.audit.map((item) => (
-                        <li key={`${item.created_at}-${item.actor_email}`}>
-                          {item.actor_email} · {item.actor_role} · {item.created_at}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-                {detail.status === 'draft' ? (
-                  <button type="button" className={adminBtnPrimaryClass} disabled={busy} onClick={() => setPublishOpen(true)}>
-                    {t('legal.admin.publish')}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-          </>
-        ) : (
+        {showRegistry ? (
           <div className="space-y-3">
             <div className="grid gap-2 md:grid-cols-3">
               <input
@@ -652,17 +519,15 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
                 value={filterRevision}
                 onChange={(event) => setFilterRevision(event.target.value)}
               />
-              <input
+              <AppDateInput
                 className={adminFieldClass}
-                type="date"
                 value={filterFrom}
-                onChange={(event) => setFilterFrom(event.target.value)}
+                onChange={setFilterFrom}
               />
-              <input
+              <AppDateInput
                 className={adminFieldClass}
-                type="date"
                 value={filterTo}
-                onChange={(event) => setFilterTo(event.target.value)}
+                onChange={setFilterTo}
               />
             </div>
             <div className="flex gap-2">
@@ -732,17 +597,153 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
               </table>
             </div>
           </div>
-        )}
+        ) : null}
       </section>
 
+      {detail ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-6"
+          onClick={() => {
+            if (!publishOpen) setDetail(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="flex h-[80vh] w-[80vw] max-w-[80vw] flex-col overflow-hidden rounded-2xl bg-surface shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-4">
+              <div className="min-w-0 space-y-1">
+                <h2 className="text-base font-semibold">
+                  {t(kindKey(detail.document_kind))} · {t('legal.revision', { number: detail.revision_number })}
+                </h2>
+                <p className="text-sm text-secondary">
+                  {detail.published_at
+                    ? t('legal.admin.publishedOn', { date: formatOwnerDate(detail.published_at) })
+                    : t('legal.admin.drafts')}
+                  {detail.effective_on
+                    ? ` · ${t('legal.admin.effectiveOn', { date: formatOwnerDate(detail.effective_on) })}`
+                    : ''}
+                  {detail.visitor_current ? ` · ${t('legal.admin.visitorNow')}` : ''}
+                  {detail.owner_obligation ? ` · ${t('legal.admin.ownerMustAccept')}` : ''}
+                  {detail.scheduled ? ` · ${t('legal.admin.scheduled')}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                className={adminBtnSecondaryClass}
+                onClick={() => setDetail(null)}
+                aria-label={t('legal.admin.cancel')}
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              <div className="flex gap-2">
+                {LOCALES.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    className={locale === item ? adminBtnPrimaryClass : adminBtnSecondaryClass}
+                    onClick={() => openText(detail, item)}
+                  >
+                    {item.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-3 rounded-[14px] border border-border bg-surface p-4">
+                {detail.document_kind === 'operator_contacts' || detail.status !== 'draft' ? (
+                  <>
+                    <h3 className="text-base font-semibold text-foreground">{title || '—'}</h3>
+                    <LegalBody textId={`${detail.id}-${locale}`} body={body || ''} />
+                  </>
+                ) : (
+                  <>
+                    <input
+                      className={`${adminFieldClass} border-0 bg-transparent px-0 text-base font-semibold shadow-none focus:ring-0`}
+                      value={title}
+                      onChange={(event) => setTitle(event.target.value)}
+                      placeholder={t('legal.admin.titleField')}
+                      aria-label={t('legal.admin.titleField')}
+                    />
+                    <textarea
+                      className={`${adminFieldClass} min-h-[min(40vh,22rem)] w-full resize-y border-0 bg-transparent px-0 shadow-none focus:ring-0 whitespace-pre-wrap`}
+                      value={body}
+                      onChange={(event) => setBody(event.target.value)}
+                      placeholder={t('legal.admin.bodyField')}
+                      aria-label={t('legal.admin.bodyField')}
+                    />
+                    {body.trim() ? (
+                      <div className="border-t border-border pt-3">
+                        <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+                          {t('legal.admin.preview')}
+                        </p>
+                        <LegalBody textId={`${detail.id}-${locale}-preview`} body={body} />
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </div>
+
+              {detail.audit.length > 0 ? (
+                <div className="shrink-0 space-y-2 border-t border-border pt-4">
+                  <p className="text-sm font-medium">{t('legal.admin.audit')}</p>
+                  <ul className="space-y-1 text-sm text-secondary">
+                    {detail.audit.map((item) => (
+                      <li key={`${item.created_at}-${item.actor_email}`}>
+                        {item.actor_email} · {item.actor_role} ·{' '}
+                        {formatOwnerDateTime(item.created_at, 'ru')}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+
+            {detail.status === 'draft' ? (
+              <div className="flex shrink-0 flex-wrap gap-2 border-t border-border px-5 py-4">
+                {detail.document_kind === 'operator_contacts' ? null : (
+                  <button type="button" className={adminBtnPrimaryClass} disabled={busy} onClick={() => void saveText()}>
+                    {t('legal.admin.save')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={adminBtnDangerClass}
+                  disabled={busy}
+                  onClick={() => void deleteDraft()}
+                >
+                  {t('legal.admin.deleteDraft')}
+                </button>
+                <button
+                  type="button"
+                  className={adminBtnPrimaryClass}
+                  disabled={busy}
+                  onClick={() => setPublishOpen(true)}
+                >
+                  {t('legal.admin.publish')}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       {publishOpen && detail ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 p-4">
           <div className="w-full max-w-lg space-y-3 rounded-2xl bg-surface p-5">
             <h2 className="text-base font-semibold">{t('legal.admin.publishTitle')}</h2>
             <p className="text-sm">
               {t('legal.admin.audience')}: {t('legal.admin.audienceOwners')}
             </p>
-            <p className="text-sm">{t('legal.admin.effectiveOn', { date: detail.effective_on ?? effective })}</p>
+            <p className="text-sm">
+              {t('legal.admin.effectiveOn', {
+                date: formatOwnerDate(detail.effective_on ?? effective),
+              })}
+            </p>
             <p className="text-sm">{consequence}</p>
             <div className="flex gap-2">
               <button type="button" className={adminBtnPrimaryClass} disabled={busy} onClick={() => void publish()}>
@@ -785,51 +786,16 @@ export function AdminLegalDocuments({ supabase }: { supabase: SupabaseClient }) 
   );
 }
 
-function revisionLinkLabel(row: RevisionRow) {
-  return row.title || `${row.revision_number}. ${row.status}`;
+function revisionStatusLabel(status: RevisionRow['status'], t: Translate) {
+  if (status === 'draft') return t('legal.statusDraft');
+  if (status === 'published') return t('legal.statusPublished');
+  return t('legal.statusSuperseded');
 }
 
-function RevisionRoleRow({
-  label,
-  empty,
-  rows,
-  onOpen,
-}: {
-  label: string;
-  empty: string;
-  rows: RevisionRow[];
-  onOpen: (id: string) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:gap-4">
-      <p className="shrink-0 text-sm text-secondary sm:w-[min(18rem,40%)]">{label}</p>
-      <div className="min-w-0 flex-1">
-        {rows.length === 0 ? (
-          <p className="text-sm text-muted">{empty}</p>
-        ) : (
-          <ul className="space-y-1.5">
-            {rows.map((row) => (
-              <li key={`${label}-${row.id}`} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-                <FileText className="h-4 w-4 shrink-0 text-accent" aria-hidden />
-                <button
-                  type="button"
-                  className="min-w-0 truncate text-left font-medium text-accent hover:underline"
-                  onClick={() => onOpen(row.id)}
-                >
-                  {revisionLinkLabel(row)}
-                </button>
-                {row.published_at || row.effective_on ? (
-                  <span className="text-muted">
-                    · {(row.published_at ?? row.effective_on ?? '').slice(0, 10)}
-                  </span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
-  );
+function revisionAcceptanceLabel(row: RevisionRow, t: Translate) {
+  // Both terms accept and privacy ack block entry until checked — same «required» label.
+  if (row.acceptance_required || row.offer_acknowledgement) return t('legal.admin.modeRequired');
+  return t('legal.admin.modeInfo');
 }
 
 function RevisionList({
@@ -841,21 +807,60 @@ function RevisionList({
   rows: RevisionRow[];
   onOpen: (id: string) => void;
 }) {
+  const { t } = useI18n();
   if (rows.length === 0) return null;
   return (
-    <div>
+    <div className="space-y-2">
       <p className="text-xs font-medium uppercase tracking-wide text-muted">{label}</p>
-      <ul className="mt-1 space-y-1 text-sm">
-        {rows.map((row) => (
-          <li key={`${label}-${row.id}`}>
-            <button type="button" className="text-left text-accent hover:underline" onClick={() => onOpen(row.id)}>
-              {row.revision_number}. {row.title || row.status}
-              {row.published_at ? ` · ${row.published_at.slice(0, 10)}` : ''}
-              {row.effective_on ? ` · ${row.effective_on}` : ''}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <RevisionTable rows={rows} onOpen={onOpen} t={t} />
     </div>
+  );
+}
+
+function RevisionTable({
+  rows,
+  onOpen,
+  t,
+}: {
+  rows: RevisionRow[];
+  onOpen: (id: string) => void;
+  t: Translate;
+}) {
+  return (
+    <AdminTableShell>
+      <table className="w-full min-w-[32rem] text-sm">
+        <thead>
+          <tr className={adminTableHeadRowClass}>
+            <th className={`${adminTableCellClass} w-24`}>{t('legal.admin.revision')}</th>
+            <th className={adminTableCellClass}>{t('legal.admin.document')}</th>
+            <th className={`${adminTableCellClass} w-40`}>{t('legal.admin.acceptanceCol')}</th>
+            <th className={`${adminTableCellClass} w-36`}>{t('legal.admin.status')}</th>
+            <th className={`${adminTableCellClass} w-40`}>{t('legal.admin.effectiveLabel')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id} className={adminTableRowClass}>
+              <td className={`${adminTableCellClass} tabular-nums text-muted`}>№ {row.revision_number}</td>
+              <td className={adminTableCellClass}>
+                <button
+                  type="button"
+                  className="inline-flex max-w-full items-center gap-2 text-left font-medium text-accent hover:underline"
+                  onClick={() => onOpen(row.id)}
+                >
+                  <FileText className="h-4 w-4 shrink-0" aria-hidden />
+                  <span className="min-w-0 truncate">{row.title || t('legal.revision', { number: row.revision_number })}</span>
+                </button>
+              </td>
+              <td className={adminTableCellClass}>{revisionAcceptanceLabel(row, t)}</td>
+              <td className={adminTableCellClass}>{revisionStatusLabel(row.status, t)}</td>
+              <td className={`${adminTableCellClass} whitespace-nowrap tabular-nums`}>
+                {formatOwnerDate(row.effective_on)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </AdminTableShell>
   );
 }

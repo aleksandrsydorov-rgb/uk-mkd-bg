@@ -15,14 +15,10 @@ import {
   type LegalOffer,
 } from '@/lib/portalLegal/acceptance';
 import { portalLegalSlug } from '@/lib/portalLegal/kinds';
+import { formatOwnerDate } from '@/lib/ownerFormat';
 
-function formatDate(value: string | null, locale: string) {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(locale === 'bg' ? 'bg-BG' : locale === 'ru' ? 'ru-RU' : 'en-GB', {
-    dateStyle: 'long',
-  }).format(date);
+function formatDate(value: string | null, _locale: string) {
+  return formatOwnerDate(value);
 }
 
 function OfferRow({

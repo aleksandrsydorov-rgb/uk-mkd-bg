@@ -1295,5 +1295,75 @@
   }
 }
 
+.legalPackList {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.legalPackRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e3e8e6;
+  border-radius: 10px;
+  background: #fbfcfc;
+}
+
+.legalPackName {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1c2422;
+}
+
+.legalPackBadgeOk,
+.legalPackBadgePending {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 4px 8px;
+  border-radius: 999px;
+}
+
+.legalPackBadgeOk {
+  color: #0f766e;
+  background: #ccfbf1;
+}
+
+.legalPackBadgePending {
+  color: #92400e;
+  background: #fef3c7;
+}
+
+.legalCheckBox {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid #e3e8e6;
+  border-radius: 10px;
+  background: #f8faf9;
+}
+
+.legalCheckTitle {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #1c2422;
+}
+
+.legalCheckList {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #3d4743;
+}
+
 /* status-banner v1 */
 

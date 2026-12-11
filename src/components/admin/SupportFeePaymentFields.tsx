@@ -7,6 +7,7 @@ import {
   supportFeePayEffectiveDateBounds,
 } from '@/lib/supportFeePayDate';
 import { AdminSecondaryButton } from '@/components/admin/AdminUi';
+import { AppDateInput } from '@/components/ui/AppDateInput';
 
 export function SupportFeePaymentFields({
   fieldClass,
@@ -45,13 +46,12 @@ export function SupportFeePaymentFields({
     <div className="grid gap-3 sm:grid-cols-2" data-testid="sf-payment-fields">
       <label className="block text-xs text-secondary">
         {t('admin.sfPayEffectiveDate')}
-        <input
-          className={`mt-1 ${fieldClass}`}
-          type="date"
+        <AppDateInput className={`mt-1 ${fieldClass}`}
+          
           value={effectiveDate}
           min={bounds.min}
           max={bounds.max}
-          onChange={(e) => onEffectiveDate(e.target.value)}
+          onChange={(iso) => onEffectiveDate(iso)}
           required
           disabled={busy}
           data-testid="sf-pay-effective-date"

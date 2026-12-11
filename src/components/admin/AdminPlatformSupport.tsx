@@ -5,6 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { ownerVisibleError } from '@/lib/ownerError';
+import { formatOwnerDate, formatOwnerDateTime } from '@/lib/ownerFormat';
 import { isMissingRelation } from '@/lib/polls';
 import { Inbox } from 'lucide-react';
 import {
@@ -51,21 +52,16 @@ function money(amount: number | null | undefined, currency: string) {
 
 function formatDate(value: string | null | undefined) {
   if (!value) return '—';
-  const d = new Date(value.length <= 10 ? `${value}T12:00:00` : value);
-  if (Number.isNaN(d.getTime())) return value;
-  return d.toLocaleString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: value.length > 10 ? '2-digit' : undefined,
-    minute: value.length > 10 ? '2-digit' : undefined,
-  });
+  if (String(value).trim().length > 10) {
+    return formatOwnerDateTime(value, 'ru');
+  }
+  return formatOwnerDate(value);
 }
 
 function periodLabel(inv: PlatformInvoice) {
   if (!inv.billing_period_start && !inv.billing_period_end) return '—';
-  const a = inv.billing_period_start ?? '…';
-  const b = inv.billing_period_end ?? '…';
+  const a = inv.billing_period_start ? formatOwnerDate(inv.billing_period_start) : '…';
+  const b = inv.billing_period_end ? formatOwnerDate(inv.billing_period_end) : '…';
   return `${a} — ${b}`;
 }
 

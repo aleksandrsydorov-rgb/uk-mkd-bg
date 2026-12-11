@@ -19,8 +19,8 @@ export function PublicFooter({ cabinetHref = '#resident-login' }: { cabinetHref?
   const complexLabel = facts.complex_display_name || t('legal.footerComplexFallback');
   const operatorLine = facts.operator_name
     ? facts.eik
-      ? t('legal.footerOperatorLine', { name: facts.operator_name, eik: facts.eik })
-      : t('legal.footerOperatorNameOnly', { name: facts.operator_name })
+      ? t('legal.footerIdentity', { name: facts.operator_name, eik: facts.eik })
+      : t('legal.footerIdentityNoEik', { name: facts.operator_name })
     : t('legal.footerOperatorPending');
 
   return (
@@ -43,11 +43,6 @@ export function PublicFooter({ cabinetHref = '#resident-login' }: { cabinetHref?
             {t('home.personalCabinet')}
           </Link>
         </nav>
-        <p className="legal-foot-identity">
-          {complexLabel}
-          {facts.operator_name ? <span> · {facts.operator_name}</span> : null}
-        </p>
-        <p className="legal-foot-identity legal-foot-identity-sub">{operatorLine}</p>
         <nav className="home-foot-extra" aria-label={t('legal.linkContacts')}>
           {LINKS.map(([href, key], index) => (
             <span key={href} className="home-foot-extra-item">
@@ -59,18 +54,23 @@ export function PublicFooter({ cabinetHref = '#resident-login' }: { cabinetHref?
           ))}
         </nav>
         <div className="home-foot-bar">
-          <p className="home-foot-copy">{t('home.footerCopy', { year: new Date().getFullYear() })}</p>
+          <p className="home-foot-copy">
+            {t('home.footerCopy', { year: new Date().getFullYear(), complex: complexLabel })}
+          </p>
           <LanguageSwitcher variant="plain" />
-          <button
-            type="button"
-            className="home-foot-top"
-            aria-label={t('home.footerTop')}
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
-              <path d="M12 19V6M6.5 11.5 12 6l5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
+          <div className="home-foot-bar-end">
+            <p className="legal-foot-identity">{operatorLine}</p>
+            <button
+              type="button"
+              className="home-foot-top"
+              aria-label={t('home.footerTop')}
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                <path d="M12 19V6M6.5 11.5 12 6l5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </footer>

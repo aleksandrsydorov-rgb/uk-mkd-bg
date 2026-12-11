@@ -365,6 +365,7 @@ export function FirstRunVisualShell() {
       budget: 'admin.firstRunStageBudget',
       uk_expenses_opening: 'admin.firstRunStageOpeningExpenses',
       inventory_opening: 'admin.firstRunStageInventory',
+      legal_documents: 'admin.firstRunStageLegal',
       complete: 'admin.firstRunStageComplete',
     };
     return t(map[key]);

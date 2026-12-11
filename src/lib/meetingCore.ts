@@ -1,6 +1,7 @@
 /** Meeting Core helpers (UX). Legal writes stay in RPCs. */
 
 import type { Translate } from '@/i18n/translate';
+import { formatOwnerDate } from '@/lib/ownerFormat';
 
 export const MEETING_LEGAL_STATES = [
   'DRAFT',
@@ -359,7 +360,7 @@ export function buildInvitationDraft(input: InvitationDraftInput): { title: stri
     '',
     `Относно: ${title}`,
     `Вид: ${typeLabel}`,
-    `Дата: ${input.meeting_date || '—'}`,
+    `Дата: ${input.meeting_date ? formatOwnerDate(input.meeting_date) : '—'}`,
     `Час: ${time}`,
     `Място: ${place}`,
     `Формат: ${mode}`,
@@ -413,7 +414,7 @@ export function buildInvitationPostingProtocolHtml(input: {
   is_urgent?: boolean | null;
 }): string {
   const title = (input.title || 'Общо събрание').trim();
-  const date = input.meeting_date || '______________';
+  const date = input.meeting_date ? formatOwnerDate(input.meeting_date) : '______________';
   const time = input.meeting_time?.slice(0, 5) || '____';
   const location = input.location?.trim() || '______________';
   const board = input.posted_place?.trim() || '______________________________';

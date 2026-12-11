@@ -400,7 +400,6 @@ export function AdminCleaning({
   if (!canSee) {
     return (
       <div className="space-y-4">
-        <p className="text-sm text-secondary">{t('admin.cleaningLead')}</p>
         <AdminInlineAlert tone="warning">{t('admin.errNoAccess')}</AdminInlineAlert>
       </div>
     );
@@ -408,7 +407,6 @@ export function AdminCleaning({
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-secondary">{t('admin.cleaningLead')}</p>
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
       {success ? <AdminInlineAlert tone="success">{success}</AdminInlineAlert> : null}
 

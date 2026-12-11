@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Megaphone } from 'lucide-react';
 import type { Database } from '@/lib/database.types';
@@ -12,6 +12,7 @@ import {
   announcementStatus,
   announcementStatusLabelKey,
   announcementStatusTone,
+  formatAnnouncementReadStats,
   validateAnnouncementInput,
 } from '@/lib/announcementsUi';
 import { useAppConfirm } from '@/components/ui/AppConfirmDialog';
@@ -40,9 +41,18 @@ import {
 
 type Announcement = Database['public']['Tables']['announcements']['Row'];
 
+export type AnnouncementReadStat = {
+  announcement_id: number;
+  read_count: number;
+  audience_count: number;
+};
+
+type ListFilter = 'active' | 'archived' | 'all';
+
 export function AdminAnnouncements({
   supabase,
   announcements,
+  readStats = [],
   canManage,
   createNonce = 0,
   onChanged,
@@ -50,6 +60,7 @@ export function AdminAnnouncements({
 }: {
   supabase: SupabaseClient<Database>;
   announcements: Announcement[];
+  readStats?: AnnouncementReadStat[];
   canManage: boolean;
   createNonce?: number;
   onChanged: () => Promise<void> | void;
@@ -61,11 +72,25 @@ export function AdminAnnouncements({
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Announcement | null>(null);
   const [busy, setBusy] = useState(false);
+  const [listFilter, setListFilter] = useState<ListFilter>('active');
   const [form, setForm] = useState({ title: '', body: '', created_by: 'УК' });
   const [attachFile, setAttachFile] = useState<File | null>(null);
   const ANN_ATTACH_ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp,image/gif';
 
+  const statsById = useMemo(() => {
+    const map = new Map<number, AnnouncementReadStat>();
+    for (const row of readStats) map.set(row.announcement_id, row);
+    return map;
+  }, [readStats]);
+
+  const filtered = useMemo(() => {
+    if (listFilter === 'all') return announcements;
+    if (listFilter === 'archived') return announcements.filter((a) => !!a.archived_at);
+    return announcements.filter((a) => !a.archived_at);
+  }, [announcements, listFilter]);
+
   const selected = announcements.find((a) => a.id === detailId) ?? null;
+  const selectedStats = selected ? statsById.get(selected.id) : undefined;
 
   function openCreate() {
     setEditing(null);
@@ -235,19 +260,72 @@ export function AdminAnnouncements({
     }
   }
 
+  async function onSetArchived(id: number, archived: boolean) {
+    if (!canManage) {
+      onError(t('admin.errNoAccess'));
+      return;
+    }
+    if (archived) {
+      const ok = await confirm({
+        title: t('confirm.archiveAnn'),
+        confirmLabel: t('admin.annArchive'),
+        cancelLabel: t('common.cancel'),
+        tone: 'default',
+      });
+      if (!ok) return;
+    }
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc('admin_set_announcement_archived', {
+        p_announcement_id: id,
+        p_archived: archived,
+      });
+      if (error) throw error;
+      await onChanged();
+    } catch (err: unknown) {
+      onError(
+        toUserFacingMessage(err, t, {
+          fallback: archived ? t('admin.annArchiveFailed') : t('admin.annUnarchiveFailed'),
+        }),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const filterTabs: Array<{ id: ListFilter; label: string }> = [
+    { id: 'active', label: t('admin.annFilterActive') },
+    { id: 'archived', label: t('admin.annFilterArchived') },
+    { id: 'all', label: t('admin.annFilterAll') },
+  ];
+
   return (
     <div className="space-y-4">
       {dialog}
-      <p className="text-sm text-secondary">{t('admin.announcementsLead')}</p>
-
       <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
-        {canManage ? (
-          <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1">
+            {filterTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setListFilter(tab.id)}
+                className={
+                  listFilter === tab.id
+                    ? 'rounded-lg bg-accent px-2.5 py-1 text-xs font-medium text-white'
+                    : 'rounded-lg px-2.5 py-1 text-xs font-medium text-secondary hover:bg-hover'
+                }
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          {canManage ? (
             <AdminPrimaryButton type="button" onClick={openCreate} disabled={busy}>
               + {t('admin.annNew')}
             </AdminPrimaryButton>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
 
         {showForm ? (
           <form onSubmit={(e) => void onSubmit(e)} className={adminFormPanelClass}>
@@ -309,23 +387,35 @@ export function AdminAnnouncements({
           </form>
         ) : null}
 
-        {announcements.length === 0 ? (
+        {filtered.length === 0 ? (
           showForm ? null : (
             <div className="flex flex-col items-start justify-center gap-3 px-2 py-10 sm:flex-row sm:items-center sm:gap-4 sm:px-4">
               <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] bg-accent-bg text-accent">
                 <Megaphone className="h-6 w-6" aria-hidden strokeWidth={1.75} />
               </span>
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-foreground">{t('admin.annEmptyTitle')}</p>
-                <p className="mt-1 text-xs text-muted">{t('admin.annEmptyCreateHint')}</p>
+                <p className="text-sm font-semibold text-foreground">
+                  {listFilter === 'archived'
+                    ? t('admin.annEmptyArchivedTitle')
+                    : t('admin.annEmptyTitle')}
+                </p>
+                <p className="mt-1 text-xs text-muted">
+                  {listFilter === 'archived'
+                    ? t('admin.annEmptyArchivedHint')
+                    : t('admin.annEmptyCreateHint')}
+                </p>
               </div>
             </div>
           )
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {announcements.map((a) => {
+            {filtered.map((a) => {
               const status = announcementStatus(a);
               const preview = announcementBodyPreview(a.body);
+              const stats = statsById.get(a.id);
+              const readLabel = stats
+                ? formatAnnouncementReadStats(stats.read_count, stats.audience_count).label
+                : null;
               return (
                 <button
                   key={a.id}
@@ -348,6 +438,11 @@ export function AdminAnnouncements({
                   {preview ? (
                     <div className="line-clamp-2 text-xs text-secondary">{preview}</div>
                   ) : null}
+                  {readLabel ? (
+                    <div className="text-xs font-medium text-secondary">
+                      {t('admin.annReadStats', { n: readLabel })}
+                    </div>
+                  ) : null}
                 </button>
               );
             })}
@@ -363,11 +458,21 @@ export function AdminAnnouncements({
           >
             <div className={adminModalHeaderClass}>
               <div className="min-w-0">
-                <div className="mb-1">
+                <div className="mb-1 flex flex-wrap items-center gap-2">
                   <StatusBadge
                     label={t(announcementStatusLabelKey(announcementStatus(selected)))}
                     tone={announcementStatusTone(announcementStatus(selected))}
                   />
+                  {selectedStats ? (
+                    <span className="text-xs text-muted">
+                      {t('admin.annReadStats', {
+                        n: formatAnnouncementReadStats(
+                          selectedStats.read_count,
+                          selectedStats.audience_count,
+                        ).label,
+                      })}
+                    </span>
+                  ) : null}
                 </div>
                 <h3 className="text-lg font-semibold text-foreground">
                   {selected.title?.trim() || t('admin.annUntitled')}
@@ -406,6 +511,23 @@ export function AdminAnnouncements({
                   >
                     {t('admin.annEdit')}
                   </AdminPrimaryButton>
+                  {selected.archived_at ? (
+                    <AdminSecondaryButton
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void onSetArchived(selected.id, false)}
+                    >
+                      {t('admin.annUnarchive')}
+                    </AdminSecondaryButton>
+                  ) : (
+                    <AdminSecondaryButton
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void onSetArchived(selected.id, true)}
+                    >
+                      {t('admin.annArchive')}
+                    </AdminSecondaryButton>
+                  )}
                   <button
                     type="button"
                     disabled={busy}

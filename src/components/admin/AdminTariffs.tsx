@@ -2303,7 +2303,6 @@ export function AdminTariffs({
   return (
     <div className="min-w-0 space-y-4">
       {dialog}
-      <AdminPageHeader secondary={t('admin.tcLead')} />
       {returnHref && returnToWater ? (
         <p>
           <Link

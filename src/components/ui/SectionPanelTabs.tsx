@@ -35,6 +35,8 @@ type Props = {
   /** Accessible name for the control. */
   'aria-label'?: string;
   className?: string;
+  /** Optional right-side controls in the same panel row (filters, year, actions). */
+  end?: ReactNode;
 };
 
 const iconStroke = 1.75;
@@ -51,6 +53,7 @@ export function SectionPanelTabs({
   onChange,
   'aria-label': ariaLabel,
   className = '',
+  end,
 }: Props) {
   const listId = useId();
   const activeRef = useRef<HTMLElement | null>(null);
@@ -221,21 +224,32 @@ export function SectionPanelTabs({
     </div>
   );
 
+  const endSlot =
+    end != null ? (
+      <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
+        {end}
+      </div>
+    ) : null;
+
   if (useLinks) {
     return (
-      <nav aria-label={ariaLabel} className={`section-panel-tabs-scroll ${shellClass}`}>
-        {track}
+      <nav aria-label={ariaLabel} className={`flex items-center gap-1 ${shellClass}`}>
+        <div className="section-panel-tabs-scroll min-w-0 flex-1 overflow-x-auto">{track}</div>
+        {endSlot}
       </nav>
     );
   }
 
   return (
-    <div
-      role="tablist"
-      aria-label={ariaLabel}
-      className={`section-panel-tabs-scroll ${shellClass}`}
-    >
-      {track}
+    <div className={`flex items-center gap-1 ${shellClass}`}>
+      <div
+        role="tablist"
+        aria-label={ariaLabel}
+        className="section-panel-tabs-scroll min-w-0 flex-1 overflow-x-auto"
+      >
+        {track}
+      </div>
+      {endSlot}
     </div>
   );
 }

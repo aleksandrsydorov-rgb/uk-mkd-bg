@@ -390,7 +390,6 @@ export function AdminInventory({
     <div className="space-y-4">
       {dialog}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-2xl text-sm text-secondary">{t('admin.invLead')}</p>
         <AdminSecondaryButton type="button" disabled={busy || loading} onClick={() => void load()}>
           {t('admin.invRefresh')}
         </AdminSecondaryButton>

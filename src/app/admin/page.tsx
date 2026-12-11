@@ -233,6 +233,7 @@ import { AdminCleaning } from '@/components/admin/AdminCleaning';
 import { AdminInventory } from '@/components/admin/AdminInventory';
 import { StaffInventory } from '@/components/admin/StaffInventory';
 import { AdminBudget } from '@/components/admin/AdminBudget';
+import { AdminUkExpensesWorkplace } from '@/components/admin/AdminUkExpensesWorkplace';
 import { AdminPropertyBook } from '@/components/admin/AdminPropertyBook';
 import { AdminDocumentsDecisions } from '@/components/admin/AdminDocumentsDecisions';
 import { AdminElectricity } from '@/components/admin/AdminElectricity';
@@ -1009,6 +1010,9 @@ function AdminPortal() {
   const [properties, setProperties] = useState<Property[]>([]);
   const [requests, setRequests] = useState<Request[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [announcementReadStats, setAnnouncementReadStats] = useState<
+    Array<{ announcement_id: number; read_count: number; audience_count: number }>
+  >([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [ukExpenses, setUkExpenses] = useState<UkExpense[]>([]);
   const [meterReadings, setMeterReadings] = useState<MeterReading[]>([]);
@@ -1254,6 +1258,7 @@ function AdminPortal() {
     expense_date: new Date().toISOString().slice(0, 10),
     amount: '',
     title: '',
+    description: '',
     created_by: 'УК',
     budget_category_id: '' as string,
   });
@@ -1495,6 +1500,25 @@ function AdminPortal() {
       setProperties(loadedProperties);
       setRequests((reqsRes.data as Request[]) ?? []);
       setAnnouncements((annsRes.data as Announcement[]) ?? []);
+      if (canManageCriticalAccess) {
+        const statsRes = await supabase.rpc('admin_announcement_read_stats');
+        if (statsRes.error) {
+          if (!isMissingRelation(statsRes.error, 'admin_announcement_read_stats')) {
+            console.warn('admin_announcement_read_stats', statsRes.error.message);
+          }
+          setAnnouncementReadStats([]);
+        } else {
+          setAnnouncementReadStats(
+            (statsRes.data as Array<{
+              announcement_id: number;
+              read_count: number;
+              audience_count: number;
+            }> | null) ?? [],
+          );
+        }
+      } else {
+        setAnnouncementReadStats([]);
+      }
       setStaff(staffRows);
 
       if (canManageCriticalAccess) {
@@ -4263,6 +4287,7 @@ function AdminPortal() {
       expense_date: new Date().toISOString().slice(0, 10),
       amount: '',
       title: '',
+      description: '',
       created_by: sessionEmail || 'УК',
       budget_category_id: '',
     });
@@ -4282,6 +4307,7 @@ function AdminPortal() {
       expense_date: e.expense_date.slice(0, 10),
       amount: String(e.amount ?? ''),
       title: e.title ?? '',
+      description: e.description ?? '',
       created_by: e.created_by ?? (sessionEmail || 'УК'),
       budget_category_id: categoryReady,
     });
@@ -4374,10 +4400,12 @@ function AdminPortal() {
       });
       if (!ok) return;
     }
+    const description = expenseForm.description.trim() || null;
     const payload = {
       expense_date: expenseForm.expense_date,
       amount,
       title,
+      description,
       created_by: expenseForm.created_by.trim() || sessionEmail || 'УК',
       status: keepPublished ? EXPENSE_PUBLISHED : EXPENSE_PENDING,
       approved_by: keepPublished ? (editingExpense?.approved_by ?? sessionEmail) : null,
@@ -4409,12 +4437,20 @@ function AdminPortal() {
       if (editingExpense && expenseId && expensePhotoFiles.length > 0) {
         const uploaded = await uploadExpensePhotos(expenseId, expensePhotoFiles);
         const photo_urls = [...expenseExistingUrls, ...uploaded].slice(0, MAX_EXPENSE_PHOTOS);
-        const { error: photoErr } = await supabase.from('uk_expenses').update({ photo_urls }).eq('id', expenseId);
-        if (photoErr) throw photoErr;
-      } else if (expenseId && editingExpense) {
+        // Files present → clear engineer «receipt absent» flag (DB CHECK 23514).
         const { error: photoErr } = await supabase
           .from('uk_expenses')
-          .update({ photo_urls: expenseExistingUrls })
+          .update({ photo_urls, receipt_absent: false })
+          .eq('id', expenseId);
+        if (photoErr) throw photoErr;
+      } else if (expenseId && editingExpense) {
+        const hasFiles = expenseExistingUrls.length > 0;
+        const { error: photoErr } = await supabase
+          .from('uk_expenses')
+          .update({
+            photo_urls: expenseExistingUrls,
+            ...(hasFiles ? { receipt_absent: false } : {}),
+          })
           .eq('id', expenseId);
         if (photoErr && !photoErr.message?.includes('photo_urls')) throw photoErr;
       }
@@ -8200,974 +8236,81 @@ function AdminPortal() {
       // РАСХОДЫ УК
       // =============================================================
       case 'расходы': {
-        const yearsToShow =
-          expenseYearFilter === 'all' ? expenseYears : [expenseYearFilter];
-        const visibleTotal =
-          expenseYearFilter === 'all'
-            ? totalUkExpenses
-            : expensesByYear.get(expenseYearFilter)?.total ?? 0;
-        const pendingCountVisible =
-          expenseYearFilter === 'all'
-            ? pendingUkExpenses.length
-            : (expensesByYear.get(expenseYearFilter)?.items ?? []).filter(
-                (e) => !isExpensePublished(e),
-              ).length;
-        const summaryYearLabel =
-          expenseYearFilter === 'all'
-            ? t('admin.expenseAllYears')
-            : String(expenseYearFilter);
-        const resetExpenseFilters = () => {
-          setExpenseYearFilter(currentCalendarYear);
-          setExpenseStatusFilter('all');
-          setExpenseOriginFilter('all');
-          setExpenseCategoryFilter('all');
-        };
-        const filterExpenseItems = (items: UkExpense[]) =>
-          items.filter((exp) => {
-            if (expenseOriginFilter === 'opening' && !isOpeningExpense(exp)) return false;
-            if (expenseOriginFilter === 'operational' && isOpeningExpense(exp)) return false;
-            if (expenseOriginFilter === 'client') {
-              const cat = exp.budget_category_id
-                ? budgetCategories.find((c) => c.id === exp.budget_category_id) ?? null
-                : null;
-              if (!isClientExpenseCategory(cat)) return false;
-            }
-            if (
-              expenseOriginFilter === 'complex' &&
-              (!isComplexBudgetUkExpense(exp, budgetCategories) || isOpeningExpense(exp))
-            ) {
-              return false;
-            }
-            if (showBudget && expenseCategoryFilter !== 'all') {
-              if (expenseCategoryFilter === 'none') {
-                if (exp.budget_category_id) return false;
-              } else if (String(exp.budget_category_id ?? '') !== expenseCategoryFilter) {
-                return false;
-              }
-            }
-            if (expenseStatusFilter === 'all') return true;
-            const published = isExpensePublished(exp);
-            return expenseStatusFilter === 'published' ? published : !published;
-          });
         return (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className={`${adminCardClass} flex items-center gap-3 px-4 py-3`}>
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-600/15 text-emerald-700">
-                  <CheckCircle2 className="h-5 w-5" aria-hidden strokeWidth={2} />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs text-muted">
-                    {t('admin.expenseConfirmedForYear', { year: summaryYearLabel })}
-                  </div>
-                  <div className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                    {money(visibleTotal)}
-                  </div>
-                </div>
-              </div>
-              <div className={`${adminCardClass} flex items-center gap-3 px-4 py-3`}>
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent">
-                  <Clock className="h-5 w-5" aria-hidden strokeWidth={2} />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs text-muted">{t('admin.expensePending')}</div>
-                  <div
-                    className={`mt-1 text-xl font-semibold tabular-nums ${
-                      pendingCountVisible > 0 ? 'text-foreground' : 'text-foreground'
-                    }`}
-                  >
-                    {pendingCountVisible}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <AdminCard pad className="!p-3 md:!p-4">
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <h2 className="text-sm font-semibold text-foreground">{t('admin.expenseRegistry')}</h2>
-                <button
-                  type="button"
-                  onClick={startNewExpense}
-                  title={t('admin.expenseAdd')}
-                  aria-label={t('admin.expenseAdd')}
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-white shadow-sm hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1"
-                >
-                  <Plus className="h-4 w-4" aria-hidden strokeWidth={2.25} />
-                </button>
-              </div>
-
-              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
-                <label className="min-w-[7.5rem] flex-1 text-xs text-secondary">
-                  {t('admin.reportsYear')}
-                  <select
-                    className={`${adminFieldClass} mt-1`}
-                    value={expenseYearFilter === 'all' ? 'all' : String(expenseYearFilter)}
-                    onChange={(e) =>
-                      setExpenseYearFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))
-                    }
-                  >
-                    <option value="all">{t('admin.expenseAllYears')}</option>
-                    {expenseYears.map((year) => (
-                      <option key={year} value={year}>
-                        {year}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="min-w-[7.5rem] flex-1 text-xs text-secondary">
-                  {t('admin.status')}
-                  <select
-                    className={`${adminFieldClass} mt-1`}
-                    value={expenseStatusFilter}
-                    onChange={(e) =>
-                      setExpenseStatusFilter(e.target.value as 'all' | 'pending' | 'published')
-                    }
-                  >
-                    <option value="all">{t('admin.expAllStatuses')}</option>
-                    <option value="pending">{t('status.expPending')}</option>
-                    <option value="published">{t('status.expPublished')}</option>
-                  </select>
-                </label>
-                <label className="min-w-[7.5rem] flex-1 text-xs text-secondary">
-                  {t('admin.expOriginFilter')}
-                  <select
-                    className={`${adminFieldClass} mt-1`}
-                    value={expenseOriginFilter}
-                    onChange={(e) =>
-                      setExpenseOriginFilter(
-                        e.target.value as 'all' | 'opening' | 'operational' | 'client' | 'complex',
-                      )
-                    }
-                  >
-                    <option value="all">{t('admin.expOriginAll')}</option>
-                    <option value="opening">{t('admin.expOriginOpening')}</option>
-                    <option value="operational">{t('admin.expOriginOperational')}</option>
-                    <option value="complex">{t('admin.expOriginComplex')}</option>
-                    <option value="client">{t('admin.expOriginClient')}</option>
-                  </select>
-                </label>
-                {showBudget ? (
-                  <label className="min-w-[9rem] flex-1 text-xs text-secondary">
-                    {t('admin.expBudgetCategory')}
-                    <select
-                      className={`${adminFieldClass} mt-1`}
-                      value={expenseCategoryFilter}
-                      onChange={(e) => setExpenseCategoryFilter(e.target.value)}
-                    >
-                      <option value="all">{t('admin.expCategoryAll')}</option>
-                      <option value="none">{t('admin.expBudgetCategoryNone')}</option>
-                      {budgetCategories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {categoryLabel(c, locale)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={resetExpenseFilters}
-                  className="shrink-0 self-end pb-2 text-sm font-medium text-accent hover:underline"
-                >
-                  {t('admin.expenseFilterReset')}
-                </button>
-              </div>
-
-            {showExpenseForm && (
-              <form
-                key={editingExpense?.id ?? 'new-expense'}
-                onSubmit={handleSaveExpense}
-                className="mb-6 rounded-[14px] border border-accent/20 bg-surface shadow-card p-4 space-y-3"
-              >
-                <h3 className="text-sm font-semibold text-accent">
-                  {editingExpense ? t('admin.expEdit') : t('admin.expNew')}
-                </h3>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <input type="date" required
-                    className={adminFieldClass}
-                    value={expenseForm.expense_date}
-                    onChange={(e) => setExpenseForm({ ...expenseForm, expense_date: e.target.value })} />
-                  <input type="number" step="0.01" min="0.01" required
-                    className={adminFieldClass}
-                    placeholder={t('admin.expAmountPh')} value={expenseForm.amount}
-                    onChange={(e) => setExpenseForm({ ...expenseForm, amount: e.target.value })} />
-                  <input
-                    className={`${adminFieldClass} sm:col-span-2`}
-                    placeholder={t('admin.expTitlePh')}
-                    value={expenseForm.title}
-                    onChange={(e) => setExpenseForm({ ...expenseForm, title: e.target.value })}
-                    required
-                  />
-                  {showBudget ? (
-                    <label className="grid gap-1 text-xs text-secondary sm:col-span-2 lg:col-span-4">
-                      {t('admin.expBudgetCategory')}
-                      <select
-                        className={adminFieldClass}
-                        value={expenseForm.budget_category_id}
-                        onChange={(e) =>
-                          setExpenseForm({ ...expenseForm, budget_category_id: e.target.value })
-                        }
-                        required={
-                          !!(
-                            editingExpense &&
-                            canApproveUkExpenses(staffRole) &&
-                            (isExpensePublished(editingExpense) ||
-                              expenseNeedsAdminArticleAssignment(editingExpense, budgetCategories))
-                          )
-                        }
-                      >
-                        <option value="">{t('admin.expBudgetCategoryNone')}</option>
-                        {adminAssignableBudgetCategories(budgetCategories).map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {categoryLabel(c, locale)}
-                          </option>
-                        ))}
-                      </select>
-                      {editingExpense &&
-                      canApproveUkExpenses(staffRole) &&
-                      expenseNeedsAdminArticleAssignment(editingExpense, budgetCategories) ? (
-                        <span className="text-xs text-warning">{t('admin.expBudgetCategoryAssignHint')}</span>
-                      ) : null}
-                    </label>
-                  ) : null}
-                </div>
-                <div>
-                  <p className="mb-1 text-xs text-secondary">
-                    {!editingExpense
-                      ? t('admin.expReceiptRequiredHint', { n: String(MAX_EXPENSE_PHOTOS) })
-                      : t('admin.expPhotos', { n: MAX_EXPENSE_PHOTOS })}
-                  </p>
-                  {expenseExistingUrls.length + expensePhotoFiles.length > 0 ? (
-                    <p className="mb-1 text-xs text-muted">
-                      {t('admin.expReceiptCount', {
-                        n: String(expenseExistingUrls.length + expensePhotoFiles.length),
-                      })}
-                    </p>
-                  ) : null}
-                  {(expenseExistingUrls.length > 0 || expensePhotoFiles.length > 0) && (
-                    <div className="mb-2 flex flex-wrap gap-2">
-                      <ExpensePhotoStrip
-                        urls={expenseExistingUrls}
-                        size="md"
-                        onRemoveUrl={(url) =>
-                          setExpenseExistingUrls((prev) => prev.filter((u) => u !== url))
-                        }
-                      />
-                      {expensePhotoFiles.map((file, i) => (
-                        <div key={`${file.name}-${i}`} className="relative flex w-16 flex-col items-center gap-1 sm:w-[4.5rem]">
-                          {file.type === 'application/pdf' || /\.pdf$/i.test(file.name) ? (
-                            <div className="flex h-16 w-16 items-center justify-center rounded-lg border border-border bg-hover px-1 text-center text-[10px] font-semibold leading-tight text-accent">
-                              PDF
-                            </div>
-                          ) : (
-                            /* eslint-disable-next-line @next/next/no-img-element */
-                            <img src={URL.createObjectURL(file)} alt="" className="h-16 w-16 rounded-lg border border-border object-cover" />
-                          )}
-                          <span className="max-w-full truncate text-center text-[10px] leading-tight text-muted" title={file.name}>
-                            {file.name}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setExpensePhotoFiles((prev) => prev.filter((_, idx) => idx !== i))}
-                            className="absolute -right-1 -top-1 rounded-full bg-black/70 px-1.5 text-xs text-foreground"
-                            aria-label={t('common.delete')}
-                          >
-                            ×
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {expenseExistingUrls.length + expensePhotoFiles.length < MAX_EXPENSE_PHOTOS && (
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-                      <AppFilePicker
-                        className="min-w-0 flex-1"
-                        accept={EXPENSE_RECEIPT_ACCEPT}
-                        multiple
-                        resetInputAfterChange
-                        hint={t('common.fileHintFormats', {
-                          formats: formatAcceptHint(EXPENSE_RECEIPT_ACCEPT),
-                        })}
-                        onChange={(picked) => {
-                          const room =
-                            MAX_EXPENSE_PHOTOS - expenseExistingUrls.length - expensePhotoFiles.length;
-                          const added = picked.slice(0, room);
-                          if (added.length) setExpensePhotoFiles((prev) => [...prev, ...added]);
-                        }}
-                      />
-                      <AppFilePicker
-                        className="min-w-0 flex-1 sm:max-w-[14rem]"
-                        accept={EXPENSE_RECEIPT_CAMERA_ACCEPT}
-                        capture="environment"
-                        resetInputAfterChange
-                        aria-label={t('admin.expReceiptCamera')}
-                        onChange={(picked) => {
-                          const room =
-                            MAX_EXPENSE_PHOTOS - expenseExistingUrls.length - expensePhotoFiles.length;
-                          const added = picked.slice(0, room);
-                          if (added.length) setExpensePhotoFiles((prev) => [...prev, ...added]);
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
-                <div className="flex gap-2">
-                  <button type="submit"
-                    className="rounded-xl bg-accent hover:bg-accent-hover px-4 py-2 text-sm font-semibold text-white hover:opacity-95">
-                    {editingExpense && isExpensePublished(editingExpense) && canApproveUkExpenses(staffRole)
-                      ? t('admin.expSavePublished')
-                      : t('admin.expSubmitReview')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowExpenseForm(false);
-                      setEditingExpense(null);
-                      setExpensePhotoFiles([]);
-                      setExpenseExistingUrls([]);
-                      setExpenseForm({
-                        expense_date: new Date().toISOString().slice(0, 10),
-                        amount: '',
-                        title: '',
-                        created_by: 'УК',
-                        budget_category_id: '',
-                      });
-                    }}
-                    className="rounded-lg border border-border bg-surface px-4 py-2 text-sm text-secondary hover:bg-hover"
-                  >
-                    {t('common.cancel')}
-                  </button>
-                </div>
-              </form>
-            )}
-            {ukExpenses.length === 0 && !showExpenseForm ? (
-              <AdminEmptyState title={t('admin.expNone')} />
-            ) : (
-              <div className="space-y-4">
-                {yearsToShow.map((year) => {
-                  const group = expensesByYear.get(year);
-                  const items = filterExpenseItems(group?.items ?? []);
-                  const expenseArticleValue = (exp: UkExpense) => {
-                    const cat = exp.budget_category_id
-                      ? budgetCategories.find((c) => c.id === exp.budget_category_id) ?? null
-                      : null;
-                    if (!cat || isComplexUnassignedCategory(cat)) return '';
-                    return String(exp.budget_category_id);
-                  };
-                  const expenseOriginLabel = (exp: UkExpense) => {
-                    if (isOpeningExpense(exp)) return t('admin.expOriginOpening');
-                    const cat = exp.budget_category_id
-                      ? budgetCategories.find((c) => c.id === exp.budget_category_id) ?? null
-                      : null;
-                    if (isClientExpenseCategory(cat)) return t('admin.expOriginClient');
-                    if (
-                      isComplexUnassignedCategory(cat) ||
-                      isComplexBudgetUkExpense(exp, budgetCategories)
-                    ) {
-                      return t('admin.expOriginComplex');
-                    }
-                    return t('admin.expOriginOperational');
-                  };
-                  const renderExpenseCategoryCell = (exp: UkExpense, published: boolean) => {
-                    if (!showBudget) return null;
-                    const canAssign =
-                      !published && canApproveUkExpenses(staffRole) && !isOpeningExpense(exp);
-                    const value = expenseArticleValue(exp);
-                    if (canAssign) {
-                      return (
-                        <label className="grid min-w-[10rem] gap-1 text-xs text-secondary">
-                          <span className="sr-only">{t('admin.expBudgetCategory')}</span>
-                          <select
-                            className={adminFieldClass}
-                            value={value}
-                            disabled={expenseCategorySavingId === exp.id}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => {
-                              void assignExpenseBudgetCategory(exp.id, e.target.value);
-                            }}
-                          >
-                            <option value="">{t('admin.expBudgetCategoryNone')}</option>
-                            {adminAssignableBudgetCategories(budgetCategories).map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {categoryLabel(c, locale)}
-                              </option>
-                            ))}
-                          </select>
-                          {!value ? (
-                            <span className="text-warning">{t('admin.expBudgetCategoryNeedsAssign')}</span>
-                          ) : null}
-                        </label>
-                      );
-                    }
-                    if (!value) {
-                      return (
-                        <span className="text-xs text-muted">{t('admin.expBudgetCategoryNone')}</span>
-                      );
-                    }
-                    const cat = budgetCategories.find((c) => c.id === value) ?? null;
-                    return (
-                      <span className="text-sm text-foreground">
-                        {cat ? categoryLabel(cat, locale) : value}
-                      </span>
-                    );
-                  };
-                  return (
-                    <div key={year}>
-                      {expenseYearFilter === 'all' ? (
-                        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-                          {year}
-                        </h3>
-                      ) : null}
-                      {items.length === 0 ? (
-                        <AdminEmptyState title={t('admin.expNoneYear', { year })} />
-                      ) : (
-                        <>
-                          <div className="hidden md:block">
-                            <div className="overflow-x-auto">
-                              <table className="w-full min-w-[56rem] text-sm">
-                                <thead>
-                                  <tr className={adminTableHeadRowClass}>
-                                    <th className={adminTableCellClass}>{t('admin.date')}</th>
-                                    <th className={adminTableCellClass}>{t('admin.pdfTitle')}</th>
-                                    <th className={adminTableCellClass}>{t('admin.expOriginFilter')}</th>
-                                    <th className={adminTableCellClass}>{t('admin.expBudgetCategory')}</th>
-                                    <th className={adminTableCellClass}>{t('admin.amount')}</th>
-                                    <th className={adminTableCellClass}>{t('admin.status')}</th>
-                                    <th className={adminTableCellClass}>{t('admin.expDetails')}</th>
-                                    <th className={adminTableCellClass}>{t('admin.colActions')}</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {items.map((exp) => {
-                                    const published = isExpensePublished(exp);
-                                    const opening = isOpeningExpense(exp);
-                                    const photos = expensePhotoUrls(exp);
-                                    const needsReceipt =
-                                      operationalExpenseRequiresSupportingFile(exp) && photos.length === 0;
-                                    const needsArticle =
-                                      showBudget &&
-                                      !published &&
-                                      expenseNeedsAdminArticleAssignment(exp, budgetCategories);
-                                    const purpose = exp.title?.trim() || t('admin.expUntitled');
-                                    const openingNote = String(exp.opening_notes ?? '').trim();
-                                    const approvalNote = String(exp.approval_note ?? '').trim();
-                                    const showOpeningNote =
-                                      !opening &&
-                                      Boolean(openingNote) &&
-                                      openingNote.toLocaleLowerCase() !== purpose.toLocaleLowerCase();
-                                    const resubmitted = isExpenseResubmitted(exp);
-                                    return (
-                                      <tr
-                                        key={exp.id}
-                                        className={`${adminTableRowClass}${
-                                          resubmitted ? ' bg-warning/10' : ''
-                                        }`}
-                                      >
-                                        <td className={adminTableCellClass}>{formatUkDate(exp.expense_date)}</td>
-                                        <td className={adminTableCellClass}>
-                                          <div className="font-medium text-foreground">{purpose}</div>
-                                          {approvalNote ? (
-                                            <div className="mt-0.5 line-clamp-2 text-xs text-secondary">
-                                              {t('admin.expApprovalNoteLabel')}: {approvalNote}
-                                            </div>
-                                          ) : null}
-                                          {showOpeningNote ? (
-                                            <div className="mt-0.5 line-clamp-2 text-xs text-muted">{openingNote}</div>
-                                          ) : null}
-                                          {photos.length > 0 ? (
-                                            <div className="mt-1.5">
-                                              <ExpensePhotoStrip urls={photos} size="sm" />
-                                            </div>
-                                          ) : null}
-                                        </td>
-                                        <td className={adminTableCellClass}>
-                                          <StatusBadge
-                                            label={expenseOriginLabel(exp)}
-                                            tone="neutral"
-                                          />
-                                        </td>
-                                        <td className={adminTableCellClass}>
-                                          {renderExpenseCategoryCell(exp, published)}
-                                        </td>
-                                        <td className={`${adminTableCellClass} tabular-nums font-medium`}>
-                                          {money(exp.amount)}
-                                        </td>
-                                        <td className={adminTableCellClass}>
-                                          <div className="flex flex-wrap gap-1">
-                                            <StatusBadge
-                                              label={
-                                                resubmitted
-                                                  ? t('admin.expStatusResubmitted')
-                                                  : labelExpenseStatus(published, t, exp.status)
-                                              }
-                                              tone={
-                                                isExpenseReturned(exp)
-                                                  ? 'danger'
-                                                  : published
-                                                    ? 'info'
-                                                    : 'warning'
-                                              }
-                                            />
-                                            {needsArticle ? (
-                                              <StatusBadge
-                                                label={t('admin.expBudgetCategoryNeedsAssign')}
-                                                tone="warning"
-                                              />
-                                            ) : null}
-                                            {needsReceipt ? (
-                                              <StatusBadge
-                                                label={t('admin.expReceiptMissing')}
-                                                tone="warning"
-                                              />
-                                            ) : null}
-                                            {exp.review_note && isExpenseReturned(exp) ? (
-                                              <div className="mt-1 line-clamp-2 text-xs text-danger">
-                                                {exp.review_note}
-                                              </div>
-                                            ) : null}
-                                          </div>
-                                        </td>
-                                        <td className={adminTableCellClass}>
-                                          <button
-                                            type="button"
-                                            onClick={() => setExpenseDetailId(exp.id)}
-                                            className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-accent hover:bg-hover"
-                                          >
-                                            {t('admin.expDetails')}
-                                          </button>
-                                        </td>
-                                        <td className={adminTableCellClass}>
-                                          <div className="flex flex-wrap items-center justify-end gap-1">
-                                            {!published && canApproveUkExpenses(staffRole) ? (
-                                              <>
-                                                <button
-                                                  type="button"
-                                                  onClick={() => openApproveExpenseNote(exp)}
-                                                  className="rounded-full bg-accent-bg px-3 py-1 text-xs text-accent"
-                                                >
-                                                  {t('admin.expPublish')}
-                                                </button>
-                                                {!isExpenseReturned(exp) ? (
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => openReturnExpenseNote(exp)}
-                                                    className="rounded-full bg-warning-bg px-3 py-1 text-xs text-warning"
-                                                  >
-                                                    {t('admin.expReturn')}
-                                                  </button>
-                                                ) : null}
-                                              </>
-                                            ) : null}
-                                            {!published || canApproveUkExpenses(staffRole) ? (
-                                              <button
-                                                type="button"
-                                                onClick={() => startEditExpense(exp)}
-                                                title={t('common.edit')}
-                                                aria-label={t('common.edit')}
-                                                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-secondary hover:bg-hover"
-                                              >
-                                                <Pencil className="h-3.5 w-3.5" aria-hidden strokeWidth={2} />
-                                              </button>
-                                            ) : null}
-                                            {canManageCriticalAccess ? (
-                                              <button
-                                                type="button"
-                                                onClick={() => handleDeleteExpense(exp.id)}
-                                                title={t('common.delete')}
-                                                aria-label={t('common.delete')}
-                                                className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-danger-bg text-danger hover:opacity-90"
-                                              >
-                                                <Trash2 className="h-3.5 w-3.5" aria-hidden strokeWidth={2} />
-                                              </button>
-                                            ) : null}
-                                          </div>
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
-                                </tbody>
-                              </table>
-                            </div>
-                          </div>
-                          <div className="space-y-2 md:hidden">
-                            {items.map((exp) => {
-                              const published = isExpensePublished(exp);
-                              const opening = isOpeningExpense(exp);
-                              const photos = expensePhotoUrls(exp);
-                              const needsReceipt =
-                                operationalExpenseRequiresSupportingFile(exp) && photos.length === 0;
-                              const needsArticle =
-                                showBudget &&
-                                !published &&
-                                expenseNeedsAdminArticleAssignment(exp, budgetCategories);
-                              const purpose = exp.title?.trim() || t('admin.expUntitled');
-                              const openingNote = String(exp.opening_notes ?? '').trim();
-                              const approvalNote = String(exp.approval_note ?? '').trim();
-                              const showOpeningNote =
-                                !opening &&
-                                Boolean(openingNote) &&
-                                openingNote.toLocaleLowerCase() !== purpose.toLocaleLowerCase();
-                              const resubmitted = isExpenseResubmitted(exp);
-                              return (
-                                <div
-                                  key={exp.id}
-                                  className={`rounded-xl border p-3 ${
-                                    resubmitted
-                                      ? 'border-warning/40 bg-warning/10'
-                                      : 'border-border bg-surface-secondary/40'
-                                  }`}
-                                >
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div className="min-w-0">
-                                      <div className="text-sm font-medium text-foreground">{purpose}</div>
-                                      {approvalNote ? (
-                                        <div className="mt-0.5 line-clamp-2 text-xs text-secondary">
-                                          {t('admin.expApprovalNoteLabel')}: {approvalNote}
-                                        </div>
-                                      ) : null}
-                                      {showOpeningNote ? (
-                                        <div className="mt-0.5 line-clamp-2 text-xs text-muted">{openingNote}</div>
-                                      ) : null}
-                                      <div className="mt-1 text-xs text-muted">
-                                        {formatUkDate(exp.expense_date)}
-                                      </div>
-                                    </div>
-                                    <div className="shrink-0 text-sm font-semibold tabular-nums">
-                                      {money(exp.amount)}
-                                    </div>
-                                  </div>
-                                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                                    <StatusBadge
-                                      label={expenseOriginLabel(exp)}
-                                      tone="neutral"
-                                    />
-                                    <StatusBadge
-                                      label={
-                                        resubmitted
-                                          ? t('admin.expStatusResubmitted')
-                                          : labelExpenseStatus(published, t, exp.status)
-                                      }
-                                      tone={
-                                        isExpenseReturned(exp)
-                                          ? 'danger'
-                                          : published
-                                            ? 'info'
-                                            : 'warning'
-                                      }
-                                    />
-                                    {needsArticle ? (
-                                      <StatusBadge
-                                        label={t('admin.expBudgetCategoryNeedsAssign')}
-                                        tone="warning"
-                                      />
-                                    ) : null}
-                                    {needsReceipt ? (
-                                      <StatusBadge
-                                        label={t('admin.expReceiptMissing')}
-                                        tone="warning"
-                                      />
-                                    ) : null}
-                                    <button
-                                      type="button"
-                                      onClick={() => setExpenseDetailId(exp.id)}
-                                      className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-medium text-accent"
-                                    >
-                                      {t('admin.expDetails')}
-                                    </button>
-                                    {!published && canApproveUkExpenses(staffRole) ? (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={() => openApproveExpenseNote(exp)}
-                                          className="text-xs text-accent"
-                                        >
-                                          {t('admin.expPublish')}
-                                        </button>
-                                        {!isExpenseReturned(exp) ? (
-                                          <button
-                                            type="button"
-                                            onClick={() => openReturnExpenseNote(exp)}
-                                            className="text-xs text-warning"
-                                          >
-                                            {t('admin.expReturn')}
-                                          </button>
-                                        ) : null}
-                                      </>
-                                    ) : null}
-                                    {!published || canApproveUkExpenses(staffRole) ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => startEditExpense(exp)}
-                                        aria-label={t('common.edit')}
-                                        className="text-xs text-secondary"
-                                      >
-                                        <Pencil className="inline h-3.5 w-3.5" aria-hidden />
-                                      </button>
-                                    ) : null}
-                                    {canManageCriticalAccess ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleDeleteExpense(exp.id)}
-                                        aria-label={t('common.delete')}
-                                        className="text-xs text-danger"
-                                      >
-                                        <Trash2 className="inline h-3.5 w-3.5" aria-hidden />
-                                      </button>
-                                    ) : null}
-                                  </div>
-                                  {showBudget ? (
-                                    <div className="mt-2">{renderExpenseCategoryCell(exp, published)}</div>
-                                  ) : null}
-                                  {photos.length > 0 ? (
-                                    <div className="mt-2">
-                                      <ExpensePhotoStrip urls={photos} size="sm" />
-                                    </div>
-                                  ) : null}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            </AdminCard>
-
-            {(() => {
-              const detail =
-                expenseDetailId != null
-                  ? ukExpenses.find((e) => e.id === expenseDetailId) ?? null
-                  : null;
-              if (!detail) return null;
-              const published = isExpensePublished(detail);
-              const opening = isOpeningExpense(detail);
-              const photos = expensePhotoUrls(detail);
-              const purpose = detail.title?.trim() || t('admin.expUntitled');
-              const description = String(detail.description ?? '').trim();
-              const approvalNote = String(detail.approval_note ?? '').trim();
-              const reviewNote = String(detail.review_note ?? '').trim();
-              const openingNote = String(detail.opening_notes ?? '').trim();
-              const resubmitted = isExpenseResubmitted(detail);
-              const objectLabel = detail.common_area
-                ? t('admin.invLocKind_common_area')
-                : detail.property_id != null
-                  ? formatPropertyIdentityFromList(properties, detail.property_id, t)
-                  : '—';
-              const cat = detail.budget_category_id
-                ? budgetCategories.find((c) => c.id === detail.budget_category_id) ?? null
-                : null;
-              return (
-                <AdminModal
-                  open
-                  size="lg"
-                  title={purpose}
-                  titleMeta={
-                    <span className="text-xs text-muted">
-                      {formatUkDate(detail.expense_date)} · {money(detail.amount)}
-                    </span>
-                  }
-                  closeLabel={t('common.close')}
-                  onClose={() => setExpenseDetailId(null)}
-                  onRequestClose={() => setExpenseDetailId(null)}
-                  footer={
-                    <div className="flex flex-wrap justify-end gap-2">
-                      <AdminSecondaryButton type="button" onClick={() => setExpenseDetailId(null)}>
-                        {t('common.close')}
-                      </AdminSecondaryButton>
-                      {!published && canApproveUkExpenses(staffRole) ? (
-                        <>
-                          {!isExpenseReturned(detail) ? (
-                            <AdminSecondaryButton
-                              type="button"
-                              onClick={() => {
-                                setExpenseDetailId(null);
-                                openReturnExpenseNote(detail);
-                              }}
-                            >
-                              {t('admin.expReturn')}
-                            </AdminSecondaryButton>
-                          ) : null}
-                          <AdminPrimaryButton
-                            type="button"
-                            onClick={() => {
-                              setExpenseDetailId(null);
-                              openApproveExpenseNote(detail);
-                            }}
-                          >
-                            {t('admin.expPublish')}
-                          </AdminPrimaryButton>
-                        </>
-                      ) : null}
-                    </div>
-                  }
-                >
-                  <div className="space-y-4 text-sm">
-                    <div className="flex flex-wrap gap-1.5">
-                      <StatusBadge
-                        label={
-                          resubmitted
-                            ? t('admin.expStatusResubmitted')
-                            : labelExpenseStatus(published, t, detail.status)
-                        }
-                        tone={
-                          isExpenseReturned(detail)
-                            ? 'danger'
-                            : published
-                              ? 'info'
-                              : 'warning'
-                        }
-                      />
-                      <StatusBadge
-                        label={
-                          opening
-                            ? t('admin.expOriginOpening')
-                            : isClientExpenseCategory(cat)
-                              ? t('admin.expOriginClient')
-                              : isComplexBudgetUkExpense(detail, budgetCategories)
-                                ? t('admin.expOriginComplex')
-                                : t('admin.expOriginOperational')
-                        }
-                        tone="neutral"
-                      />
-                      {opening ? (
-                        <StatusBadge label={t('admin.expOpeningBadgeHint')} tone="neutral" />
-                      ) : null}
-                    </div>
-                    <dl className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <dt className="text-xs text-muted">{t('admin.expAuthor')}</dt>
-                        <dd className="mt-0.5 text-foreground">
-                          {detail.created_by || t('common.uk')}
-                          {detail.created_as_role
-                            ? ` · ${labelStaffRole(detail.created_as_role, t)}`
-                            : ''}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-muted">{t('admin.expObject')}</dt>
-                        <dd className="mt-0.5 text-foreground">{objectLabel}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-muted">{t('admin.expBudgetCategory')}</dt>
-                        <dd className="mt-0.5 text-foreground">
-                          {cat ? categoryLabel(cat, locale) : t('admin.expBudgetCategoryNone')}
-                        </dd>
-                      </div>
-                      {detail.approved_by ? (
-                        <div className="sm:col-span-2">
-                          <dt className="text-xs text-muted">
-                            {t('admin.expApprovedBy', { name: detail.approved_by })}
-                          </dt>
-                          {detail.approved_at ? (
-                            <dd className="mt-0.5 text-secondary">
-                              {formatOwnerDateTime(detail.approved_at, locale)}
-                            </dd>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </dl>
-                    <div>
-                      <p className="text-xs text-muted">{t('admin.expDescriptionLabel')}</p>
-                      <p className="mt-1 whitespace-pre-wrap text-foreground">
-                        {description || t('admin.expNoDescription')}
-                      </p>
-                    </div>
-                    {approvalNote ? (
-                      <div>
-                        <p className="text-xs text-muted">{t('admin.expApprovalNoteLabel')}</p>
-                        <p className="mt-1 whitespace-pre-wrap text-foreground">{approvalNote}</p>
-                      </div>
-                    ) : null}
-                    {reviewNote ? (
-                      <div>
-                        <p className="text-xs text-muted">{t('admin.expReturnNote')}</p>
-                        <p className="mt-1 whitespace-pre-wrap text-danger">{reviewNote}</p>
-                      </div>
-                    ) : null}
-                    {openingNote &&
-                    openingNote.toLocaleLowerCase() !== purpose.toLocaleLowerCase() ? (
-                      <div>
-                        <p className="text-xs text-muted">{t('admin.expOriginOpening')}</p>
-                        <p className="mt-1 whitespace-pre-wrap text-secondary">{openingNote}</p>
-                      </div>
-                    ) : null}
-                    <div>
-                      <p className="text-xs text-muted">{t('admin.expReceiptFiles')}</p>
-                      {photos.length > 0 ? (
-                        <div className="mt-2">
-                          <ExpensePhotoStrip urls={photos} size="md" />
-                        </div>
-                      ) : (
-                        <p className="mt-1 text-secondary">{t('admin.expReceiptMissing')}</p>
-                      )}
-                    </div>
-                  </div>
-                </AdminModal>
-              );
-            })()}
-
-            <AdminModal
-              open={expenseNoteModal != null}
-              size="md"
-              title={
-                expenseNoteModal?.kind === 'approve'
-                  ? t('admin.expApprovalNoteLabel')
-                  : t('admin.expReturn')
-              }
-              closeLabel={t('common.close')}
-              onClose={() => {
-                if (expenseNoteModal?.busy) return;
-                setExpenseNoteModal(null);
-              }}
-              onRequestClose={() => {
-                if (expenseNoteModal?.busy) return;
-                setExpenseNoteModal(null);
-              }}
-              footer={
-                <div className="flex flex-wrap justify-end gap-2">
-                  <AdminSecondaryButton
-                    type="button"
-                    disabled={Boolean(expenseNoteModal?.busy)}
-                    onClick={() => setExpenseNoteModal(null)}
-                  >
-                    {t('common.cancel')}
-                  </AdminSecondaryButton>
-                  <AdminPrimaryButton
-                    type="button"
-                    disabled={Boolean(expenseNoteModal?.busy)}
-                    onClick={() => void submitExpenseNoteModal()}
-                  >
-                    {expenseNoteModal?.busy
-                      ? t('common.saving')
-                      : expenseNoteModal?.kind === 'approve'
-                        ? t('admin.publish')
-                        : t('admin.expReturn')}
-                  </AdminPrimaryButton>
-                </div>
-              }
-            >
-              <label className="grid gap-1 text-sm text-secondary">
-                {expenseNoteModal?.kind === 'approve'
-                  ? t('admin.expApprovalNotePrompt')
-                  : t('admin.expReturnNote')}
-                <textarea
-                  className={adminFieldClass}
-                  rows={4}
-                  value={expenseNoteModal?.note ?? ''}
-                  disabled={Boolean(expenseNoteModal?.busy)}
-                  autoFocus
-                  onChange={(e) =>
-                    setExpenseNoteModal((prev) =>
-                      prev ? { ...prev, note: e.target.value } : prev,
-                    )
-                  }
-                />
-              </label>
-            </AdminModal>
-          </div>
+          <AdminUkExpensesWorkplace
+            ukExpenses={ukExpenses}
+            expensesByYear={expensesByYear}
+            expenseYears={expenseYears}
+            currentCalendarYear={currentCalendarYear}
+            budgetCategories={budgetCategories}
+            properties={properties}
+            staffRole={staffRole}
+            canManageCriticalAccess={canManageCriticalAccess}
+            showBudget={showBudget}
+            expenseYearFilter={expenseYearFilter}
+            expenseStatusFilter={expenseStatusFilter}
+            expenseOriginFilter={expenseOriginFilter}
+            expenseCategoryFilter={expenseCategoryFilter}
+            onYearFilter={setExpenseYearFilter}
+            onStatusFilter={setExpenseStatusFilter}
+            onOriginFilter={setExpenseOriginFilter}
+            onCategoryFilter={setExpenseCategoryFilter}
+            onResetFilters={() => {
+              setExpenseYearFilter(currentCalendarYear);
+              setExpenseStatusFilter('all');
+              setExpenseOriginFilter('all');
+              setExpenseCategoryFilter('all');
+            }}
+            expenseDetailId={expenseDetailId}
+            onOpenDetail={(id) => {
+              setShowExpenseForm(false);
+              setEditingExpense(null);
+              setExpenseDetailId(id);
+            }}
+            onCloseDetail={() => setExpenseDetailId(null)}
+            showExpenseForm={showExpenseForm}
+            editingExpense={editingExpense}
+            expenseForm={expenseForm}
+            setExpenseForm={setExpenseForm}
+            expensePhotoFiles={expensePhotoFiles}
+            setExpensePhotoFiles={setExpensePhotoFiles}
+            expenseExistingUrls={expenseExistingUrls}
+            setExpenseExistingUrls={setExpenseExistingUrls}
+            expenseCategorySavingId={expenseCategorySavingId}
+            onStartNew={startNewExpense}
+            onStartEdit={startEditExpense}
+            onCancelForm={() => {
+              setShowExpenseForm(false);
+              setEditingExpense(null);
+              setExpensePhotoFiles([]);
+              setExpenseExistingUrls([]);
+              setExpenseForm({
+                expense_date: new Date().toISOString().slice(0, 10),
+                amount: '',
+                title: '',
+                description: '',
+                created_by: 'УК',
+                budget_category_id: '',
+              });
+            }}
+            onSaveExpense={(e) => void handleSaveExpense(e)}
+            onAssignCategory={(expId, categoryId) => void assignExpenseBudgetCategory(expId, categoryId)}
+            onApprove={(exp) => {
+              setExpenseDetailId(null);
+              openApproveExpenseNote(exp);
+            }}
+            onReturn={(exp) => {
+              setExpenseDetailId(null);
+              openReturnExpenseNote(exp);
+            }}
+            onDelete={(id) => handleDeleteExpense(id)}
+            expenseNoteModal={expenseNoteModal}
+            onNoteModalClose={() => setExpenseNoteModal(null)}
+            onNoteModalNote={(note) =>
+              setExpenseNoteModal((prev) => (prev ? { ...prev, note } : prev))
+            }
+            onNoteModalSubmit={() => void submitExpenseNoteModal()}
+          />
         );
       }
 
@@ -9967,6 +9110,7 @@ function AdminPortal() {
           <AdminAnnouncements
             supabase={supabase}
             announcements={announcements}
+            readStats={announcementReadStats}
             canManage={canManageCriticalAccess}
             createNonce={annCreateNonce}
             onChanged={loadAll}

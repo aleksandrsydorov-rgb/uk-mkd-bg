@@ -171,6 +171,12 @@ export type BudgetYear = {
   adopted_at: string | null;
   closed_at: string | null;
   created_at?: string;
+  /** Signed remainder stamped when this year was closed. */
+  closing_result_eur?: number | null;
+  carryover_applied_to_year_id?: string | null;
+  /** Signed carryover from prior closed year (+ savings / − overspend). */
+  carryover_from_prior_eur?: number | null;
+  carryover_from_year_id?: string | null;
 };
 
 export type BudgetLineRow = {

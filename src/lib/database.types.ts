@@ -20,6 +20,8 @@ export interface Database {
           attachment_name: string | null;
           attachment_mime: string | null;
           attachment_size: number | null;
+          guest_visible: boolean;
+          archived_at: string | null;
         };
         Insert: {
           id?: number;
@@ -31,6 +33,8 @@ export interface Database {
           attachment_name?: string | null;
           attachment_mime?: string | null;
           attachment_size?: number | null;
+          guest_visible?: boolean;
+          archived_at?: string | null;
         };
         Update: {
           id?: number;
@@ -42,8 +46,36 @@ export interface Database {
           attachment_name?: string | null;
           attachment_mime?: string | null;
           attachment_size?: number | null;
+          guest_visible?: boolean;
+          archived_at?: string | null;
         };
         Relationships: [];
+      };
+      announcement_reads: {
+        Row: {
+          announcement_id: number;
+          user_id: string;
+          read_at: string;
+        };
+        Insert: {
+          announcement_id: number;
+          user_id: string;
+          read_at?: string;
+        };
+        Update: {
+          announcement_id?: number;
+          user_id?: string;
+          read_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'announcement_reads_announcement_id_fkey';
+            columns: ['announcement_id'];
+            isOneToOne: false;
+            referencedRelation: 'announcements';
+            referencedColumns: ['id'];
+          },
+        ];
       };
       apartment_guests: {
         Row: {
@@ -1412,6 +1444,10 @@ export interface Database {
           created_by_email: string | null;
           created_at: string;
           updated_at: string;
+          closing_result_eur: number | null;
+          carryover_applied_to_year_id: string | null;
+          carryover_from_prior_eur: number;
+          carryover_from_year_id: string | null;
         };
         Insert: {
           id?: string;
@@ -1426,6 +1462,10 @@ export interface Database {
           created_by_email?: string | null;
           created_at?: string;
           updated_at?: string;
+          closing_result_eur?: number | null;
+          carryover_applied_to_year_id?: string | null;
+          carryover_from_prior_eur?: number;
+          carryover_from_year_id?: string | null;
         };
         Update: {
           id?: string;
@@ -1440,6 +1480,10 @@ export interface Database {
           created_by_email?: string | null;
           created_at?: string;
           updated_at?: string;
+          closing_result_eur?: number | null;
+          carryover_applied_to_year_id?: string | null;
+          carryover_from_prior_eur?: number;
+          carryover_from_year_id?: string | null;
         };
         Relationships: [];
       };
@@ -6611,6 +6655,29 @@ export interface Database {
         Args: { p_property_id: number };
         Returns: number;
       };
+      owner_mark_announcement_read: {
+        Args: { p_announcement_id: number };
+        Returns: undefined;
+      };
+      owner_list_my_announcement_reads: {
+        Args: Record<string, never>;
+        Returns: {
+          announcement_id: number;
+          read_at: string;
+        }[];
+      };
+      admin_set_announcement_archived: {
+        Args: { p_announcement_id: number; p_archived: boolean };
+        Returns: Database['public']['Tables']['announcements']['Row'];
+      };
+      admin_announcement_read_stats: {
+        Args: Record<string, never>;
+        Returns: {
+          announcement_id: number;
+          read_count: number;
+          audience_count: number;
+        }[];
+      };
       admin_list_cleaning_orders: {
         Args: { p_limit?: number };
         Returns: {
@@ -6703,6 +6770,29 @@ export interface Database {
           p_note?: string | null;
         };
         Returns: Database['public']['Tables']['budget_lines']['Row'];
+      };
+      admin_delete_budget_line: {
+        Args: {
+          p_year_id: string;
+          p_category_id: string;
+        };
+        Returns: undefined;
+      };
+      admin_create_budget_category_line: {
+        Args: {
+          p_year_id: string;
+          p_name: string;
+          p_planned_amount_eur?: number;
+          p_note?: string | null;
+        };
+        Returns: Database['public']['Tables']['budget_lines']['Row'];
+      };
+      admin_rename_budget_category: {
+        Args: {
+          p_category_id: string;
+          p_name: string;
+        };
+        Returns: Database['public']['Tables']['budget_categories']['Row'];
       };
       admin_set_budget_year_status: {
         Args: {

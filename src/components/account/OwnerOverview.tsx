@@ -66,6 +66,7 @@ export function OwnerOverview({
   pollVotes,
   votingParty = null,
   announcements = [],
+  announcementReadIds,
   openRequestsCount,
   unreadChatCount,
   electricMeter,
@@ -107,6 +108,7 @@ export function OwnerOverview({
   /** Current owner's party on this apartment — shared ownership ballots are per party. */
   votingParty?: OwnerPollBallotParty | null;
   announcements?: Announcement[];
+  announcementReadIds?: ReadonlySet<number>;
   openRequestsCount: number;
   unreadChatCount: number;
   electricLastDay?: number | null;
@@ -323,10 +325,18 @@ export function OwnerOverview({
   }, [activePolls, pollVotes, property.id, votingParty]);
 
   const recentAnnouncements = useMemo(() => {
-    return [...announcements]
-      .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
-      .slice(0, 3);
-  }, [announcements]);
+    const sorted = [...announcements].sort((a, b) =>
+      String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')),
+    );
+    if (!announcementReadIds) return sorted.slice(0, 3);
+    const unread = sorted.filter((a) => !announcementReadIds.has(a.id));
+    return (unread.length > 0 ? unread : sorted).slice(0, 3);
+  }, [announcements, announcementReadIds]);
+
+  const unreadAnnouncementCount = useMemo(() => {
+    if (!announcementReadIds) return 0;
+    return announcements.reduce((n, a) => (announcementReadIds.has(a.id) ? n : n + 1), 0);
+  }, [announcements, announcementReadIds]);
 
   // Debt amounts live only in finance cards (once). Attention = actionable items.
   const attention: Array<{ key: string; title: string; detail: string; onClick: () => void }> = [];
@@ -597,13 +607,20 @@ export function OwnerOverview({
             {recentAnnouncements.length === 0 ? (
               <p className="mt-2 text-sm text-secondary">{t('account.noNewAnnouncements')}</p>
             ) : (
-              <ul className="mt-2 space-y-1.5">
-                {recentAnnouncements.map((a) => (
-                  <li key={a.id} className="truncate text-sm text-foreground">
-                    {a.title}
-                  </li>
-                ))}
-              </ul>
+              <>
+                {unreadAnnouncementCount > 0 ? (
+                  <p className="mt-1 text-xs font-medium text-accent">
+                    {t('account.annUnreadCount', { n: String(unreadAnnouncementCount) })}
+                  </p>
+                ) : null}
+                <ul className="mt-2 space-y-1.5">
+                  {recentAnnouncements.map((a) => (
+                    <li key={a.id} className="truncate text-sm text-foreground">
+                      {a.title}
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </button>
         ) : null}

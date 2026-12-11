@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { Plus } from 'lucide-react';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
 import { labelCategory, labelStaffRole } from '@/i18n/labels';
@@ -439,10 +440,11 @@ export function AdminWorkOrders({
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
 
       <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <p className="max-w-2xl text-sm text-secondary">{t('admin.workOrdersLead')}</p>
-          <AdminPrimaryButton
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <button
             type="button"
+            title={t('admin.woNewHint')}
+            aria-label={t('admin.woNew')}
             onClick={() => {
               setSourceCtx(null);
               setShowForm(true);
@@ -455,9 +457,10 @@ export function AdminWorkOrders({
                 location_description: '',
               }));
             }}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-white shadow-sm hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1"
           >
-            + {t('admin.woNew')}
-          </AdminPrimaryButton>
+            <Plus className="h-4 w-4" aria-hidden strokeWidth={2.25} />
+          </button>
         </div>
 
         {showForm ? (

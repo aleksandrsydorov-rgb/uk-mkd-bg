@@ -65,6 +65,8 @@ type AnnouncementRow = {
   attachment_name?: string | null;
   attachment_mime?: string | null;
 };
+
+type AnnouncementReadMap = ReadonlySet<number>;
 type ExpenseRow = {
   id: number;
   title: string | null;
@@ -112,6 +114,8 @@ export function OwnerManagement({
   requests,
   requestWorkFinance = null,
   announcements,
+  announcementReadIds,
+  onMarkAnnouncementRead,
   expenseYears,
   expensesByYear,
   expenseYear,
@@ -140,6 +144,8 @@ export function OwnerManagement({
   /** Labor cost + WO expenses for owner request cards (from owner_list_request_work_finance). */
   requestWorkFinance?: Map<number, RequestWorkFinance> | null;
   announcements: AnnouncementRow[];
+  announcementReadIds?: AnnouncementReadMap;
+  onMarkAnnouncementRead?: (id: number) => void | Promise<void>;
   expenseYears: number[];
   expensesByYear: Map<number, { items: ExpenseRow[]; total: number }>;
   expenseYear: number;
@@ -238,6 +244,17 @@ export function OwnerManagement({
     return buckets;
   }, [announcements, t]);
 
+  const unreadAnnCount = useMemo(() => {
+    if (!announcementReadIds) return 0;
+    return announcements.reduce((n, a) => (announcementReadIds.has(a.id) ? n : n + 1), 0);
+  }, [announcements, announcementReadIds]);
+
+  async function markAnnRead(id: number) {
+    if (!onMarkAnnouncementRead) return;
+    if (announcementReadIds?.has(id)) return;
+    await onMarkAnnouncementRead(id);
+  }
+
   const tabs: Array<{ id: ManagementTab; label: string; count?: number }> = expensesOnly
     ? []
     : [
@@ -245,7 +262,13 @@ export function OwnerManagement({
           ? [{ id: 'заявки' as const, label: t('account.requests'), count: activeReqs.length || undefined }]
           : []),
         ...(announcementsEnabled
-          ? [{ id: 'объявления' as const, label: t('account.announcements'), count: announcements.length || undefined }]
+          ? [
+              {
+                id: 'объявления' as const,
+                label: t('account.announcements'),
+                count: unreadAnnCount || undefined,
+              },
+            ]
           : []),
         ...(expensesEnabled ? [{ id: 'расходы' as const, label: t('account.mgmtTabExpenses') }] : []),
         ...(chatEnabled
@@ -441,9 +464,23 @@ export function OwnerManagement({
                   const open = openAnn === a.id;
                   const body = a.body?.trim() ?? '';
                   const long = body.length > 180;
+                  const isRead = announcementReadIds?.has(a.id) ?? false;
                   return (
                     <CompactCard key={a.id}>
-                      <p className="font-medium text-foreground">{a.title}</p>
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="font-medium text-foreground">{a.title}</p>
+                        {announcementReadIds ? (
+                          <span
+                            className={
+                              isRead
+                                ? 'shrink-0 text-[11px] font-medium text-muted'
+                                : 'shrink-0 rounded-md bg-accent-bg px-1.5 py-0.5 text-[11px] font-medium text-accent'
+                            }
+                          >
+                            {isRead ? t('account.annReadDone') : t('account.annUnread')}
+                          </span>
+                        ) : null}
+                      </div>
                       <p className={`mt-1 text-sm text-secondary whitespace-pre-wrap ${open || !long ? '' : 'line-clamp-3'}`}>
                         {body}
                       </p>
@@ -451,13 +488,24 @@ export function OwnerManagement({
                       {a.attachment_path ? (
                         <OwnerAnnouncementAttachment row={a} t={t} />
                       ) : null}
-                      {long ? (
-                        <div className="mt-2">
-                          <TextLinkButton onClick={() => setOpenAnn(open ? null : a.id)}>
+                      <div className="mt-2 flex flex-wrap items-center gap-3">
+                        {long ? (
+                          <TextLinkButton
+                            onClick={() => {
+                              const next = open ? null : a.id;
+                              setOpenAnn(next);
+                              if (next != null) void markAnnRead(a.id);
+                            }}
+                          >
                             {open ? t('common.close') : t('account.moreArrow')}
                           </TextLinkButton>
-                        </div>
-                      ) : null}
+                        ) : null}
+                        {onMarkAnnouncementRead && !isRead ? (
+                          <TextLinkButton onClick={() => void markAnnRead(a.id)}>
+                            {t('account.annMarkRead')}
+                          </TextLinkButton>
+                        ) : null}
+                      </div>
                     </CompactCard>
                   );
                 })}

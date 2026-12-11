@@ -291,6 +291,7 @@ function AccountPageInner() {
     () => new Map(),
   );
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [announcementReadIds, setAnnouncementReadIds] = useState<Set<number>>(() => new Set());
   const [ukExpenses, setUkExpenses] = useState<UkExpense[]>([]);
   const [supportRate, setSupportRate] = useState<number | null>(null);
   const [electricityMode, setElectricityMode] = useState<ElectricityMode>(DEFAULT_ELECTRICITY_MODE);
@@ -934,6 +935,24 @@ function AccountPageInner() {
           .order('created_at', { ascending: false });
         if (annErr) throw annErr;
         setAnnouncements(annData ?? []);
+
+        const { data: annReadData, error: annReadErr } = await supabase.rpc(
+          'owner_list_my_announcement_reads',
+        );
+        if (annReadErr) {
+          if (!isMissingRelation(annReadErr, 'owner_list_my_announcement_reads')) {
+            console.warn('owner_list_my_announcement_reads', annReadErr.message);
+          }
+          setAnnouncementReadIds(new Set());
+        } else {
+          setAnnouncementReadIds(
+            new Set(
+              ((annReadData as Array<{ announcement_id: number }> | null) ?? []).map(
+                (r) => r.announcement_id,
+              ),
+            ),
+          );
+        }
 
         const { data: expData, error: expErr } = await supabase
           .from('uk_expenses')
@@ -2620,6 +2639,31 @@ function AccountPageInner() {
     return uploadPrivateFile(supabase, REQUEST_PHOTOS_BUCKET, path, file);
   }
 
+  async function markAnnouncementRead(id: number) {
+    if (!Number.isFinite(id) || id <= 0) return;
+    if (announcementReadIds.has(id)) return;
+    setAnnouncementReadIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    const { error } = await supabase.rpc('owner_mark_announcement_read', {
+      p_announcement_id: id,
+    });
+    if (error) {
+      if (!isMissingRelation(error, 'owner_mark_announcement_read')) {
+        console.warn('owner_mark_announcement_read', error.message);
+      }
+      setAnnouncementReadIds((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  }
+
   async function handleCreateRequest(e: React.FormEvent) {
     e.preventDefault();
     if (!property || !devEmail) return;
@@ -3253,6 +3297,7 @@ function AccountPageInner() {
             pollVotes={pollVotes}
             votingParty={votingParty}
             announcements={announcements}
+            announcementReadIds={announcementReadIds}
             openRequestsCount={openRequestsCount}
             unreadChatCount={unreadChatCount}
             electricMeter={activeElMeter ?? null}
@@ -3630,6 +3675,8 @@ function AccountPageInner() {
                   requests={requests}
                   requestWorkFinance={requestWorkFinance}
                   announcements={announcements}
+                  announcementReadIds={announcementReadIds}
+                  onMarkAnnouncementRead={markAnnouncementRead}
                   expenseYears={expenseYears}
                   expensesByYear={expensesByYear}
                   expenseYear={expenseYearFilter}

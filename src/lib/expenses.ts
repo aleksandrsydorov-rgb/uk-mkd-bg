@@ -69,8 +69,11 @@ export const EXPENSE_RECEIPT_CAMERA_ACCEPT = 'image/*';
  */
 export function expenseReceiptServerErrorKey(
   message: string | null | undefined,
-): 'admin.expReceiptRequired' | null {
+): 'admin.expReceiptRequired' | 'admin.expReceiptAbsentConflict' | null {
   const msg = message ?? '';
+  if (msg.includes('uk_expenses: receipt absent conflicts with files')) {
+    return 'admin.expReceiptAbsentConflict';
+  }
   if (
     msg.includes('uk_expenses: receipt required')
     || msg.includes('uk_expenses: receipt unlink blocked')

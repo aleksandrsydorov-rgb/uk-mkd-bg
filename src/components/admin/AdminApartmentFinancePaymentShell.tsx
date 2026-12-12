@@ -164,9 +164,11 @@ export function AdminApartmentFinancePaymentShell({
 
   useEffect(() => {
     if (!open) return;
-    resetForm();
     let cancelled = false;
     void (async () => {
+      // Reset after paint/async tick so the effect body itself does not setState.
+      resetForm();
+      if (cancelled) return;
       if (isSupport) {
         const year = new Date().getFullYear();
         setBillingYear(year);

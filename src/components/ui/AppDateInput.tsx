@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type InputHTMLAttributes } from 'react';
+import { useState, type InputHTMLAttributes } from 'react';
 import { formatOwnerDateOrEmpty, parseOwnerDateToIso } from '@/lib/ownerFormat';
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'onChange'> & {
@@ -15,10 +15,12 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'onC
  */
 export function AppDateInput({ value, onChange, className, disabled, onBlur, ...rest }: Props) {
   const [text, setText] = useState(() => formatOwnerDateOrEmpty(value));
-
-  useEffect(() => {
+  const [valueSeen, setValueSeen] = useState(value);
+  // Sync display text when the ISO value changes from outside (React render-time adjust).
+  if (value !== valueSeen) {
+    setValueSeen(value);
     setText(formatOwnerDateOrEmpty(value));
-  }, [value]);
+  }
 
   function commit(raw: string) {
     const trimmed = raw.trim();

@@ -317,7 +317,59 @@ ${postcheckVersions.map((v) => `      ('${v}')`).join(',\n')}
   ) then
     raise exception 'POSTCHECK_FAIL missing first_run_stage_catalog.legal_documents';
   end if;
+${
+  versions.includes('20261130358100')
+    ? `
+  -- Budget 58100: no auto-seed zero lines remain on reserved seed codes;
+  -- non-zero / noted / adjusted lines are out of scope for this assert.
+  if exists (
+    select 1
+    from public.budget_lines as l
+    join public.budget_categories as c on c.id = l.category_id
+    where c.code in (
+      'maintenance','cleaning','security','repairs','utilities_common','management','other',
+      '1.10','svc_cctv','svc_guard_post','svc_hall_clean','svc_reserve','ops_reserve'
+    )
+      and coalesce(l.planned_amount_eur, 0) = 0
+      and nullif(btrim(coalesce(l.note, '')), '') is null
+      and not exists (
+        select 1 from public.budget_adjustments as a
+        where a.year_id = l.year_id and a.category_id = l.category_id
+      )
+  ) then
+    raise exception 'POSTCHECK_FAIL auto-seed zero budget_lines still present on seed codes';
+  end if;
 
+  if not exists (
+    select 1 from public.budget_categories where code = 'client_expense' and active is true
+  ) then
+    raise exception 'POSTCHECK_FAIL client_expense must remain active';
+  end if;
+
+  if not exists (
+    select 1 from public.budget_categories where code = 'complex_unassigned' and active is true
+  ) then
+    raise exception 'POSTCHECK_FAIL complex_unassigned must remain active';
+  end if;
+
+  -- admin_create_budget_year must not auto-seed catalog zero lines (probe via pg_get_functiondef).
+  if position(
+    'from public.budget_categories as c where c.active is true'
+    in pg_get_functiondef('public.admin_create_budget_year(integer, text)'::regprocedure)
+  ) > 0 then
+    raise exception 'POSTCHECK_FAIL admin_create_budget_year still seeds active categories';
+  end if;
+
+  -- Seed catalog rows must remain (import/first-run resolve by code); only unused zero lines go.
+  if (
+    select count(*) from public.budget_categories
+    where code in ('maintenance','cleaning','security','client_expense','complex_unassigned')
+  ) < 5 then
+    raise exception 'POSTCHECK_FAIL budget seed/placeholder categories missing';
+  end if;
+`
+    : ''
+}
   raise notice 'POSTCHECK_OK migration_count=% properties_active=%', v_migs, v_props;`,
   );
 

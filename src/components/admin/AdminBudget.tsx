@@ -13,6 +13,8 @@ import {
   categoryLabel,
   complexBudgetCategories,
   isBudgetOverspent,
+  isClientExpenseCategory,
+  isComplexUnassignedCategory,
   moneyEur,
   type BudgetAdjustment,
   type BudgetCategory,
@@ -267,12 +269,37 @@ export function AdminBudget({
 
   const staffNamesForAdj = adjStaffEmailsKey ? staffNameByEmail : {};
 
+  /** Catalog leftover picker: only previously imported/created articles not yet in this year. */
   const planCategories = useMemo(() => complexBudgetCategories(categories), [categories]);
 
   const availableAddCategories = useMemo(() => {
     const used = new Set(lines.map((l) => l.category_id));
     return planCategories.filter((c) => !used.has(c.id));
   }, [lines, planCategories]);
+
+  /** Adjustments attach only to articles present in this year's plan (incl. 0). */
+  const yearPlanCategories = useMemo(() => {
+    const byId = new Map(categories.map((c) => [c.id, c]));
+    const fromLines: BudgetCategory[] = [];
+    for (const line of lines) {
+      const cat = byId.get(line.category_id);
+      if (cat && !isClientExpenseCategory(cat) && !isComplexUnassignedCategory(cat)) {
+        fromLines.push(cat);
+      } else if (!cat) {
+        fromLines.push({
+          id: line.category_id,
+          code: line.category_code,
+          name_ru: line.category_name_ru,
+          name_en: '',
+          name_bg: '',
+          sort_order: 0,
+          active: true,
+          counts_in_complex_budget: true,
+        });
+      }
+    }
+    return fromLines;
+  }, [categories, lines]);
 
   const adjustmentGroups = useMemo(
     () =>
@@ -306,32 +333,15 @@ export function AdminBudget({
     [adjustments, categories, execution, locale, staffNamesForAdj, t],
   );
 
-  /** Execution lists catalog categories even without budget_lines; keep Lines tab in sync. */
-  const displayLines = useMemo((): BudgetLineRow[] => {
-    if (lines.length > 0) return lines;
-    if (!selectedYearId || execution.length === 0) return [];
-    return execution.map((row) => ({
-      id: `exec-${row.category_id}`,
-      year_id: selectedYearId,
-      category_id: String(row.category_id),
-      category_code: row.category_code,
-      category_name_ru: row.category_name_ru,
-      planned_amount_eur: Number(row.planned_amount_eur ?? 0),
-      note: null,
-    }));
-  }, [execution, lines, selectedYearId]);
+  /** Plan tab: only real budget_lines for the year (imported/created), including 0. */
+  const displayLines = useMemo((): BudgetLineRow[] => lines, [lines]);
 
-  useEffect(() => {
-    if (!adjCategoryId && planCategories.length > 0) {
-      setAdjCategoryId(planCategories[0].id);
-    } else if (
-      adjCategoryId &&
-      planCategories.length > 0 &&
-      !planCategories.some((c) => c.id === adjCategoryId)
-    ) {
-      setAdjCategoryId(planCategories[0].id);
+  const effectiveAdjCategoryId = useMemo(() => {
+    if (adjCategoryId && yearPlanCategories.some((c) => c.id === adjCategoryId)) {
+      return adjCategoryId;
     }
-  }, [adjCategoryId, planCategories]);
+    return yearPlanCategories[0]?.id ?? '';
+  }, [adjCategoryId, yearPlanCategories]);
 
   const effectiveAddCategoryId = useMemo(() => {
     if (addName.trim()) return addCategoryId;
@@ -650,7 +660,7 @@ export function AdminBudget({
   }
 
   async function createAdjustment() {
-    if (!selectedYearId || !adjCategoryId) return;
+    if (!selectedYearId || !effectiveAdjCategoryId) return;
     const extra = Number(adjExtraSpend);
     const credit = Number(adjCredit);
     const hasExtra = Number.isFinite(extra) && extra > 0;
@@ -672,7 +682,7 @@ export function AdminBudget({
     try {
       const { error: rpcErr } = await supabase.rpc('admin_create_budget_adjustment', {
         p_year_id: selectedYearId,
-        p_category_id: adjCategoryId,
+        p_category_id: effectiveAdjCategoryId,
         p_amount_eur: signedAmount,
         p_reason: adjReason.trim(),
       });
@@ -1275,10 +1285,10 @@ export function AdminBudget({
                     {t('admin.budgetCategory')}
                     <select
                       className={`${adminFieldClass} !w-full`}
-                      value={adjCategoryId}
+                      value={effectiveAdjCategoryId}
                       onChange={(e) => setAdjCategoryId(e.target.value)}
                     >
-                      {planCategories.map((c) => (
+                      {yearPlanCategories.map((c) => (
                         <option key={c.id} value={c.id}>
                           {categoryLabel(c, locale)}
                         </option>

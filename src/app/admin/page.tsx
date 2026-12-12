@@ -242,6 +242,7 @@ import { AdminBudget } from '@/components/admin/AdminBudget';
 import { AdminUkExpensesWorkplace } from '@/components/admin/AdminUkExpensesWorkplace';
 import { AdminPropertyBook } from '@/components/admin/AdminPropertyBook';
 import { AdminDocumentsDecisions } from '@/components/admin/AdminDocumentsDecisions';
+import { AdminBuildingDocumentation } from '@/components/admin/AdminBuildingDocumentation';
 import { AdminElectricity } from '@/components/admin/AdminElectricity';
 import { AdminElectricityMetersRegister } from '@/components/admin/AdminElectricityMetersRegister';
 import { ElectricityMeterBillingSubjectPanel } from '@/components/admin/ElectricityMeterBillingSubjectPanel';
@@ -7316,14 +7317,10 @@ function AdminPortal() {
           );
         }
         return (
-          <AdminDocumentsDecisions
+          <AdminBuildingDocumentation
             supabase={supabase}
-            properties={properties}
             staffRole={staffRole}
             staffActive={staffActive}
-            meetingsEnabled={false}
-            documentsEnabled={showBuildingDocuments}
-            mode="documents"
           />
         );
 
@@ -8348,13 +8345,12 @@ function AdminPortal() {
       case 'персонал':
         return (
           <div className="min-w-0 space-y-4">
-            <p className="text-sm text-secondary">{t('admin.staffLead')}</p>
             <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div
                   className="inline-flex rounded-lg border border-border bg-surface p-0.5"
                   role="tablist"
-                  aria-label={t('admin.staffLead')}
+                  aria-label={t('admin.staff')}
                 >
                   <button
                     type="button"
@@ -9943,9 +9939,18 @@ function AdminPortal() {
                 <p className="truncate text-xs font-bold tracking-[0.02em] text-foreground">
                   {complexBranding.complexName.trim() || (complexBranding.loading ? '…' : '—')}
                 </p>
-                <h1 className="truncate text-base font-semibold md:text-lg">
-                  {menuByKey.get(activeMenu)?.label}
-                </h1>
+                {activeMenu === 'документы' ? (
+                  <>
+                    <h1 className="sr-only">{menuByKey.get(activeMenu)?.label}</h1>
+                    <p className="mt-0.5 text-sm text-secondary md:text-[15px]">
+                      {t('docs.buildingDocsLead')}
+                    </p>
+                  </>
+                ) : (
+                  <h1 className="truncate text-base font-semibold md:text-lg">
+                    {menuByKey.get(activeMenu)?.label}
+                  </h1>
+                )}
               </div>
             )}
             <div className="flex shrink-0 items-center gap-2">

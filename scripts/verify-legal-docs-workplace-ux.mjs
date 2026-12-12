@@ -1,5 +1,5 @@
 /**
- * Verify Документы → Юридические документы workplace redesign on :3078.
+ * Verify Документы → Правила и документы workplace redesign on :3078.
  */
 import { chromium } from 'playwright';
 import fs from 'node:fs';
@@ -94,10 +94,10 @@ async function main() {
 
     const body = await page.evaluate(() => document.body.innerText);
     checks.hasShellTitle =
-      (await page.locator('h1').filter({ hasText: /Юридические документы|Legal documents|Правни/i }).count()) >=
+      (await page.locator('h1').filter({ hasText: /Правила и документы|Rules and documents|Правила и документи/i }).count()) >=
       1;
     checks.noDuplicatePageHeader =
-      (await page.locator('h2').filter({ hasText: /^Юридические документы$/i }).count()) === 0;
+      (await page.locator('h2').filter({ hasText: /^Правила и документы$/i }).count()) === 0;
     checks.hasEffectiveField =
       /Вступает в силу|Effective from|В сила от/i.test(body) &&
       (await page.locator('input[type="date"]').count()) > 0;

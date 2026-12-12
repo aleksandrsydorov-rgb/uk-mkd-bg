@@ -1112,7 +1112,8 @@ export function AdminInitialSetup({
     }
 
     // Already configured (first-run or prior activation): enable UX only.
-    if (row.status === 'complete') {
+    // Modules without initial setup (chat, documents, …) are also plain on/off.
+    if (row.status === 'complete' || row.requiresInitialSetup !== true) {
       setPendingEnableKey(null);
       await setBuildingEnabled(moduleKey, true);
       return;
@@ -3443,9 +3444,7 @@ export function AdminInitialSetup({
             </button>
           }
         />
-      ) : embedded ? null : (
-        <p className="text-sm text-secondary">{t('admin.moduleSetupLead')}</p>
-      )}
+      ) : null}
 
       {error ? (
         <div className="rounded-lg border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger">{error}</div>

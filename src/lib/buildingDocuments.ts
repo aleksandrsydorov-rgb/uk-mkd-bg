@@ -43,6 +43,31 @@ export type DocumentCategory =
 export type DocumentStatus = 'draft' | 'published' | 'archived';
 export type QuorumStage = 'initial' | 'after_one_hour' | 'next_day';
 
+/** Fixed workplace slots for admin «Документация здания» (stored as document title). */
+export const BUILDING_DOC_SLOTS = [
+  'commissioning_act16',
+  'tech_passport',
+  'energy_certificate',
+] as const;
+export type BuildingDocSlotKey = (typeof BUILDING_DOC_SLOTS)[number];
+
+export function isBuildingDocSlotKey(value: string | null | undefined): value is BuildingDocSlotKey {
+  return Boolean(value && (BUILDING_DOC_SLOTS as readonly string[]).includes(value));
+}
+
+export function labelBuildingDocSlot(
+  slot: BuildingDocSlotKey,
+  t: Translate,
+): { title: string; lead: string } {
+  if (slot === 'commissioning_act16') {
+    return { title: t('docs.slotCommissioning'), lead: t('docs.slotCommissioningLead') };
+  }
+  if (slot === 'tech_passport') {
+    return { title: t('docs.slotTechPassport'), lead: t('docs.slotTechPassportLead') };
+  }
+  return { title: t('docs.slotEnergyCert'), lead: t('docs.slotEnergyCertLead') };
+}
+
 export type GeneralMeeting = {
   id: string;
   title: string;

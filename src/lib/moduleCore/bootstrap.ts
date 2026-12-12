@@ -100,17 +100,12 @@ export function bootstrapModuleSetupAdapters(): void {
   registerModuleAdapter(capitalRepairOpeningAdapter);
   // INV-6: Inventory opening (empty / manual / XLSX / optional physical session).
   registerModuleAdapter(inventoryOpeningAdapter);
-  // No initial data required — may go DISABLED → READY.
+  // No initial data required — may go DISABLED → READY (UX on/off only).
   registerModuleAdapter(metadataAdapter('guest_mode', { requiresInitialSetup: false }));
   registerModuleAdapter(metadataAdapter('chat', { requiresInitialSetup: false }));
   registerModuleAdapter(metadataAdapter('requests', { requiresInitialSetup: false }));
   registerModuleAdapter(metadataAdapter('announcements', { requiresInitialSetup: false }));
-  registerModuleAdapter(
-    metadataAdapter('building_documents', {
-      requiresInitialSetup: true,
-      dependencies: [],
-    }),
-  );
+  registerModuleAdapter(metadataAdapter('building_documents', { requiresInitialSetup: false }));
   writeBootstrapped(true);
 }
 

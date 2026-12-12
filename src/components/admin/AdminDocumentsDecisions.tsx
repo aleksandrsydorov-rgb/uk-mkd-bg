@@ -1456,11 +1456,7 @@ export function AdminDocumentsDecisions({
     <div className={`min-w-0 ${meetingsWorkplaceList || documentsWorkplace ? 'space-y-4' : 'space-y-6'}`}>
       {meetingsWorkplaceList ? (
         <p className="text-sm text-secondary">{t('admin.meetingsLead')}</p>
-      ) : documentsWorkplace ? (
-        <p className="text-sm text-secondary">
-          {t(staffRole === 'инженер' ? 'admin.engineerDocumentsLead' : 'admin.documentsLead')}
-        </p>
-      ) : (
+      ) : documentsWorkplace ? null : (
         <AdminPageHeader
           title={pageTitle}
           secondary={pageLead}

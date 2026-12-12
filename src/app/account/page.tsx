@@ -149,14 +149,17 @@ import { ownerVisibleError } from '@/lib/ownerError';
 import { toUserFacingMessage } from '@/lib/userFacingError';
 import {
   isOwnerCommTab,
+  ownerDocsCabinetParam,
   ownerFacilityParam,
   ownerMgmtParam,
   ownerSectionParam,
   ownerUkWorkParam,
+  parseOwnerDocsCabinetTab,
   parseOwnerFacilityTab,
   parseOwnerNav,
   parseOwnerUkWorkTab,
   type OwnerCommTab,
+  type OwnerDocsCabinetTab,
   type OwnerFacilityTab,
   type OwnerUkWorkTab,
 } from '@/lib/ownerNav';
@@ -242,6 +245,7 @@ type MenuSection =
   | 'работа_ук'
   | 'счётчики'
   | 'документы'
+  | 'документация'
   | 'опросы'
   | 'настройки'
   | 'потвърждения';
@@ -352,11 +356,12 @@ function AccountPageInner() {
   /** Охрана / Уборка / Интернет — separate left-nav «Услуги». */
   const facilityServicesEnabled =
     securityEnabled || cleaningEnabled || internetEnabled;
-  /** Left-nav «Собрания» — meetings + decisions only (building docs live under Работа УК). */
+  /** Left-nav «Собрания» — meetings + decisions only. */
   const meetingsNavEnabled = generalMeetingEnabled && !guestContext;
-  const guestUkWorkEnabled = Boolean(
-    guestContext && buildingDocumentsEnabled && guestCanDocs,
+  const buildingDocsNavEnabled = Boolean(
+    buildingDocumentsEnabled && (!guestContext || guestCanDocs),
   );
+  const ukWorkNavEnabled = Boolean(!guestContext && budgetEnabled);
 
   const MENU_ITEMS: { key: MenuSection; label: string; icon: React.ReactNode }[] = useMemo(() => {
     // R1-UX: guest ≤4 · owner ≤7 top-level sections (Meetings excluded).
@@ -377,8 +382,8 @@ function AccountPageInner() {
         ...(securityEnabled && guestCanSecurity
           ? [{ key: 'услуги' as const, label: t('account.navFacilityServices'), icon: navSectionIcon('услуги') }]
           : []),
-        ...(guestUkWorkEnabled
-          ? [{ key: 'работа_ук' as const, label: t('account.navUkWork'), icon: navSectionIcon('работа_ук') }]
+        ...(buildingDocsNavEnabled
+          ? [{ key: 'потвърждения' as const, label: t('account.navDocuments'), icon: navSectionIcon('документы') }]
           : []),
         { key: 'настройки' as const, label: t('account.navSettings'), icon: navSectionIcon('настройки') },
       ];
@@ -398,15 +403,13 @@ function AccountPageInner() {
       ...(facilityServicesEnabled
         ? [{ key: 'услуги' as const, label: t('account.navFacilityServices'), icon: navSectionIcon('услуги') }]
         : []),
-      {
-        key: 'работа_ук' as const,
-        label: t('account.navUkWork'),
-        icon: navSectionIcon('работа_ук'),
-      },
+      ...(ukWorkNavEnabled
+        ? [{ key: 'работа_ук' as const, label: t('account.navUkWork'), icon: navSectionIcon('работа_ук') }]
+        : []),
       ...(meetingsNavEnabled
         ? [{ key: 'документы' as const, label: t('account.navMeetings'), icon: navSectionIcon('документы') }]
         : []),
-      { key: 'потвърждения' as const, label: t('legal.cabinetSection'), icon: navSectionIcon('документы') },
+      { key: 'потвърждения' as const, label: t('account.navDocuments'), icon: navSectionIcon('документы') },
       { key: 'настройки' as const, label: t('account.navSettings'), icon: navSectionIcon('настройки') },
     ];
   }, [
@@ -430,7 +433,8 @@ function AccountPageInner() {
     appealsNavEnabled,
     facilityServicesEnabled,
     meetingsNavEnabled,
-    guestUkWorkEnabled,
+    buildingDocsNavEnabled,
+    ukWorkNavEnabled,
     guestCanRequests,
     guestCanChat,
     guestCanSecurity,
@@ -601,11 +605,16 @@ function AccountPageInner() {
       const nav = parseOwnerNav(
         new URL(`http://local.invalid${typeof window !== 'undefined' ? window.location.search : `?${searchParams.toString()}`}`),
       );
-      return nav.ukWork ?? parseOwnerUkWorkTab(
-        new URL(`http://local.invalid${typeof window !== 'undefined' ? window.location.search : `?${searchParams.toString()}`}`).searchParams.get('ukWorkTab'),
-      ) ?? 'expenses';
+      const fromUrl =
+        nav.ukWork ??
+        parseOwnerUkWorkTab(
+          new URL(
+            `http://local.invalid${typeof window !== 'undefined' ? window.location.search : `?${searchParams.toString()}`}`,
+          ).searchParams.get('ukWorkTab'),
+        );
+      return fromUrl === 'documents' ? 'execution' : fromUrl ?? 'execution';
     } catch {
-      return 'expenses';
+      return 'execution';
     }
   });
 
@@ -1329,11 +1338,24 @@ function AccountPageInner() {
       }
       const ukWorkFromUrl =
         nav.ukWork ?? parseOwnerUkWorkTab(url.searchParams.get('ukWorkTab'));
-      if (ukWorkFromUrl) {
-        setUkWorkTab(ukWorkFromUrl);
+      const cabinetFromUrl = parseOwnerDocsCabinetTab(url.searchParams.get('cabinetTab'));
+      if (cabinetFromUrl) {
+        setDocsCabinetTab(cabinetFromUrl);
+        appliedOther = true;
+      }
+      if (ukWorkFromUrl === 'documents' || nextMenu === 'документация') {
+        setDocsCabinetTab(cabinetFromUrl ?? 'complex');
+        appliedOther = true;
+        if (!nextMenu || nextMenu === 'бюджет' || nextMenu === 'работа_ук' || nextMenu === 'документация') {
+          nextMenu = 'потвърждения';
+          setActiveMenu('потвърждения');
+          appliedMenu = true;
+        }
+      } else if (ukWorkFromUrl) {
+        setUkWorkTab('execution');
         appliedOther = true;
         // Only remaps when section is missing or legacy «бюджет» leaf — never override
-        // an explicit other section just because ukWorkTab=documents is still in the URL.
+        // an explicit other section just because a leftover ukWorkTab is still in the URL.
         if (!nextMenu || nextMenu === 'бюджет') {
           nextMenu = 'работа_ук';
           setActiveMenu('работа_ук');
@@ -1764,6 +1786,24 @@ function AccountPageInner() {
 
   const [aptTab, setAptTab] = useState<AptTab>('object');
   const [docsSubTab, setDocsSubTab] = useState<'meetings' | 'decisions'>('meetings');
+  const [docsCabinetTab, setDocsCabinetTab] = useState<OwnerDocsCabinetTab>(() => {
+    try {
+      const raw = parseOwnerDocsCabinetTab(
+        new URL(
+          `http://local.invalid${typeof window !== 'undefined' ? window.location.search : `?${searchParams.toString()}`}`,
+        ).searchParams.get('cabinetTab'),
+      );
+      if (raw) return raw;
+      const nav = parseOwnerNav(
+        new URL(
+          `http://local.invalid${typeof window !== 'undefined' ? window.location.search : `?${searchParams.toString()}`}`,
+        ),
+      );
+      return nav.ukWork === 'documents' ? 'complex' : 'rules';
+    } catch {
+      return 'rules';
+    }
+  });
   useEffect(() => {
     setError(null);
     setListingError(null);
@@ -1794,9 +1834,9 @@ function AccountPageInner() {
       }
     }
     if (activeMenu === 'бюджет') {
-      // Budget/expenses live under Работа УК — no separate leaf.
-      if (budgetEnabled) setUkWorkTab('budget');
-      setActiveMenu('работа_ук');
+      // Budget lives under Работа УК as execution only.
+      setUkWorkTab('execution');
+      setActiveMenu(ukWorkNavEnabled ? 'работа_ук' : 'обзор');
       return;
     }
     if (activeMenu === 'опросы') {
@@ -1812,15 +1852,27 @@ function AccountPageInner() {
     // even though the URL targets them — do not bounce to Home.
     if (
       !buildingModulesReady
-      && (activeMenu === 'финансы' || activeMenu === 'счётчики' || activeMenu === 'услуги')
+      && (activeMenu === 'финансы' || activeMenu === 'счётчики' || activeMenu === 'услуги' || activeMenu === 'потвърждения' || activeMenu === 'работа_ук')
     ) {
       return;
     }
-    // Legacy guest «Документы и информация» → Работа УК / Документы.
+    // Legacy building-docs leaf → unified Documents / complex.
+    if (activeMenu === 'документация') {
+      setDocsCabinetTab('complex');
+      setActiveMenu(
+        guestContext
+          ? buildingDocsNavEnabled
+            ? 'потвърждения'
+            : 'обзор'
+          : 'потвърждения',
+      );
+      return;
+    }
+    // Legacy guest «Документы и информация» → Документы / complex.
     if (guestContext && activeMenu === 'документы') {
-      if (guestUkWorkEnabled) {
-        setUkWorkTab('documents');
-        setActiveMenu('работа_ук');
+      if (buildingDocsNavEnabled) {
+        setDocsCabinetTab('complex');
+        setActiveMenu('потвърждения');
       } else {
         setActiveMenu('обзор');
       }
@@ -1842,7 +1894,8 @@ function AccountPageInner() {
     activeMenu,
     guestContext,
     meetingsNavEnabled,
-    guestUkWorkEnabled,
+    buildingDocsNavEnabled,
+    ukWorkNavEnabled,
     generalMeetingEnabled,
     buildingModulesReady,
     facilityServicesEnabled,
@@ -1853,6 +1906,25 @@ function AccountPageInner() {
     appealsNavEnabled,
     pollsEnabled,
     budgetEnabled,
+  ]);
+
+  useEffect(() => {
+    if (activeMenu !== 'потвърждения') return;
+    const showRules = !guestContext;
+    const showComplex = buildingDocumentsEnabled && (!guestContext || guestCanDocs);
+    if (docsCabinetTab === 'complex' && !showComplex) {
+      setDocsCabinetTab(showRules ? 'rules' : 'complex');
+      return;
+    }
+    if (docsCabinetTab === 'rules' && !showRules && showComplex) {
+      setDocsCabinetTab('complex');
+    }
+  }, [
+    activeMenu,
+    docsCabinetTab,
+    guestContext,
+    buildingDocumentsEnabled,
+    guestCanDocs,
   ]);
 
   useEffect(() => {
@@ -2794,10 +2866,9 @@ function AccountPageInner() {
             persistSearchParam('serviceTab', null);
           }
           if (activeMenu === 'работа_ук') {
-            const defaultUk: OwnerUkWorkTab = guestContext ? 'documents' : 'expenses';
             persistSearchParam(
               'ukWorkTab',
-              ukWorkTab === defaultUk ? null : ownerUkWorkParam(ukWorkTab),
+              ukWorkTab === 'execution' ? null : ownerUkWorkParam(ukWorkTab),
             );
           } else {
             persistSearchParam('ukWorkTab', null);
@@ -2806,6 +2877,14 @@ function AccountPageInner() {
           if (activeMenu !== 'счётчики') persistSearchParam('meterTab', null);
           if (activeMenu !== 'ук') persistSearchParam('poll', null);
           if (activeMenu !== 'документы') persistSearchParam('docsTab', null);
+          if (activeMenu === 'потвърждения') {
+            persistSearchParam(
+              'cabinetTab',
+              docsCabinetTab === 'rules' ? null : ownerDocsCabinetParam(docsCabinetTab),
+            );
+          } else {
+            persistSearchParam('cabinetTab', null);
+          }
           return;
         }
       } catch {
@@ -2820,10 +2899,9 @@ function AccountPageInner() {
       persistSearchParam('serviceTab', null);
     }
     if (activeMenu === 'работа_ук') {
-      const defaultUk: OwnerUkWorkTab = guestContext ? 'documents' : 'expenses';
       persistSearchParam(
         'ukWorkTab',
-        ukWorkTab === defaultUk ? null : ownerUkWorkParam(ukWorkTab),
+        ukWorkTab === 'execution' ? null : ownerUkWorkParam(ukWorkTab),
       );
     } else {
       persistSearchParam('ukWorkTab', null);
@@ -2834,7 +2912,15 @@ function AccountPageInner() {
     if (activeMenu !== 'счётчики') persistSearchParam('meterTab', null);
     if (activeMenu !== 'ук') persistSearchParam('poll', null);
     if (activeMenu !== 'документы') persistSearchParam('docsTab', null);
-  }, [activeMenu, managementTab, facilityServiceTab, ukWorkTab, guestContext]);
+    if (activeMenu === 'потвърждения') {
+      persistSearchParam(
+        'cabinetTab',
+        docsCabinetTab === 'rules' ? null : ownerDocsCabinetParam(docsCabinetTab),
+      );
+    } else {
+      persistSearchParam('cabinetTab', null);
+    }
+  }, [activeMenu, managementTab, facilityServiceTab, ukWorkTab, docsCabinetTab, guestContext]);
 
   function selectCommTab(tab: OwnerCommTab, opts?: { pollId?: number | null }) {
     const reqOk = guestContext ? requestsEnabled && guestCanRequests : requestsEnabled;
@@ -2915,37 +3001,6 @@ function AccountPageInner() {
         ? 'уборка'
         : 'интернет';
     persistQueryTab('serviceTab', ownerFacilityParam(next), ownerFacilityParam(defaultTab), 'amadeus-service-tab');
-    if (keepScroll != null && main) {
-      requestAnimationFrame(() => {
-        main.scrollTop = keepScroll;
-      });
-    }
-  }
-
-  function selectUkWorkTab(tab: OwnerUkWorkTab) {
-    let next = tab;
-    if (guestContext) {
-      next = buildingDocumentsEnabled && guestCanDocs ? 'documents' : 'expenses';
-    } else if (tab === 'documents' && !buildingDocumentsEnabled) {
-      next = 'expenses';
-    } else if ((tab === 'budget' || tab === 'execution') && !budgetEnabled) {
-      next = 'expenses';
-    }
-    const main =
-      typeof document !== 'undefined'
-        ? (document.querySelector('[data-workplace-work-area="true"]') as HTMLElement | null)
-        : null;
-    const keepScroll = activeMenu === 'работа_ук' ? main?.scrollTop ?? null : null;
-    setUkWorkTab(next);
-    setActiveMenu('работа_ук');
-    persistSearchParam('section', 'uk-work');
-    const defaultUk: OwnerUkWorkTab = guestContext ? 'documents' : 'expenses';
-    persistQueryTab(
-      'ukWorkTab',
-      ownerUkWorkParam(next),
-      ownerUkWorkParam(defaultUk),
-      'amadeus-uk-work-tab',
-    );
     if (keepScroll != null && main) {
       requestAnimationFrame(() => {
         main.scrollTop = keepScroll;
@@ -3873,136 +3928,38 @@ function AccountPageInner() {
       // СЧЁТЧИКИ
       // ===========================================================
       case 'работа_ук': {
-        const ukWorkTabItems: { id: OwnerUkWorkTab; label: string }[] = guestContext
-          ? buildingDocumentsEnabled && guestCanDocs
-            ? [{ id: 'documents', label: t('account.docsTabDocuments') }]
-            : []
-          : [
-              { id: 'expenses', label: t('account.ukWorkTabExpenses') },
-              { id: 'budget', label: t('account.ukWorkTabBudget') },
-              { id: 'execution', label: t('account.ukWorkTabExecution') },
-              ...(buildingDocumentsEnabled
-                ? [{ id: 'documents' as const, label: t('account.docsTabDocuments') }]
-                : []),
-            ];
-        let shownUkWork: OwnerUkWorkTab = ukWorkTab;
-        if (guestContext) {
-          shownUkWork = 'documents';
-        } else if (ukWorkTab === 'documents' && !buildingDocumentsEnabled) {
-          shownUkWork = 'expenses';
-        } else if (
-          (ukWorkTab === 'budget' || ukWorkTab === 'execution') &&
-          !budgetEnabled
-        ) {
-          shownUkWork = 'expenses';
-        }
-        if (
-          ukWorkTabItems.length > 0 &&
-          !ukWorkTabItems.some((item) => item.id === shownUkWork)
-        ) {
-          shownUkWork = ukWorkTabItems[0]!.id;
-        }
-        const showUkYear = !guestContext;
         return (
           <OwnerWorkPanel
             tabs={
-              ukWorkTabItems.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                  <div className="min-w-0 flex-1">
-                    <PillTabs
-                      aria-label={t('account.navUkWork')}
-                      items={ukWorkTabItems}
-                      value={shownUkWork}
-                      onChange={(id) => selectUkWorkTab(id as OwnerUkWorkTab)}
-                    />
-                  </div>
-                  {showUkYear ? (
-                    <label className="flex shrink-0 items-center gap-2 text-xs text-secondary">
-                      <span className="whitespace-nowrap">{t('account.budgetYear')}</span>
-                      <select
-                        className="min-h-9 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm tabular-nums text-foreground"
-                        aria-label={t('account.budgetYear')}
-                        value={expenseYearFilter}
-                        onChange={(e) => setExpenseYearFilter(Number(e.target.value))}
-                      >
-                        {expenseYears.map((y) => (
-                          <option key={y} value={y}>
-                            {y}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : null}
-                </div>
-              ) : undefined
+              <label className="flex shrink-0 items-center gap-2 text-xs text-secondary">
+                <span className="whitespace-nowrap">{t('account.budgetYear')}</span>
+                <select
+                  className="min-h-9 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm tabular-nums text-foreground"
+                  aria-label={t('account.budgetYear')}
+                  value={expenseYearFilter}
+                  onChange={(e) => setExpenseYearFilter(Number(e.target.value))}
+                >
+                  {expenseYears.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </label>
             }
           >
             <div className="space-y-4">
-              {!guestContext ? (
-                <div hidden={shownUkWork !== 'expenses'}>
-                  <OwnerManagement
-                    tab="расходы"
-                    onTab={() => undefined}
-                    properties={properties}
-                    requests={[]}
-                    announcements={[]}
-                    expenseYears={expenseYears}
-                    expensesByYear={expensesByYear}
-                    expenseYear={expenseYearFilter}
-                    onExpenseYear={setExpenseYearFilter}
-                    requestFormOpen={false}
-                    onRequestFormOpen={() => undefined}
-                    unreadChatCount={0}
-                    requestsEnabled={false}
-                    announcementsEnabled={false}
-                    chatEnabled={false}
-                    expensesEnabled
-                    expensesOnly
-                    hideYearPicker
-                    requestForm={null}
-                    chat={{
-                      messages: [],
-                      input: '',
-                      setInput: () => undefined,
-                      file: null,
-                      setFile: () => undefined,
-                      sending: false,
-                      onSend: (e) => e.preventDefault(),
-                      scrollRef: { current: null },
-                      apartmentNumber: property?.apartment_number,
-                      sectionCode: property?.section_code,
-                      blockCode: property?.block_code,
-                      ownerName: null,
-                    }}
-                  />
-                </div>
-              ) : null}
-              {!guestContext ? (
-                <div hidden={shownUkWork !== 'budget' && shownUkWork !== 'execution'}>
-                  {budgetEnabled ? (
-                    <OwnerBudget
-                      supabase={supabase}
-                      calendarYear={expenseYearFilter}
-                      mode={shownUkWork === 'execution' ? 'execution' : 'plan'}
-                      hideYearPicker
-                      embedded
-                    />
-                  ) : (
-                    <p className="text-sm text-secondary">{t('account.budgetUnavailable')}</p>
-                  )}
-                </div>
-              ) : null}
-              {buildingDocumentsEnabled && (!guestContext || guestCanDocs) ? (
-                <div hidden={shownUkWork !== 'documents'}>
-                  <OwnerDocumentsDecisions
-                    supabase={supabase}
-                    mode="documents"
-                    meetingsEnabled={false}
-                    decisionsEnabled={false}
-                    documentsEnabled
-                  />
-                </div>
-              ) : null}
+              {budgetEnabled ? (
+                <OwnerBudget
+                  supabase={supabase}
+                  calendarYear={expenseYearFilter}
+                  mode="execution"
+                  hideYearPicker
+                  embedded
+                />
+              ) : (
+                <p className="text-sm text-secondary">{t('account.budgetUnavailable')}</p>
+              )}
             </div>
           </OwnerWorkPanel>
         );
@@ -4073,8 +4030,55 @@ function AccountPageInner() {
         );
       }
 
-      case 'потвърждения':
-        return <OwnerLegalAcknowledgements supabase={supabase} />;
+      case 'потвърждения': {
+        const showRules = !guestContext;
+        const showComplex = buildingDocumentsEnabled && (!guestContext || guestCanDocs);
+        const cabinetItems: { id: OwnerDocsCabinetTab; label: string }[] = [
+          ...(showRules
+            ? [{ id: 'rules' as const, label: t('account.docsCabinetRules') }]
+            : []),
+          ...(showComplex
+            ? [{ id: 'complex' as const, label: t('account.docsCabinetComplex') }]
+            : []),
+        ];
+        let shownCabinet: OwnerDocsCabinetTab = docsCabinetTab;
+        if (!cabinetItems.some((item) => item.id === shownCabinet)) {
+          shownCabinet = cabinetItems[0]?.id ?? 'rules';
+        }
+        return (
+          <OwnerWorkPanel
+            tabs={
+              cabinetItems.length > 1 ? (
+                <PillTabs
+                  aria-label={t('account.navDocuments')}
+                  items={cabinetItems}
+                  value={shownCabinet}
+                  onChange={(id) => setDocsCabinetTab(id as OwnerDocsCabinetTab)}
+                />
+              ) : undefined
+            }
+          >
+            <div className="space-y-4">
+              {showRules ? (
+                <div hidden={shownCabinet !== 'rules'}>
+                  <OwnerLegalAcknowledgements supabase={supabase} embedded />
+                </div>
+              ) : null}
+              {showComplex ? (
+                <div hidden={shownCabinet !== 'complex'}>
+                  <OwnerDocumentsDecisions
+                    supabase={supabase}
+                    mode="documents"
+                    meetingsEnabled={false}
+                    decisionsEnabled={false}
+                    documentsEnabled
+                  />
+                </div>
+              ) : null}
+            </div>
+          </OwnerWorkPanel>
+        );
+      }
 
       // ===========================================================
       // СОБРАНИЯ (общие собрания + решения)

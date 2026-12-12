@@ -5,8 +5,15 @@
  *
  * Does not create or deliver notifications — routing only.
  */
-import type { OwnerCommTab, OwnerFacilityTab, OwnerMenu, OwnerUkWorkTab } from '@/lib/ownerNav';
+import type {
+  OwnerCommTab,
+  OwnerDocsCabinetTab,
+  OwnerFacilityTab,
+  OwnerMenu,
+  OwnerUkWorkTab,
+} from '@/lib/ownerNav';
 import {
+  ownerDocsCabinetParam,
   ownerFacilityParam,
   ownerMgmtParam,
   ownerSectionParam,
@@ -54,6 +61,8 @@ export type OwnerAttentionTarget = {
   facilityTab?: OwnerFacilityTab;
   /** «Собрания» sub-tab when menu is `документы` (meetings shell). */
   docsSubTab?: 'meetings' | 'decisions';
+  /** Unified «Документы» cabinet tab when menu is `потвърждения`. */
+  docsCabinetTab?: OwnerDocsCabinetTab;
   financeTab?: OwnerFinanceAttentionTab;
   meterTab?: OwnerMeterAttentionTab;
   /** Clears when: vote cast / chat read / request closed / debt paid / meter appears. */
@@ -94,12 +103,12 @@ export const OWNER_ATTENTION_TARGETS: Record<OwnerAttentionKind, OwnerAttentionT
   },
   uk_expense: {
     menu: 'работа_ук',
-    ukWorkTab: 'expenses',
-    clearsWhen: 'no sidebar badge today — open Работа УК / expenses',
+    ukWorkTab: 'execution',
+    clearsWhen: 'no sidebar badge today — open Работа УК / budget execution',
   },
   uk_budget: {
     menu: 'работа_ук',
-    ukWorkTab: 'budget',
+    ukWorkTab: 'execution',
     clearsWhen: 'no sidebar badge today',
   },
   uk_execution: {
@@ -108,8 +117,8 @@ export const OWNER_ATTENTION_TARGETS: Record<OwnerAttentionKind, OwnerAttentionT
     clearsWhen: 'no sidebar badge today',
   },
   building_document: {
-    menu: 'работа_ук',
-    ukWorkTab: 'documents',
+    menu: 'потвърждения',
+    docsCabinetTab: 'complex',
     clearsWhen: 'no sidebar badge today',
   },
   support_debt: {
@@ -149,6 +158,7 @@ export const OWNER_ATTENTION_TARGETS: Record<OwnerAttentionKind, OwnerAttentionT
   },
   legal_ack: {
     menu: 'потвърждения',
+    docsCabinetTab: 'rules',
     clearsWhen: 'acknowledgements viewed / accepted in section',
   },
   cleaning_done_unseen: {
@@ -212,6 +222,7 @@ export function ownerAttentionHref(
   if (target.ukWorkTab) params.set('ukWorkTab', ownerUkWorkParam(target.ukWorkTab));
   if (target.facilityTab) params.set('serviceTab', ownerFacilityParam(target.facilityTab));
   if (target.docsSubTab) params.set('docsTab', target.docsSubTab);
+  if (target.docsCabinetTab) params.set('cabinetTab', ownerDocsCabinetParam(target.docsCabinetTab));
   if (target.financeTab) params.set('financeTab', target.financeTab);
   if (target.meterTab) params.set('meterTab', target.meterTab);
   if (kind === 'poll_unvoted' && opts?.pollId != null && Number.isFinite(opts.pollId)) {

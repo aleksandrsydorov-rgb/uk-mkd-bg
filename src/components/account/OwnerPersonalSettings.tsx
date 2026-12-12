@@ -20,7 +20,6 @@ export function OwnerPersonalSettings({
 
   return (
     <div className="min-w-0 space-y-4">
-      <p className="text-sm text-secondary">{t('admin.settingsPersonalLead')}</p>
       <PillTabs
         aria-label={t('account.navSettings')}
         value={tab}

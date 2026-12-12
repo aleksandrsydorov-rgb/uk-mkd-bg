@@ -202,7 +202,6 @@ export function AdminNotificationsWorkplace({
 
   return (
     <div className="min-w-0 space-y-4">
-      <p className="text-sm text-secondary">{t('admin.notifySectionLead')}</p>
       <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
         <SectionPanelTabs
           aria-label={t('admin.notifySectionTitle')}

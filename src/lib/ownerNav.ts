@@ -11,6 +11,7 @@ export type OwnerMenu =
   | 'решения'
   | 'счётчики'
   | 'документы'
+  | 'документация'
   | 'опросы'
   | 'ук'
   | 'услуги'
@@ -20,14 +21,21 @@ export type OwnerMenu =
 
 export type OwnerMgmtTab = 'заявки' | 'объявления' | 'расходы' | 'чат' | 'опросы';
 
-/** «Связь и новости» tabs (no expenses — those stay in Работа УК). */
+/** «Связь и новости» tabs. */
 export type OwnerCommTab = 'заявки' | 'объявления' | 'чат' | 'опросы';
 
 /** Facility services under section=services (Охрана / Уборка / Интернет). */
 export type OwnerFacilityTab = 'охрана' | 'уборка' | 'интернет';
 
-/** «Работа УК» tabs: expenses → budget → execution → documents. */
+/**
+ * Legacy «Работа УК» tab ids kept for URL / deep-link compatibility.
+ * UI now shows only budget execution under Работа УК;
+ * building docs live under «Документы» (`потвърждения`) with cabinet tab `complex`.
+ */
 export type OwnerUkWorkTab = 'expenses' | 'budget' | 'execution' | 'documents';
+
+/** Unified owner «Документы» panel: rules/terms vs complex building documentation. */
+export type OwnerDocsCabinetTab = 'rules' | 'complex';
 
 const SECTION_TO_MENU: Record<string, OwnerMenu> = {
   overview: 'обзор',
@@ -57,8 +65,14 @@ const SECTION_TO_MENU: Record<string, OwnerMenu> = {
   счётчики: 'счётчики',
   documents: 'документы',
   документы: 'документы',
+  'building-docs': 'потвърждения',
+  building_docs: 'потвърждения',
+  building_documents: 'потвърждения',
+  документация: 'потвърждения',
+  'building-documentation': 'потвърждения',
   acknowledgements: 'потвърждения',
   потвърждения: 'потвърждения',
+  docs: 'потвърждения',
   polls: 'опросы',
   опросы: 'опросы',
   management: 'ук',
@@ -117,7 +131,8 @@ const MENU_TO_SECTION: Record<OwnerMenu, string> = {
   решения: 'decisions',
   счётчики: 'meters',
   документы: 'documents',
-  потвърждения: 'acknowledgements',
+  документация: 'building-docs',
+  потвърждения: 'docs',
   опросы: 'polls',
   ук: 'management',
   услуги: 'services',
@@ -198,16 +213,47 @@ export function parseOwnerNav(url: URL): {
     PARAM_TO_UK_WORK_TAB[ukWorkRaw] ||
     (menu === 'работа_ук' ? PARAM_TO_UK_WORK_TAB[tab] : undefined) ||
     (mgmt === 'расходы' && (!menu || menu === 'работа_ук') ? 'expenses' : undefined);
-  // Legacy: Documents & info → Documents now lives under Работа УК.
-  // Rewrite menu immediately so persist cannot land on Собрания and drop tab=.
+  // Legacy: building docs → unified «Документы» (потвърждения) / complex tab.
   if (
-    menu === 'документы' &&
-    (ukWork === 'documents' || tab === 'documents' || tab === 'документы')
+    ukWork === 'documents' &&
+    (!menu || menu === 'работа_ук' || menu === 'бюджет' || menu === 'документы' || menu === 'документация')
   ) {
-    menu = 'работа_ук';
+    menu = 'потвърждения';
+  } else if (
+    menu === 'документы' &&
+    (tab === 'documents' || tab === 'документы' || tab === 'building-docs' || tab === 'complex')
+  ) {
+    menu = 'потвърждения';
     ukWork = 'documents';
+  } else if (menu === 'документация') {
+    menu = 'потвърждения';
   }
   return { menu, mgmt, facility, ukWork };
+}
+
+const CABINET_TAB_TO_PARAM: Record<OwnerDocsCabinetTab, string> = {
+  rules: 'rules',
+  complex: 'complex',
+};
+
+const PARAM_TO_CABINET_TAB: Record<string, OwnerDocsCabinetTab> = {
+  rules: 'rules',
+  terms: 'rules',
+  legal: 'rules',
+  acknowledgements: 'rules',
+  complex: 'complex',
+  building: 'complex',
+  documents: 'complex',
+  docs: 'complex',
+};
+
+export function ownerDocsCabinetParam(tab: OwnerDocsCabinetTab) {
+  return CABINET_TAB_TO_PARAM[tab];
+}
+
+export function parseOwnerDocsCabinetTab(raw: string | null | undefined): OwnerDocsCabinetTab | null {
+  const key = norm(raw);
+  return PARAM_TO_CABINET_TAB[key] ?? null;
 }
 
 export function ownerSectionParam(menu: OwnerMenu) {

@@ -94,8 +94,8 @@ const bg = {
     actionRules: 'Запознаване с правилата на комплекса',
     openText: 'Отвори текста',
     admin: {
-      nav: 'Правни документи',
-      title: 'Правни документи',
+      nav: 'Правила и документи',
+      title: 'Правила и документи',
       registry: 'История на потвържденията',
       documents: 'Редакции',
       kindTerms: 'Условия за ползване',
@@ -282,8 +282,8 @@ const ru: typeof bg = {
     actionRules: 'Ознакомление с правилами комплекса',
     openText: 'Открыть текст',
     admin: {
-      nav: 'Юридические документы',
-      title: 'Юридические документы',
+      nav: 'Правила и документы',
+      title: 'Правила и документы',
       registry: 'История подтверждений',
       documents: 'Редакции',
       kindTerms: 'Условия использования',
@@ -470,8 +470,8 @@ const en: typeof bg = {
     actionRules: 'Reading the complex rules',
     openText: 'Open the text',
     admin: {
-      nav: 'Legal documents',
-      title: 'Legal documents',
+      nav: 'Rules and documents',
+      title: 'Rules and documents',
       registry: 'Acknowledgement history',
       documents: 'Revisions',
       kindTerms: 'Terms of use',

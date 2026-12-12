@@ -9,14 +9,16 @@ import { formatOwnerDate } from '@/lib/ownerFormat';
 import { isMissingRelation } from '@/lib/polls';
 import {
   BUILDING_DOCUMENTS_BUCKET,
-  OWNER_DOC_GROUPS,
+  BUILDING_DOC_SLOTS,
   currentPublishedDocuments,
   formatAgendaLine,
+  isBuildingDocSlotKey,
   isUpcomingMeeting,
-  labelDocGroup,
+  labelBuildingDocSlot,
   labelFileType,
   labelProtocolResult,
   successorMeeting,
+  type BuildingDocSlotKey,
   type BuildingDocument,
   type GeneralMeeting,
   type MeetingAgendaItem,
@@ -24,7 +26,8 @@ import {
   type MeetingFileLink,
 } from '@/lib/buildingDocuments';
 import { OwnerMeetingLive } from '@/components/account/OwnerMeetingLive';
-import { EmptyState, PillTabs, SectionHeader } from '@/components/account/ownerUi';
+import { EmptyState, PillTabs, SectionHeader, StatusBadge } from '@/components/account/ownerUi';
+import { Download, ExternalLink, FileText } from 'lucide-react';
 import { OWNER_MEETING_COLUMNS, labelMeetingWorkflowStatus } from '@/lib/generalMeetingWorkflow';
 import { labelLegalState } from '@/lib/meetingCore';
 import { toUserFacingMessage } from '@/lib/userFacingError';
@@ -125,6 +128,13 @@ export function OwnerDocumentsDecisions({
     void load();
   }, [load]);
 
+  function fileBaseName(doc: BuildingDocument): string {
+    const fromDesc = (doc.description ?? '').trim();
+    if (fromDesc) return fromDesc;
+    const leaf = doc.storage_path.split('/').pop() ?? '';
+    return leaf || doc.title || 'document.pdf';
+  }
+
   async function openDocument(doc: BuildingDocument | undefined) {
     if (!doc) {
       setFileError(t('docs.fileUnavailable'));
@@ -141,6 +151,22 @@ export function OwnerDocumentsDecisions({
     window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
   }
 
+  async function downloadDocument(doc: BuildingDocument) {
+    setFileError(null);
+    const { data, error: signErr } = await supabase.storage
+      .from(BUILDING_DOCUMENTS_BUCKET)
+      .createSignedUrl(doc.storage_path, 60, { download: fileBaseName(doc) });
+    if (signErr || !data?.signedUrl) {
+      setFileError(t('docs.fileUnavailable'));
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = data.signedUrl;
+    a.download = fileBaseName(doc);
+    a.rel = 'noopener';
+    a.click();
+  }
+
   function fileOf(meetingId: string, type: string) {
     const link = files.find((f) => f.meeting_id === meetingId && f.file_type === type);
     if (!link) return undefined;
@@ -150,6 +176,18 @@ export function OwnerDocumentsDecisions({
   const upcoming = meetings.filter((m) => isUpcomingMeeting(m));
   const past = meetings.filter((m) => !isUpcomingMeeting(m));
   const publishedDocs = currentPublishedDocuments(docs.filter((d) => d.category !== 'meeting_related'));
+  const slotPublished = useMemo(() => {
+    const map = new Map<BuildingDocSlotKey, BuildingDocument>();
+    for (const slot of BUILDING_DOC_SLOTS) {
+      const hit = publishedDocs.find((d) => d.title === slot);
+      if (hit) map.set(slot, hit);
+    }
+    return map;
+  }, [publishedDocs]);
+  const otherPublished = useMemo(
+    () => publishedDocs.filter((d) => !isBuildingDocSlotKey(d.title)),
+    [publishedDocs],
+  );
 
   const filteredDecisions = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -308,19 +346,24 @@ export function OwnerDocumentsDecisions({
     );
   }
 
+  const docBtnPrimary =
+    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover';
+  const docBtnSecondary =
+    'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-accent/40 bg-surface px-3 py-1.5 text-sm font-medium text-accent hover:bg-accent-bg';
+
   return (
     <div className="space-y-4">
-      <SectionHeader
-        title={
-          mode === 'meetings'
-            ? t('account.navMeetings')
-            : mode === 'decisions'
-              ? t('account.navDecisions')
-              : mode === 'documents'
-                ? t('account.navDocuments')
+      {mode === 'documents' ? null : (
+        <SectionHeader
+          title={
+            mode === 'meetings'
+              ? t('account.navMeetings')
+              : mode === 'decisions'
+                ? t('account.navDecisions')
                 : t('account.docsMenu')
-        }
-      />
+          }
+        />
+      )}
       {tabs.length > 1 ? <PillTabs items={tabs} value={tab} onChange={setTab} /> : null}
       {error ? <p className="text-sm text-danger">{t('docs.loadFail')}</p> : null}
       {fileError ? <p className="text-sm text-danger">{fileError}</p> : null}
@@ -400,35 +443,61 @@ export function OwnerDocumentsDecisions({
       ) : null}
 
       {tab === 'documents' ? (
-        <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
-          <h3 className="text-sm font-semibold text-foreground">{t('docs.houseDocs')}</h3>
-          <div className="mt-3 space-y-4">
-            {OWNER_DOC_GROUPS.map((group) => {
-              const rows = publishedDocs.filter((d) => group.categories.includes(d.category as never));
-              return (
-                <div key={group.id}>
-                  <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted">{labelDocGroup(group.id, t)}</p>
-                  <div className="mt-2 grid gap-2">
-                    {rows.length === 0 ? <EmptyState title={t('docs.emptyDocs')} /> : null}
-                    {rows.map((d) => (
-                      <article key={d.id} className="rounded-xl border border-border bg-background px-3 py-3">
-                        <p className="text-sm font-medium text-foreground">{d.title}</p>
-                        <p className="mt-0.5 text-xs text-muted">{t('docs.version', { n: d.version })}</p>
-                        {d.document_date ? (
-                          <p className="text-xs text-secondary">{formatOwnerDate(d.document_date, dateLocale)}</p>
-                        ) : null}
-                        <p className="text-xs text-muted">{d.mime_type?.includes('pdf') ? t('docs.pdf') : d.mime_type || t('docs.pdf')}</p>
-                        <button type="button" className="mt-2 text-sm text-accent hover:underline" onClick={() => void openDocument(d)}>
-                          {t('docs.open')}
-                        </button>
-                      </article>
-                    ))}
+        (() => {
+          const slotRows = BUILDING_DOC_SLOTS.flatMap((slot) => {
+            const doc = slotPublished.get(slot);
+            if (!doc) return [];
+            const copy = labelBuildingDocSlot(slot, t);
+            return [{ key: slot, title: copy.title, doc }];
+          });
+          const otherRows = otherPublished.map((d) => ({
+            key: `other-${d.id}`,
+            title: d.title,
+            doc: d,
+          }));
+          const rows = [...slotRows, ...otherRows];
+          if (rows.length === 0) {
+            return <EmptyState title={t('docs.emptyDocuments')} />;
+          }
+          return (
+            <ul className="divide-y divide-border rounded-xl border border-border">
+              {rows.map((row) => (
+                <li
+                  key={row.key}
+                  className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-4"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-bg text-accent">
+                      <FileText className="h-4 w-4" aria-hidden />
+                    </span>
+                    <div className="flex min-w-0 flex-wrap items-center gap-2 text-left">
+                      <p className="text-sm font-semibold text-foreground">{row.title}</p>
+                      <StatusBadge label={t('docs.slotStatusPublished')} tone="success" />
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+                  <div className="flex shrink-0 flex-wrap gap-2 sm:justify-end">
+                    <button
+                      type="button"
+                      className={docBtnPrimary}
+                      onClick={() => void openDocument(row.doc)}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                      {t('docs.open')}
+                    </button>
+                    <button
+                      type="button"
+                      className={docBtnSecondary}
+                      onClick={() => void downloadDocument(row.doc)}
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden />
+                      {t('docs.download')}
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          );
+        })()
       ) : null}
     </div>
   );

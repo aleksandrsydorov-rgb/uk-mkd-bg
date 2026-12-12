@@ -442,9 +442,6 @@ export function AdminSettingsHub({
 
   return (
     <div className="min-w-0 space-y-4">
-      <p className="text-sm text-secondary">
-        {t(personalOnly ? 'admin.settingsPersonalLead' : 'admin.settingsLead')}
-      </p>
       <section className={`${adminCardClass} space-y-4 p-3 md:p-5`}>
         <AdminTabBar
           aria-label={t('admin.settingsTitle')}

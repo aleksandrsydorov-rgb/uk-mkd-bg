@@ -225,8 +225,6 @@ export function AdminPlatformSupport({
 
   return (
     <div className="min-w-0 space-y-4">
-      <p className="text-sm text-secondary">{t('admin.platformLead')}</p>
-
       {error ? <AdminInlineAlert tone="danger">{error}</AdminInlineAlert> : null}
       {migrationNeeded ? (
         <AdminInlineAlert tone="warning">{t('admin.platformMigrationNeeded')}</AdminInlineAlert>

@@ -52,11 +52,11 @@ describe('ownerAttentionNav', () => {
     });
     expect(OWNER_ATTENTION_TARGETS.uk_expense).toMatchObject({
       menu: 'работа_ук',
-      ukWorkTab: 'expenses',
+      ukWorkTab: 'execution',
     });
     expect(OWNER_ATTENTION_TARGETS.building_document).toMatchObject({
-      menu: 'работа_ук',
-      ukWorkTab: 'documents',
+      menu: 'потвърждения',
+      docsCabinetTab: 'complex',
     });
     expect(OWNER_ATTENTION_TARGETS.decision).toMatchObject({
       menu: 'документы',
@@ -72,7 +72,13 @@ describe('ownerAttentionNav', () => {
       '/account?section=documents&docsTab=meetings',
     );
     expect(ownerAttentionHref('uk_expense')).toBe(
-      '/account?section=uk-work&ukWorkTab=expenses',
+      '/account?section=uk-work&ukWorkTab=execution',
+    );
+    expect(ownerAttentionHref('building_document')).toBe(
+      '/account?section=docs&cabinetTab=complex',
+    );
+    expect(ownerAttentionHref('legal_ack')).toBe(
+      '/account?section=docs&cabinetTab=rules',
     );
   });
 

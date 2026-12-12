@@ -364,6 +364,53 @@ ${
 `
     : ''
 }
+${
+  versions.includes('20261130358500')
+    ? `
+  -- Building documents 58300..58500: workplace-ready, staff select, publish/archive RPCs.
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'building_module_workplace_ready'
+  ) then
+    raise exception 'POSTCHECK_FAIL missing building_module_workplace_ready';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'publish_building_document'
+  ) then
+    raise exception 'POSTCHECK_FAIL missing publish_building_document';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'archive_building_document'
+  ) then
+    raise exception 'POSTCHECK_FAIL missing archive_building_document';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'can_read_building_document'
+  ) then
+    raise exception 'POSTCHECK_FAIL missing can_read_building_document';
+  end if;
+
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public'
+      and tablename = 'building_documents'
+      and policyname = 'building_documents_select'
+  ) then
+    raise exception 'POSTCHECK_FAIL missing building_documents_select policy';
+  end if;
+`
+    : ''
+}
   raise notice 'POSTCHECK_OK migration_count=% properties_active=%', v_migs, v_props;`,
   );
 

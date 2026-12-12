@@ -216,6 +216,7 @@ ${versions.map((v) => `      ('${v}')`).join(',\n')}
     raise exception 'POSTCHECK_FAIL missing package versions: %', v_missing;
   end if;
 
+  -- Regression: objects from earlier Amadeus 11 packs already on production base.
   if not exists (
     select 1 from information_schema.columns
     where table_schema='public' and table_name='internet_subscriptions'
@@ -254,6 +255,38 @@ ${versions.map((v) => `      ('${v}')`).join(',\n')}
     where n.nspname='public' and p.proname='is_field_expense_staff'
   ) then
     raise exception 'POSTCHECK_FAIL missing is_field_expense_staff';
+  end if;
+
+  -- New objects from package migrations 56500..58000.
+  select string_agg(fn, ', ' order by fn) into v_missing
+  from (
+    values
+      ('public_portal_operator_facts'),
+      ('admin_reject_owner_book_card_change'),
+      ('admin_complete_security_request'),
+      ('admin_delete_budget_line'),
+      ('admin_create_budget_category_line'),
+      ('admin_rename_budget_category'),
+      ('budget_year_closing_result_eur'),
+      ('owner_mark_announcement_read'),
+      ('admin_set_announcement_archived'),
+      ('first_run_assert_legal_documents_ready'),
+      ('portal_legal_admin_delete_draft'),
+      ('portal_legal_admin_publish')
+  ) as required(fn)
+  where not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname='public' and p.proname = required.fn
+  );
+  if v_missing is not null then
+    raise exception 'POSTCHECK_FAIL missing package RPCs: %', v_missing;
+  end if;
+
+  if not exists (
+    select 1 from public.first_run_stage_catalog where stage_key = 'legal_documents'
+  ) then
+    raise exception 'POSTCHECK_FAIL missing first_run_stage_catalog.legal_documents';
   end if;
 
   raise notice 'POSTCHECK_OK migration_count=% properties_active=%', v_migs, v_props;`,
@@ -517,13 +550,14 @@ docker inspect "$APP_CID" --format 'APP RUNNING_IMAGE={{.Config.Image}} IMAGE_ID
 docker inspect "$MAIL_CID" --format 'MAIL RUNNING_IMAGE={{.Config.Image}} IMAGE_ID={{.Image}}'
 \`\`\`
 
-## 7) Финальный Health API
+## 7) Health + ручной вход администратора
 
 \`\`\`bash
 curl -fsS https://check.amadeus11.online/api/health
 \`\`\`
 
 Ожидание: HTTP 200, \`release":"DOM CONTROL V1.0.0"\`.
+Затем вручную: открыть \`https://check.amadeus11.online\`, войти администратором комплекса, проверить кабинет и юридические документы.
 
 ## 8) Безопасный порядок при ошибке
 

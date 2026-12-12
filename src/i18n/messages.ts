@@ -2192,6 +2192,9 @@ export const ru = {
     expOpeningErrAfterTransition: 'Дата расхода не может быть позже даты перехода.',
     expOpeningErrSource: 'Укажите источник первоначального ввода.',
     expOpeningBadgeHint: 'первоначальный ввод · без обязательного чека',
+    expOpeningStoredHint:
+      'Исторический итог с начала бюджетного года до старта учёта в системе. Расход с датой дня активации — рабочий и в этот итог не входит.',
+    expDeleteLinkedInventory: 'Нельзя удалить: расход связан с инвентарём.',
     expOriginFilter: 'Тип',
     expOriginAll: 'Все расходы',
     expOriginOpening: 'Первоначальные',
@@ -9716,6 +9719,9 @@ export const en: Messages = {
     expOpeningErrAfterTransition: 'Expense date cannot be after the transition date.',
     expOpeningErrSource: 'Enter the opening source reference.',
     expOpeningBadgeHint: 'opening entry · receipt not required',
+    expOpeningStoredHint:
+      'Historical total from the budget year start until system accounting starts. An expense dated on the activation day is operational and is not part of this total.',
+    expDeleteLinkedInventory: 'Cannot delete: expense is linked to inventory.',
     expOriginFilter: 'Type',
     expOriginAll: 'All expenses',
     expOriginOpening: 'Opening',
@@ -17224,6 +17230,9 @@ export const bg: Messages = {
     expOpeningErrAfterTransition: 'Датата на разхода не може да е след датата на преход.',
     expOpeningErrSource: 'Посочете източника на първоначалния вход.',
     expOpeningBadgeHint: 'първоначален вход · без задължителна бележка',
+    expOpeningStoredHint:
+      'Исторически сбор от началото на бюджетната година до старта на отчитането в системата. Разход с дата на деня на активация е работен и не влиза в този сбор.',
+    expDeleteLinkedInventory: 'Не може да се изтрие: разходът е свързан с инвентар.',
     expOriginFilter: 'Тип',
     expOriginAll: 'Всички разходи',
     expOriginOpening: 'Първоначални',

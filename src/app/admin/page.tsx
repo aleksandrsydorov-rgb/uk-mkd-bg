@@ -4641,10 +4641,17 @@ function AdminPortal() {
     });
     if (!ok) return;
     try {
-      const { error } = await supabase.from('uk_expenses').delete().eq('id', id);
-      if (error) throw error;
+      const { error } = await supabase.rpc('admin_delete_uk_expense', { p_expense_id: id });
+      if (error) {
+        const msg = String(error.message ?? '');
+        if (/linked to inventory/i.test(msg)) {
+          setError(t('admin.expDeleteLinkedInventory'));
+          return;
+        }
+        throw error;
+      }
       await loadAll();
-    } catch (e: any) {
+    } catch (e: unknown) {
       setError(toUserFacingMessage(e, t, { fallback: t('admin.errGeneric') }));
     }
   }

@@ -32,6 +32,20 @@ export function isOpeningExpense(expense: { opening_import?: boolean | null }) {
   return expense.opening_import === true;
 }
 
+/** English boilerplate written into opening_notes by first-run SQL (pre-locale). */
+export const UK_EXPENSE_OPENING_NOTES_EN_BOILERPLATE =
+  'Historical total from the budget year start until system accounting starts. An expense dated on the activation day is operational and is not part of this total.';
+
+/** Display opening_notes: map known EN boilerplate to a locale key; keep custom notes. */
+export function resolveUkExpenseOpeningNotesDisplay(
+  openingNotes: string | null | undefined,
+): { kind: 'boilerplate' } | { kind: 'custom'; text: string } | { kind: 'none' } {
+  const text = String(openingNotes ?? '').trim();
+  if (!text) return { kind: 'none' };
+  if (text === UK_EXPENSE_OPENING_NOTES_EN_BOILERPLATE) return { kind: 'boilerplate' };
+  return { kind: 'custom', text };
+}
+
 export function expensePhotoUrls(expense: {
   photo_urls?: string[] | string | null;
 }): string[] {

@@ -28,6 +28,7 @@ import {
   isExpenseReturned,
   isOpeningExpense,
   operationalExpenseRequiresSupportingFile,
+  resolveUkExpenseOpeningNotesDisplay,
 } from '@/lib/expenses';
 import { ExpensePhotoStrip } from '@/components/ExpensePhotoStrip';
 import { AppFilePicker, formatAcceptHint } from '@/components/ui/AppFilePicker';
@@ -493,7 +494,7 @@ export function AdminUkExpensesWorkplace({
     const description = String(exp.description ?? '').trim();
     const approvalNote = String(exp.approval_note ?? '').trim();
     const reviewNote = String(exp.review_note ?? '').trim();
-    const openingNote = String(exp.opening_notes ?? '').trim();
+    const openingNotesDisplay = resolveUkExpenseOpeningNotesDisplay(exp.opening_notes);
     const resubmitted = isExpenseResubmitted(exp);
     const objectLabel = exp.common_area
       ? t('admin.invLocKind_common_area')
@@ -583,10 +584,16 @@ export function AdminUkExpensesWorkplace({
             <p className="mt-1 whitespace-pre-wrap text-danger">{reviewNote}</p>
           </div>
         ) : null}
-        {openingNote && openingNote.toLocaleLowerCase() !== purpose.toLocaleLowerCase() ? (
+        {openingNotesDisplay.kind === 'boilerplate' ? (
           <div>
             <p className="text-xs text-muted">{t('admin.expOriginOpening')}</p>
-            <p className="mt-1 whitespace-pre-wrap text-secondary">{openingNote}</p>
+            <p className="mt-1 whitespace-pre-wrap text-secondary">{t('admin.expOpeningStoredHint')}</p>
+          </div>
+        ) : openingNotesDisplay.kind === 'custom' &&
+          openingNotesDisplay.text.toLocaleLowerCase() !== purpose.toLocaleLowerCase() ? (
+          <div>
+            <p className="text-xs text-muted">{t('admin.expOriginOpening')}</p>
+            <p className="mt-1 whitespace-pre-wrap text-secondary">{openingNotesDisplay.text}</p>
           </div>
         ) : null}
         <div>

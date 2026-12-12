@@ -6778,6 +6778,12 @@ export interface Database {
         };
         Returns: undefined;
       };
+      admin_delete_uk_expense: {
+        Args: {
+          p_expense_id: number;
+        };
+        Returns: undefined;
+      };
       admin_create_budget_category_line: {
         Args: {
           p_year_id: string;

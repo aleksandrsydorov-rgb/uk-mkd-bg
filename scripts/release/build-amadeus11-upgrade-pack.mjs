@@ -320,24 +320,12 @@ ${postcheckVersions.map((v) => `      ('${v}')`).join(',\n')}
 ${
   versions.includes('20261130358100')
     ? `
-  -- Budget 58100: no auto-seed zero lines remain on reserved seed codes;
-  -- non-zero / noted / adjusted lines are out of scope for this assert.
+  -- Budget 58100: no historical line deletes; provenance column does not exist.
   if exists (
-    select 1
-    from public.budget_lines as l
-    join public.budget_categories as c on c.id = l.category_id
-    where c.code in (
-      'maintenance','cleaning','security','repairs','utilities_common','management','other',
-      '1.10','svc_cctv','svc_guard_post','svc_hall_clean','svc_reserve','ops_reserve'
-    )
-      and coalesce(l.planned_amount_eur, 0) = 0
-      and nullif(btrim(coalesce(l.note, '')), '') is null
-      and not exists (
-        select 1 from public.budget_adjustments as a
-        where a.year_id = l.year_id and a.category_id = l.category_id
-      )
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'budget_lines' and column_name = 'source'
   ) then
-    raise exception 'POSTCHECK_FAIL auto-seed zero budget_lines still present on seed codes';
+    raise exception 'POSTCHECK_FAIL unexpected budget_lines.source (migration contract changed)';
   end if;
 
   if not exists (
@@ -360,7 +348,13 @@ ${
     raise exception 'POSTCHECK_FAIL admin_create_budget_year still seeds active categories';
   end if;
 
-  -- Seed catalog rows must remain (import/first-run resolve by code); only unused zero lines go.
+  if position(
+    'complex_unassigned'
+    in pg_get_functiondef('public.admin_budget_execution(uuid)'::regprocedure)
+  ) = 0 then
+    raise exception 'POSTCHECK_FAIL admin_budget_execution must exclude complex_unassigned from plan';
+  end if;
+
   if (
     select count(*) from public.budget_categories
     where code in ('maintenance','cleaning','security','client_expense','complex_unassigned')

@@ -1,11 +1,17 @@
 /**
- * Isolated scenarios for migration 58100 budget line cleanup predicates.
- * Uses a disposable DB on the firstrun Postgres container — not production.
+ * Budget 58100 safety scenarios.
+ * Counterexample: imported cleaning with plan 0 / blank note / no adjustments
+ * must survive — there is no provenance column to prove auto-seed.
  *
  * Usage: node scripts/release/verify-budget-58100-scenarios.mjs
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const migPath = path.join(root, 'supabase', 'migrations', '20261130358100_budget_plan_only_imported_lines.sql');
 const DB = process.env.REHEARSAL_DB_CONTAINER || 'supabase_db_amadeus11-rc8-firstrun-e2e';
 const HARNESS = 'budget_58100_harness';
 
@@ -32,23 +38,25 @@ function psqlFile(sql) {
   );
 }
 
+const migSql = fs.readFileSync(migPath, 'utf8');
+if (/delete\s+from\s+public\.budget_lines/i.test(migSql)) {
+  throw new Error('FAIL migration must not DELETE budget_lines (no provenance)');
+}
+if (!/indistinguishable from an imported zero/i.test(migSql)) {
+  throw new Error('FAIL migration must document import/auto-seed ambiguity');
+}
+
 console.log('PREPARE', HARNESS);
-sh([
-  'docker', 'exec', '-i', DB,
-  'psql', '-U', 'postgres', '-d', 'postgres', '-c',
-  `drop database if exists ${HARNESS} with (force);`,
-]);
-sh([
-  'docker', 'exec', '-i', DB,
-  'psql', '-U', 'postgres', '-d', 'postgres', '-c',
-  `create database ${HARNESS};`,
-]);
+sh(['docker', 'exec', '-i', DB, 'psql', '-U', 'postgres', '-d', 'postgres', '-c',
+  `drop database if exists ${HARNESS} with (force);`]);
+sh(['docker', 'exec', '-i', DB, 'psql', '-U', 'postgres', '-d', 'postgres', '-c',
+  `create database ${HARNESS};`]);
 
 psqlFile(`
 create table public.budget_categories (
   id uuid primary key default gen_random_uuid(),
   code text not null unique,
-  name_ru text not null,
+  name_ru text not null default '',
   name_en text not null default '',
   name_bg text not null default '',
   sort_order integer not null default 0,
@@ -58,7 +66,15 @@ create table public.budget_categories (
 create table public.budget_years (
   id uuid primary key default gen_random_uuid(),
   calendar_year integer not null unique,
-  status text not null default 'draft'
+  status text not null default 'draft',
+  title text,
+  created_by_email text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  closing_result_eur numeric(14,2),
+  carryover_applied_to_year_id uuid,
+  carryover_from_prior_eur numeric(14,2) not null default 0,
+  carryover_from_year_id uuid
 );
 create table public.budget_lines (
   id uuid primary key default gen_random_uuid(),
@@ -66,6 +82,8 @@ create table public.budget_lines (
   category_id uuid not null references public.budget_categories(id) on delete restrict,
   planned_amount_eur numeric(14,2) not null default 0,
   note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
   unique (year_id, category_id)
 );
 create table public.budget_adjustments (
@@ -73,8 +91,25 @@ create table public.budget_adjustments (
   year_id uuid not null references public.budget_years(id) on delete cascade,
   category_id uuid not null references public.budget_categories(id) on delete restrict,
   amount_eur numeric(14,2) not null,
-  reason text not null
+  reason text not null default 'x'
 );
+create table public.uk_expenses (
+  id bigserial primary key,
+  budget_category_id uuid,
+  amount numeric not null default 0,
+  opening_import boolean default false,
+  status text default 'опубликован',
+  expense_date date default current_date,
+  property_id bigint
+);
+create table public.properties (id bigint primary key);
+create or replace function public.budget_assert_admin() returns void language plpgsql as $$ begin end; $$;
+create or replace function public.budget_assert_module() returns void language plpgsql as $$ begin end; $$;
+create or replace function public.has_staff_role(text) returns boolean language sql as $$ select true; $$;
+create or replace function public.owns_property(bigint) returns boolean language sql as $$ select true; $$;
+create or replace function public.uk_expense_counts_in_complex_budget(bigint, uuid) returns boolean language sql as $$ select true; $$;
+create or replace function public.budget_is_expense_published(text) returns boolean language sql as $$ select true; $$;
+create or replace function public.budget_expense_counts_in_operational_execution(boolean) returns boolean language sql as $$ select true; $$;
 
 insert into public.budget_categories (code, name_ru, sort_order, counts_in_complex_budget) values
   ('maintenance', 'Содержание', 10, true),
@@ -90,85 +125,66 @@ insert into public.budget_years (calendar_year, status) values (2099, 'draft');
 
 const yearId = psql(`select id from budget_years where calendar_year = 2099`);
 
+// Counterexample: imported cleaning @ 0, blank note, no adjustments (same shape as auto-seed).
 psqlFile(`
--- Auto-seed shape on reserved codes + placeholder
+insert into budget_lines (year_id, category_id, planned_amount_eur, note)
+select '${yearId}', id, 0, null from budget_categories where code = 'cleaning';
 insert into budget_lines (year_id, category_id, planned_amount_eur)
-select '${yearId}', id, 0 from budget_categories
-where code in ('maintenance','cleaning','complex_unassigned');
-
--- Import / admin zeros on non-seed codes (must remain)
+select '${yearId}', id, 0 from budget_categories where code = 'maintenance';
 insert into budget_lines (year_id, category_id, planned_amount_eur)
-select '${yearId}', id, 0 from budget_categories where code = 'usr_import_zero';
-insert into budget_lines (year_id, category_id, planned_amount_eur)
-select '${yearId}', id, 0 from budget_categories where code = 'usr_admin_zero';
-
--- Non-zero on seed code (must remain; category stays active)
+select '${yearId}', id, 0 from budget_categories where code in ('usr_import_zero','usr_admin_zero','complex_unassigned');
 insert into budget_lines (year_id, category_id, planned_amount_eur, note)
 select '${yearId}', id, 150, 'from import' from budget_categories where code = 'security';
 `);
 
-psqlFile(`
-begin;
-create temporary table _budget_seed_codes (code text primary key) on commit drop;
-insert into _budget_seed_codes (code) values
-  ('maintenance'),('cleaning'),('security'),('repairs'),('utilities_common'),
-  ('management'),('other'),('1.10'),('svc_cctv'),('svc_guard_post'),
-  ('svc_hall_clean'),('svc_reserve'),('ops_reserve');
-
-delete from public.budget_lines as l
-using public.budget_categories as c
-where l.category_id = c.id
-  and c.code in (select s.code from _budget_seed_codes as s)
-  and coalesce(l.planned_amount_eur, 0) = 0
-  and nullif(btrim(coalesce(l.note, '')), '') is null
-  and not exists (
-    select 1 from public.budget_adjustments as a
-    where a.year_id = l.year_id and a.category_id = l.category_id
-  );
-
-delete from public.budget_lines as l
-using public.budget_categories as c
-where l.category_id = c.id
-  and c.code = 'complex_unassigned'
-  and coalesce(l.planned_amount_eur, 0) = 0
-  and nullif(btrim(coalesce(l.note, '')), '') is null
-  and not exists (
-    select 1 from public.budget_adjustments as a
-    where a.year_id = l.year_id and a.category_id = l.category_id
-  );
-
-commit;
+const beforeCleaning = psql(`
+select count(*) from budget_lines l
+join budget_categories c on c.id = l.category_id
+where l.year_id = '${yearId}' and c.code = 'cleaning'
+  and coalesce(l.planned_amount_eur,0)=0
+  and nullif(btrim(coalesce(l.note,'')),'') is null
 `);
+if (beforeCleaning !== '1') throw new Error(`setup cleaning counterexample failed: ${beforeCleaning}`);
 
-const codes = psql(`
+psqlFile(migSql);
+
+const after = psql(`
 select string_agg(c.code || '=' || l.planned_amount_eur::text, ',' order by c.code)
 from budget_lines l join budget_categories c on c.id = l.category_id
 where l.year_id = '${yearId}'
 `);
-const flags = psql(`
-select string_agg(code || '=' || active::text, ',' order by code)
-from budget_categories
-where code in ('maintenance','cleaning','security','client_expense','complex_unassigned')
-`);
-
-function has(codePrefix) {
-  return codes.split(',').some((x) => x.startsWith(codePrefix));
-}
-function flag(code, active) {
-  return flags.split(',').includes(`${code}=${active}`);
+function has(prefix) {
+  return after.split(',').some((x) => x.startsWith(prefix));
 }
 
-if (!has('usr_admin_zero=0')) throw new Error(`FAIL admin zero kept: ${codes}`);
-if (!has('usr_import_zero=0')) throw new Error(`FAIL import zero kept: ${codes}`);
-if (!has('security=150')) throw new Error(`FAIL seed non-zero kept: ${codes}`);
-if (has('maintenance=')) throw new Error(`FAIL seed zero removed: ${codes}`);
-if (has('cleaning=')) throw new Error(`FAIL seed zero removed: ${codes}`);
-if (has('complex_unassigned=')) throw new Error(`FAIL unassigned plan zero removed: ${codes}`);
-if (!flag('maintenance', true) || !flag('cleaning', true) || !flag('security', true)) {
-  throw new Error(`FAIL seed categories must stay active for import: ${flags}`);
+if (!has('cleaning=0')) {
+  throw new Error(`FAIL counterexample: imported cleaning@0 must survive migration: ${after}`);
 }
-if (!flag('client_expense', true) || !flag('complex_unassigned', true)) {
-  throw new Error(`FAIL UK placeholders active: ${flags}`);
+if (!has('maintenance=0')) {
+  throw new Error(`FAIL ambiguous seed-shaped maintenance@0 must not be mass-deleted: ${after}`);
+}
+if (!has('usr_import_zero=0') || !has('usr_admin_zero=0')) {
+  throw new Error(`FAIL usr zero lines: ${after}`);
+}
+if (!has('security=150')) throw new Error(`FAIL non-zero seed line: ${after}`);
+if (!has('complex_unassigned=0')) {
+  throw new Error(`FAIL unassigned line must not be deleted without provenance: ${after}`);
 }
 
-console.log(JSON.stringify({ ok: true, codes, flags }, null, 2));
+const createDef = psql(`select pg_get_functiondef('public.admin_create_budget_year(integer, text)'::regprocedure)`);
+if (/from public\.budget_categories as c where c\.active is true/i.test(createDef)) {
+  throw new Error('FAIL admin_create_budget_year still auto-seeds active categories');
+}
+
+const execDef = psql(`select pg_get_functiondef('public.admin_budget_execution(uuid)'::regprocedure)`);
+if (!/complex_unassigned/.test(execDef)) {
+  throw new Error('FAIL execution must mention complex_unassigned exclusion');
+}
+
+console.log(JSON.stringify({
+  ok: true,
+  counterexample: 'imported cleaning@0 blank note preserved',
+  noProvenanceColumn: true,
+  noHistoricalDeletes: true,
+  after,
+}, null, 2));

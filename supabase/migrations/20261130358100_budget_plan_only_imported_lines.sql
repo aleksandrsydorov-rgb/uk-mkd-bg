@@ -1,78 +1,16 @@
 -- Budget plan/execution show only articles that exist as budget_lines for the year
 -- (including planned_amount_eur = 0 from import/admin). Stop auto-seeding catalog
--- lines on year create / carryover. Remove only auto-seed zero lines on reserved
--- system catalog codes. Keep client_expense + complex_unassigned for UK expenses.
+-- lines on year create / carryover. Keep client_expense + complex_unassigned for UK.
 --
--- Auto-seed fingerprint (all must hold) — only then a line may be deleted:
---   1) category.code is in the closed product seed set below (not usr_* codes;
---      admin_create_budget_category_line always creates usr_*);
---   2) planned_amount_eur = 0 (admin_create_budget_year / ensure always inserted 0);
---   3) note is null/blank (auto-seed never sets note);
---   4) no budget_adjustments for that (year_id, category_id).
--- Non-zero lines, noted lines, adjusted lines, expenses, category rows, and
--- adjustment history are never deleted. Seed catalog rows stay active so
--- first-run/import can still resolve known codes by name.
+-- IMPORTANT: budget_lines has no provenance column (no import/admin/auto_seed flag).
+-- A seed-code row with planned_amount_eur=0, blank note, and no adjustments is
+-- indistinguishable from an imported zero on the same catalog code (e.g. cleaning).
+-- Therefore this migration NEVER deletes historical budget_lines. Ambiguous rows
+-- stay; operators may remove unwanted seed zeros manually in a draft year.
+-- Unused seed codes are kept out of admin "add" pickers via list RPC filters.
+-- complex_unassigned is excluded from plan/execution displays (UK placeholder).
 
 begin;
-
--- ---------------------------------------------------------------------------
--- Built-in seed codes (product catalog; admin_create uses usr_* only)
--- ---------------------------------------------------------------------------
-create temporary table _budget_seed_codes (
-  code text primary key
-) on commit drop;
-
-insert into _budget_seed_codes (code) values
-  ('maintenance'),
-  ('cleaning'),
-  ('security'),
-  ('repairs'),
-  ('utilities_common'),
-  ('management'),
-  ('other'),
-  ('1.10'),
-  ('svc_cctv'),
-  ('svc_guard_post'),
-  ('svc_hall_clean'),
-  ('svc_reserve'),
-  ('ops_reserve');
-
--- Guard: never touch non-zero seed lines (import/admin amounts on reserved codes).
--- If any exist, keep them; cleanup below excludes planned_amount_eur <> 0.
-
--- Delete only auto-seed shaped zero lines (no note, no adjustments).
--- Do not delete adjustments, expenses, or categories.
-delete from public.budget_lines as l
-using public.budget_categories as c
-where l.category_id = c.id
-  and c.code in (select s.code from _budget_seed_codes as s)
-  and coalesce(l.planned_amount_eur, 0) = 0
-  and nullif(btrim(coalesce(l.note, '')), '') is null
-  and not exists (
-    select 1
-    from public.budget_adjustments as a
-    where a.year_id = l.year_id
-      and a.category_id = l.category_id
-  );
-
--- Placeholder complex_unassigned was also auto-seeded into years with amount 0;
--- it must stay as a category for UK flow but must not appear as a plan article
--- unless an admin/import explicitly set a non-zero line or note/adjustment.
-delete from public.budget_lines as l
-using public.budget_categories as c
-where l.category_id = c.id
-  and c.code = 'complex_unassigned'
-  and coalesce(l.planned_amount_eur, 0) = 0
-  and nullif(btrim(coalesce(l.note, '')), '') is null
-  and not exists (
-    select 1
-    from public.budget_adjustments as a
-    where a.year_id = l.year_id
-      and a.category_id = l.category_id
-  );
-
--- Do not DELETE or deactivate seed category rows: first-run / import still resolve
--- catalog codes by name. Plan UI hides unused seeds via list RPCs + lines-only execution.
 
 -- ---------------------------------------------------------------------------
 -- Admin category picker: unused seed catalog codes stay out of "add line" lists
@@ -181,6 +119,7 @@ begin
   ) as adj on true
   where l.year_id = p_year_id
     and c.counts_in_complex_budget is true
+    and c.code is distinct from 'complex_unassigned'
   order by c.sort_order, c.code;
 end;
 $fn$;
@@ -243,7 +182,8 @@ begin
     where a.year_id = p_year_id and a.category_id = c.id
   ) as adj on true
   where l.year_id = p_year_id
-    and c.counts_in_complex_budget is true;
+    and c.counts_in_complex_budget is true
+    and c.code is distinct from 'complex_unassigned';
 
   return coalesce(v_result, 0);
 end;
@@ -406,7 +346,8 @@ begin
   from public.budget_lines as l
   join public.budget_categories as c on c.id = l.category_id
   where l.year_id = v_row.id
-    and c.counts_in_complex_budget is true;
+    and c.counts_in_complex_budget is true
+    and c.code is distinct from 'complex_unassigned';
 
   select coalesce(jsonb_agg(jsonb_build_object(
     'category_id', c.id,
@@ -507,7 +448,8 @@ begin
   from public.budget_lines as l
   join public.budget_categories as c on c.id = l.category_id
   where l.year_id = v_row.id
-    and c.counts_in_complex_budget is true;
+    and c.counts_in_complex_budget is true
+    and c.code is distinct from 'complex_unassigned';
 
   return jsonb_build_object(
     'year', jsonb_build_object(

@@ -61,6 +61,17 @@ const countAfter = Number(env.COUNT_AFTER || 0);
 const baseVersion = String(env.BASE_VERSION || '').trim();
 const propsExpected = Number(env.PROPS || 115);
 const compositionMd = String(env.COMPOSITION_MD || '').replace(/\\n/g, '\n');
+/** Versions that must already be recorded before this pack applies (resume prefix). */
+const requiredPresent = String(env.REQUIRED_PRESENT_VERSIONS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+/** Extra schema_migrations versions to assert in postcheck beyond MIG_FILES (e.g. already-applied prefix). */
+const postcheckExtraVersions = String(env.POSTCHECK_EXTRA_VERSIONS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const postcheckVersions = [...new Set([...postcheckExtraVersions, ...versions])].sort();
 if (!Number.isFinite(countBefore) || !Number.isFinite(countAfter) || !baseVersion) {
   throw new Error('pack env COUNT_BEFORE, COUNT_AFTER, BASE_VERSION are required');
 }
@@ -166,6 +177,24 @@ begin
     raise exception 'PRECHECK_FAIL missing base version ${baseVersion}';
   end if;
 
+${
+  requiredPresent.length
+    ? `  -- Required already-applied prefix (resume from partial upgrade).
+  if exists (
+    select 1
+    from (
+      values
+${requiredPresent.map((v) => `        ('${v}')`).join(',\n')}
+    ) as required(version)
+    where not exists (
+      select 1 from supabase_migrations.schema_migrations sm where sm.version = required.version
+    )
+  ) then
+    raise exception 'PRECHECK_FAIL missing required already-applied versions (expected 56500-57000 present)';
+  end if;
+`
+    : ''
+}
   -- Package versions must form a prefix (no holes) so resume cannot skip a failed mid version.
   for v_i in 1 .. array_length(v_pkg, 1) loop
     select exists(
@@ -207,7 +236,7 @@ const postcheckAssertions = readPostcheckAssertions(root)
     `select string_agg(version, ', ' order by version) into v_missing
   from (
     values
-${versions.map((v) => `      ('${v}')`).join(',\n')}
+${postcheckVersions.map((v) => `      ('${v}')`).join(',\n')}
   ) as required(version)
   where not exists (
     select 1 from supabase_migrations.schema_migrations sm where sm.version = required.version
@@ -314,7 +343,7 @@ ${precheckAssertions}
 `;
 
 const postcheck = buildUpgradePostcheckSql({
-  versions,
+  versions: postcheckVersions,
   countAfter,
   props: propsExpected,
   assertionsSql: postcheckAssertions,

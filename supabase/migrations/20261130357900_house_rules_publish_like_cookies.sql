@@ -1,5 +1,8 @@
 -- House rules publish like cookies: no approval act gate, no owner offer-ack requirement.
 
+
+begin;
+
 create or replace function public.portal_legal_admin_publish(
   p_revision_id uuid,
   p_acceptance_required boolean,
@@ -115,3 +118,5 @@ begin
   end if;
 end;
 $function$;
+
+commit;

@@ -1,5 +1,8 @@
 -- Mandatory first-run stage: publish portal legal pack before wizard finish.
 
+
+begin;
+
 insert into public.first_run_stage_catalog (
   stage_key, sort_order, required, module_key, label_i18n_key
 )
@@ -363,3 +366,5 @@ $function$;
 
 revoke all on function public.first_run_assert_ready_to_complete(uuid) from public, anon;
 grant execute on function public.first_run_assert_ready_to_complete(uuid) to authenticated;
+
+commit;

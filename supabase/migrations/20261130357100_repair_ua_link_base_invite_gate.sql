@@ -4,6 +4,9 @@
 --   42703 | column l.invite_card_ok does not exist
 -- Restore the 48000 link_base shape and keep links RPC aligned with invite gate fields.
 
+
+begin;
+
 drop function if exists public.user_activation_link_base();
 
 create or replace function public.user_activation_link_base()
@@ -202,3 +205,5 @@ revoke all on function public.admin_user_activation_links(text, text, text, text
   from public, anon;
 grant execute on function public.admin_user_activation_links(text, text, text, text, text, integer)
   to authenticated, service_role;
+
+commit;

@@ -1,5 +1,8 @@
 -- Allow admins to permanently delete a draft legal revision (not published).
 
+
+begin;
+
 create or replace function public.portal_legal_admin_delete_draft(p_revision_id uuid)
 returns uuid
 language plpgsql
@@ -55,3 +58,5 @@ $$;
 
 revoke all on function public.portal_legal_admin_delete_draft(uuid) from public, anon;
 grant execute on function public.portal_legal_admin_delete_draft(uuid) to authenticated;
+
+commit;

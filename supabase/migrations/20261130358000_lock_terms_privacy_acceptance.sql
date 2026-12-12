@@ -1,6 +1,9 @@
 -- Terms always require owner acceptance; privacy always offers acknowledgement.
 -- Admin UI no longer exposes toggles; publish ignores caller flags for these kinds.
 
+
+begin;
+
 create or replace function public.portal_legal_admin_publish(
   p_revision_id uuid,
   p_acceptance_required boolean,
@@ -65,3 +68,5 @@ begin
   return rev.id;
 end;
 $$;
+
+commit;

@@ -13,10 +13,12 @@ type Body = {
   staffName?: string;
   role?: string;
   inviteLink?: string;
+  /** Preferred: server rebuilds public /auth/staff-invite URL from SITE_URL. */
+  token?: string;
   expiresAt?: string | null;
 };
 
-/** Admin-only: write local mail sink + optional Email Core enqueue for staff invite. */
+/** Admin-only: enqueue staff invite via Email Core (same path as owner PB1) + worker kick. */
 export async function POST(request: Request) {
   const supabase = await createClient();
   const {
@@ -40,26 +42,27 @@ export async function POST(request: Request) {
 
   const inviteId = String(body.inviteId ?? '').trim();
   const email = normalizeEmail(String(body.email ?? ''));
+  const token = String(body.token ?? '').trim();
   const inviteLink = String(body.inviteLink ?? '').trim();
-  if (!inviteId || !email || !inviteLink) {
+  if (!inviteId || !email || (!token && !inviteLink)) {
     return NextResponse.json({ ok: false, error: 'missing_fields' }, { status: 400 });
   }
 
-  // Refuse non-test domains if somehow pointed at real mail in firstrun scripts —
-  // product UI may invite any domain; verification uses @e2e.local only.
+  // Service role: same as email/test-send — enqueue + provider send without user JWT limits.
   const admin = createServiceRoleClient();
   const result = await deliverStaffInviteMail(admin, {
     inviteId,
     toEmail: email,
     staffName: String(body.staffName ?? ''),
     role: String(body.role ?? ''),
-    inviteLink,
+    inviteLink: inviteLink || null,
+    token: token || null,
     expiresAt: body.expiresAt ?? null,
   });
 
   // Never return invite tokens, filesystem paths, or provider secrets to the browser.
   return NextResponse.json({
-    ok: result.delivery !== 'failed',
+    ok: result.delivery !== 'failed' && result.delivery !== 'copy_link',
     delivery: result.delivery,
     error: result.error ?? null,
     outbox_id: result.outbox_id ?? null,

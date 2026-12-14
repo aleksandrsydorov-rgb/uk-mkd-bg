@@ -71,6 +71,56 @@ export async function emailCoreNotifyPb1Invite(
   };
 }
 
+/** Staff workplace invitations — same honesty model as PB1 (public link required). */
+export async function emailCoreNotifyStaffInvite(
+  supabase: Sb,
+  input: {
+    inviteId: string;
+    toEmail: string;
+    inviteLink: string;
+    staffName?: string | null;
+    roleLabel?: string | null;
+    locale?: EmailTemplateLocale | string | null;
+    installationLocale?: EmailTemplateLocale | string | null;
+  }
+) {
+  const inviteLink = String(input.inviteLink ?? '').trim();
+  if (!isPublicInviteUrl(inviteLink)) {
+    return {
+      result: null,
+      honesty: 'FAILED' as ModuleHonestyStatus,
+      errorCode: 'invite_link_missing_or_non_public',
+    };
+  }
+  const locale = resolveEmailLocale(input.locale, input.installationLocale);
+  const result = await safeEnqueue(supabase, {
+    consumer: 'staffInvite',
+    toEmail: input.toEmail,
+    templateKey: 'staff_invite',
+    eventKey: 'staff_invite',
+    locale,
+    context: {
+      inviteId: input.inviteId,
+      entityId: input.inviteId,
+      toEmail: input.toEmail,
+      eventKey: 'staff_invite',
+      version: 'v1',
+    },
+    payload: {
+      invite_id: input.inviteId,
+      invite_link: inviteLink,
+      recipient_name: String(input.staffName ?? '').trim() || '—',
+      role_label: String(input.roleLabel ?? '').trim() || '—',
+      staff_name: String(input.staffName ?? '').trim(),
+    },
+  });
+  return {
+    result,
+    honesty: result?.honesty ?? EMAIL_CORE_CONSUMERS.staffInvite.honestyWhenNotReady,
+    errorCode: null as string | null,
+  };
+}
+
 /** Cancel queued/blocked PB1 outbox rows after revoke (no-op if migration not applied). */
 export async function emailCoreCancelPb1InviteOutbox(
   supabase: Sb,

@@ -4762,6 +4762,7 @@ function AdminPortal() {
     staffName: string;
     role: string;
     inviteLink: string;
+    token?: string;
     expiresAt?: string | null;
   }) {
     const res = await fetch('/api/admin/staff-invite/deliver', {
@@ -4789,6 +4790,7 @@ function AdminPortal() {
       staffName: meta?.name ?? '',
       role: meta?.role ?? created.role,
       inviteLink: created.invite_link,
+      token: created.token,
       expiresAt: created.expires_at,
     });
     setStaffInviteLink(created.invite_link);

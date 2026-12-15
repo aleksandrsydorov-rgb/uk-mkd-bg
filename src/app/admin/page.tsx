@@ -77,7 +77,7 @@ import {
   navSectionIcon,
   navSectionIconChipClass,
 } from '@/components/nav/NavIcons';
-import { labelCategory, labelExpenseStatus, labelListing, labelOccupancy, labelOccupantKind, labelOwnerType, labelPriority, labelRequestStatus, labelStaffCabinet, labelStaffRole, labelTransfer } from '@/i18n/labels';
+import { labelCategory, labelExpenseStatus, labelListing, labelOccupancy, labelOccupantKind, labelOwnerType, labelPriority, labelRequestStatus, labelStaffCabinet, labelStaffRole, labelTransfer, occupancyStatusTone } from '@/i18n/labels';
 import { StatusBadge } from '@/components/account/ownerUi';
 import {
   AdminPageHeader,
@@ -3224,7 +3224,7 @@ function AdminPortal() {
     switch (status) {
       case 'owner': return 'text-accent';
       case 'standby': return 'text-warning';
-      case 'rented': return 'text-accent';
+      case 'rented': return 'text-success';
       default: return 'text-accent';
     }
   }
@@ -6290,8 +6290,13 @@ function AdminPortal() {
                         ) : null}
                         <StatusBadge
                           label={occupancyLabel(p.occupancy_status)}
-                          tone={p.occupancy_status === 'standby' ? 'warning' : 'info'}
+                          tone={occupancyStatusTone(p.occupancy_status)}
                         />
+                        {p.occupancy_status === 'rented' && (p.occupant_name ?? '').trim() ? (
+                          <p className="max-w-[9rem] truncate text-right text-[10px] text-secondary" title={(p.occupant_name ?? '').trim()}>
+                            {(p.occupant_name ?? '').trim()}
+                          </p>
+                        ) : null}
                         {occupancyPeriodForProperty(p) ? (
                           <p className="max-w-[9rem] text-right text-[10px] text-muted">
                             {occupancyPeriodForProperty(p)}
@@ -6394,8 +6399,13 @@ function AdminPortal() {
                         <td className={`${adminTableCellClass} text-center`}>
                           <StatusBadge
                             label={occupancyLabel(p.occupancy_status)}
-                            tone={p.occupancy_status === 'standby' ? 'warning' : 'info'}
+                            tone={occupancyStatusTone(p.occupancy_status)}
                           />
+                          {p.occupancy_status === 'rented' && (p.occupant_name ?? '').trim() ? (
+                            <p className="mt-1 truncate text-[11px] text-secondary" title={(p.occupant_name ?? '').trim()}>
+                              {(p.occupant_name ?? '').trim()}
+                            </p>
+                          ) : null}
                           {occupancyPeriodForProperty(p) ? (
                             <p className="mt-1 text-[11px] text-muted">{occupancyPeriodForProperty(p)}</p>
                           ) : null}
@@ -10852,7 +10862,7 @@ function ApartmentDetailModal({
             </span>
             <StatusBadge
               label={labelOccupancy(property.occupancy_status, t)}
-              tone={property.occupancy_status === 'standby' ? 'warning' : 'info'}
+              tone={occupancyStatusTone(property.occupancy_status)}
             />
             {property.archived_at ? (
               <StatusBadge label={t('admin.aptArchivedBadge')} tone="warning" />
@@ -11009,6 +11019,17 @@ function ApartmentDetailModal({
                     label={t('admin.aptOccupancyMode')}
                     value={labelOccupancy(property.occupancy_status, t)}
                   />
+                  {occupancyPeriodLabel ? (
+                    <InfoRow label={t('admin.aptOccupancyPeriod')} value={occupancyPeriodLabel} />
+                  ) : null}
+                  {(property.occupant_name ?? '').trim() &&
+                  (property.occupancy_status === 'rented' ||
+                    normalizeOccupantKind(property.occupant_kind) !== 'owner') ? (
+                    <InfoRow
+                      label={t('admin.aptSpecifiedOccupant')}
+                      value={(property.occupant_name ?? '').trim()}
+                    />
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -11313,7 +11334,7 @@ function ApartmentDetailModal({
                     <span className="sm:max-w-[45%] sm:text-right">
                       <StatusBadge
                         label={labelOccupancy(property.occupancy_status, t)}
-                        tone={property.occupancy_status === 'standby' ? 'warning' : 'info'}
+                        tone={occupancyStatusTone(property.occupancy_status)}
                       />
                     </span>
                   </div>

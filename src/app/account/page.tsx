@@ -341,6 +341,7 @@ function AccountPageInner() {
   const guestCanAnnounce = guestHasLocalAction(guestPerms, 'announcements.guest_audience');
   const guestCanDocs = guestHasLocalAction(guestPerms, 'documents.guest_audience');
   const guestCanServicesOverview = guestHasLocalAction(guestPerms, 'services.overview');
+  const guestCanCleaning = guestHasLocalAction(guestPerms, 'cleaning.order');
   const guestRelationLabel = useMemo(() => {
     if (!activeGuestAccess) return null;
     const key = `account.guestRelation_${activeGuestAccess.relation_type}` as const;
@@ -379,7 +380,7 @@ function AccountPageInner() {
         ...(guestServices
           ? [{ key: 'ук' as const, label: t('account.navServices'), icon: navSectionIcon('ук') }]
           : []),
-        ...(securityEnabled && guestCanSecurity
+        ...((securityEnabled && guestCanSecurity) || (cleaningEnabled && guestCanCleaning)
           ? [{ key: 'услуги' as const, label: t('account.navFacilityServices'), icon: navSectionIcon('услуги') }]
           : []),
         ...(buildingDocsNavEnabled
@@ -443,6 +444,7 @@ function AccountPageInner() {
     guestCanAnnounce,
     guestCanDocs,
     guestCanServicesOverview,
+    guestCanCleaning,
   ]);
   const [waterTariff, setWaterTariff] = useState<CurrentWaterTariffView | null>(null);
   const [electricityTariff, setElectricityTariff] = useState<CurrentElectricityTariffView | null>(null);
@@ -1825,7 +1827,9 @@ function AccountPageInner() {
         // Guest without facility section — fall through to allow check.
       } else if (
         (activeMenu === 'охрана' && securityEnabled && (!guestContext || guestCanSecurity)) ||
-        (activeMenu === 'уборка' && cleaningEnabled && !guestContext) ||
+        (activeMenu === 'уборка' &&
+          cleaningEnabled &&
+          (!guestContext || guestCanCleaning)) ||
         (activeMenu === 'интернет' && internetEnabled && !guestContext)
       ) {
         setFacilityServiceTab(activeMenu);
@@ -1903,6 +1907,7 @@ function AccountPageInner() {
     cleaningEnabled,
     internetEnabled,
     guestCanSecurity,
+    guestCanCleaning,
     appealsNavEnabled,
     pollsEnabled,
     budgetEnabled,
@@ -1931,7 +1936,7 @@ function AccountPageInner() {
     if (!facilityServicesEnabled) return;
     const allowed: OwnerFacilityTab[] = [];
     if (securityEnabled && (!guestContext || guestCanSecurity)) allowed.push('охрана');
-    if (cleaningEnabled && !guestContext) allowed.push('уборка');
+    if (cleaningEnabled && (!guestContext || guestCanCleaning)) allowed.push('уборка');
     if (internetEnabled && !guestContext) allowed.push('интернет');
     if (allowed.length === 0) return;
     if (!allowed.includes(facilityServiceTab)) {
@@ -1945,6 +1950,7 @@ function AccountPageInner() {
     internetEnabled,
     guestContext,
     guestCanSecurity,
+    guestCanCleaning,
   ]);
 
   useEffect(() => {
@@ -2976,7 +2982,7 @@ function AccountPageInner() {
   function selectFacilityServiceTab(tab: OwnerFacilityTab) {
     let next = tab;
     const canSecurity = securityEnabled && (!guestContext || guestCanSecurity);
-    const canCleaning = cleaningEnabled && !guestContext;
+    const canCleaning = cleaningEnabled && (!guestContext || guestCanCleaning);
     const canInternet = internetEnabled && !guestContext;
     if (tab === 'охрана' && !canSecurity) {
       next = canCleaning ? 'уборка' : canInternet ? 'интернет' : 'охрана';
@@ -3853,12 +3859,12 @@ function AccountPageInner() {
             ...(securityEnabled && (!guestContext || guestCanSecurity)
               ? ([{ id: 'охрана' as const, label: t('account.navSecurity') }] as const)
               : []),
-            ...(cleaningEnabled && !guestContext
+            ...(cleaningEnabled && (!guestContext || guestCanCleaning)
               ? ([
                   {
                     id: 'уборка' as const,
                     label: t('account.navCleaning'),
-                    count: unseenCleaningDoneCount || undefined,
+                    count: guestContext ? undefined : unseenCleaningDoneCount || undefined,
                   },
                 ] as const)
               : []),
@@ -3900,12 +3906,15 @@ function AccountPageInner() {
                   ) : null}
                 </div>
               ) : null}
-              {cleaningEnabled && !guestContext && property && shownFacility === 'уборка' ? (
+              {cleaningEnabled &&
+              (!guestContext || guestCanCleaning) &&
+              property &&
+              shownFacility === 'уборка' ? (
                 <OwnerCleaning
                   supabase={supabase}
                   propertyId={property.id}
                   serviceLocked={scopeLocked('cleaning')}
-                  onUnseenDoneCleared={clearUnseenCleaningDone}
+                  onUnseenDoneCleared={guestContext ? undefined : clearUnseenCleaningDone}
                 />
               ) : null}
               {internetEnabled && !guestContext ? (

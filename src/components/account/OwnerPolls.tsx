@@ -71,10 +71,13 @@ export function OwnerPolls({
   const { t, dateLocale } = useI18n();
   const [filter, setFilter] = useState<'active' | 'done' | 'all'>('active');
   const [openId, setOpenId] = useState<number | null>(focusPollId);
+  /** When a lone active poll is auto-expanded, Close must still be able to collapse it. */
+  const [collapsedAloneId, setCollapsedAloneId] = useState<number | null>(null);
 
   useEffect(() => {
     if (focusPollId == null) return;
     setOpenId(focusPollId);
+    setCollapsedAloneId(null);
     const target = polls.find((p) => p.id === focusPollId);
     if (target && !isPollAcceptingVotes(target)) setFilter('all');
     else setFilter('active');
@@ -108,7 +111,10 @@ export function OwnerPolls({
             { id: 'all', label: t('account.filterAll') },
           ]}
           value={filter}
-          onChange={setFilter}
+          onChange={(next) => {
+            setFilter(next);
+            setCollapsedAloneId(null);
+          }}
         />
       ) : null}
       {sorted.length === 0 ? (
@@ -128,7 +134,9 @@ export function OwnerPolls({
           const open = isPollAcceptingVotes(poll);
           const tally = tallyFromAggregates(options, pollTallies);
           const decision = pollDecisionLabel(poll, tally.accepted);
-          const expanded = openId === poll.id || (filter === 'active' && open && sorted.length === 1);
+          const aloneActiveAuto =
+            filter === 'active' && open && sorted.length === 1 && collapsedAloneId !== poll.id;
+          const expanded = openId === poll.id || aloneActiveAuto;
           const start = poll.voting_starts ? formatOwnerDate(poll.voting_starts, dateLocale) : null;
           const end = poll.deadline ? formatOwnerDate(poll.deadline, dateLocale) : null;
           const myOption = options.find((o) => o.id === myVote?.option_id);
@@ -205,7 +213,19 @@ export function OwnerPolls({
                 </div>
               ) : null}
               <div className="mt-2">
-                <TextLinkButton onClick={() => setOpenId(expanded ? null : poll.id)}>
+                <TextLinkButton
+                  onClick={() => {
+                    if (expanded) {
+                      setOpenId(null);
+                      if (filter === 'active' && open && sorted.length === 1) {
+                        setCollapsedAloneId(poll.id);
+                      }
+                      return;
+                    }
+                    setCollapsedAloneId(null);
+                    setOpenId(poll.id);
+                  }}
+                >
                   {expanded
                     ? t('common.close')
                     : open

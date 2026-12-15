@@ -12,6 +12,7 @@ export const GUEST_ACTION_KEYS = [
   'announcements.guest_audience',
   'documents.guest_audience',
   'services.overview',
+  'cleaning.order',
 ] as const;
 
 export type GuestActionKey = (typeof GUEST_ACTION_KEYS)[number];
@@ -35,6 +36,7 @@ const ACTION_MODULE: Record<GuestActionKey, string | null> = {
   'announcements.guest_audience': 'announcements',
   'documents.guest_audience': 'building_documents',
   'services.overview': null,
+  'cleaning.order': 'cleaning',
 };
 
 const ACTION_CATEGORY: Record<GuestActionKey, GuestActionCategory> = {
@@ -46,6 +48,7 @@ const ACTION_CATEGORY: Record<GuestActionKey, GuestActionCategory> = {
   'announcements.guest_audience': 'info',
   'documents.guest_audience': 'info',
   'services.overview': 'services',
+  'cleaning.order': 'services',
 };
 
 /** Actions never grantable via ordinary owner invite (server also rejects). */

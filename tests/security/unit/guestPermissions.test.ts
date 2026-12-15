@@ -34,11 +34,12 @@ describe('Guest permissions catalog', () => {
   });
 
   it('only lists grantable actions for enabled modules', () => {
-    const actions = filterGrantableActions(['water', 'chat']);
+    const actions = filterGrantableActions(['water', 'chat', 'cleaning']);
     const keys = actions.map((a) => a.action);
     expect(keys).toContain('water.submit_readings');
     expect(keys).toContain('chat.with_uk');
     expect(keys).toContain('services.overview');
+    expect(keys).toContain('cleaning.order');
     expect(keys).not.toContain('electricity.submit_readings');
     expect(keys).not.toContain('security.own');
   });

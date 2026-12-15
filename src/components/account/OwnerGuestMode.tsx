@@ -155,19 +155,23 @@ export function OwnerGuestMode({
       }
       setRows((data as GuestAccessRow[] | null) ?? []);
 
+      // Prefer local catalog × enabled modules so every grantable surface (incl. new
+      // keys) appears even if the RPC payload is stale or oddly typed.
+      const localGrantable = filterGrantableActions(enabledModules);
       const grantRes = await rpc.rpc('owner_list_grantable_guest_actions', {
         p_property_id: propertyId,
       });
-      if (!grantRes.error && Array.isArray(grantRes.data)) {
-        setGrantable(
-          (grantRes.data as GrantableGuestAction[]).filter((row) =>
-            enabledModules.size === 0
-              ? true
-              : row.module_key == null || enabledModules.has(row.module_key),
-          ),
+      if (!grantRes.error && Array.isArray(grantRes.data) && grantRes.data.length > 0) {
+        const fromRpc = (grantRes.data as GrantableGuestAction[]).filter((row) =>
+          enabledModules.size === 0
+            ? true
+            : row.module_key == null || enabledModules.has(row.module_key),
         );
+        const byAction = new Map<string, GrantableGuestAction>();
+        for (const row of [...fromRpc, ...localGrantable]) byAction.set(row.action, row);
+        setGrantable([...byAction.values()]);
       } else {
-        setGrantable(filterGrantableActions(enabledModules));
+        setGrantable(localGrantable);
       }
     } catch (e: unknown) {
       setError(ownerVisibleError(e, t('err.loadApt'), t));
@@ -199,46 +203,56 @@ export function OwnerGuestMode({
     onToggle: (action: GuestActionKey, on: boolean) => void,
     disabled: boolean,
   ) {
-    const flat = grouped.flatMap((g) => g.items);
     return (
-      <div className="space-y-3">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {flat.map((item) => {
-            const checked = value[item.action] === true;
-            const hint = actionHint(item.action);
-            return (
-              <label
-                key={item.action}
-                className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2.5"
-              >
-                <span className="min-w-0">
-                  <span className="block text-sm text-foreground">{actionLabel(item.action)}</span>
-                  {hint ? <span className="mt-0.5 block text-xs text-muted">{hint}</span> : null}
-                </span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={checked}
-                  disabled={disabled}
-                  onClick={() => onToggle(item.action, !checked)}
-                  className={`relative h-6 w-11 shrink-0 rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-50 ${
-                    checked ? 'bg-accent' : 'bg-border'
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
-                      checked ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                    aria-hidden
-                  />
-                </button>
-              </label>
-            );
-          })}
-        </div>
+      <div className="space-y-4">
+        {grouped.map((group) => (
+          <div key={group.cat} className="space-y-2">
+            <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted">
+              {t(`account.guestPermCat_${group.cat}`)}
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {group.items.map((item) => {
+                const checked = value[item.action] === true;
+                const hint = actionHint(item.action);
+                return (
+                  <label
+                    key={item.action}
+                    className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2.5"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-sm text-foreground">{actionLabel(item.action)}</span>
+                      {hint ? <span className="mt-0.5 block text-xs text-muted">{hint}</span> : null}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={checked}
+                      disabled={disabled}
+                      onClick={() => onToggle(item.action, !checked)}
+                      className={`relative h-6 w-11 shrink-0 rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-50 ${
+                        checked ? 'bg-accent' : 'bg-border'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
+                          checked ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                        aria-hidden
+                      />
+                    </button>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        ))}
         <p className="text-xs text-muted">{t('account.guestPermPaidClosed')}</p>
       </div>
     );
+  }
+
+  function guestPeriodInvalid(): boolean {
+    return Boolean(validFrom && validUntil && validUntil < validFrom);
   }
 
   async function handleCreateConfirmed() {
@@ -248,6 +262,10 @@ export function OwnerGuestMode({
     }
     if (requiresValidUntil(relationType) && !validUntil) {
       setError(t('account.guestModeShortTermUntilRequired'));
+      return;
+    }
+    if (guestPeriodInvalid()) {
+      setError(t('account.guestCheckoutBeforeCheckin'));
       return;
     }
     if (!guestPermissionsNonempty(perms)) {
@@ -263,8 +281,8 @@ export function OwnerGuestMode({
         p_property_id: propertyId,
         p_email: email.trim(),
         p_relation_type: relationType,
-        p_valid_from: validFrom ? new Date(validFrom).toISOString() : undefined,
-        p_valid_until: validUntil ? new Date(validUntil).toISOString() : undefined,
+        p_valid_from: validFrom ? new Date(`${validFrom}T12:00:00`).toISOString() : undefined,
+        p_valid_until: validUntil ? new Date(`${validUntil}T12:00:00`).toISOString() : undefined,
         p_permissions: permissionsPayload(perms),
       });
       if (rpcErr) throw rpcErr;
@@ -283,6 +301,10 @@ export function OwnerGuestMode({
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    if (guestPeriodInvalid()) {
+      setError(t('account.guestCheckoutBeforeCheckin'));
+      return;
+    }
     if (!guestPermissionsNonempty(perms)) {
       setError(t('account.guestPermRequired'));
       return;
@@ -382,10 +404,17 @@ export function OwnerGuestMode({
           <div />
           <div>
             <label className="mb-1 block text-sm text-secondary">{t('account.guestModeValidFrom')}</label>
-            <AppDateInput className={fieldClass}
+            <AppDateInput
+              className={fieldClass}
               value={validFrom}
-              onChange={(iso) => setValidFrom(iso)}
+              onChange={(iso) => {
+                setValidFrom(iso);
+                if (iso && validUntil && validUntil < iso) setValidUntil('');
+                setError(null);
+              }}
+              max={validUntil || undefined}
               disabled={busy || activeCount >= 2}
+              data-testid="guest-access-valid-from"
             />
           </div>
           <div>
@@ -393,12 +422,21 @@ export function OwnerGuestMode({
               {t('account.guestModeValidUntil')}
               {requiresValidUntil(relationType) ? ' *' : ''}
             </label>
-            <AppDateInput className={fieldClass}
+            <AppDateInput
+              className={fieldClass}
               value={validUntil}
-              onChange={(iso) => setValidUntil(iso)}
+              onChange={(iso) => {
+                setValidUntil(iso);
+                setError(null);
+              }}
+              min={validFrom || undefined}
               disabled={busy || activeCount >= 2}
               required={requiresValidUntil(relationType)}
+              data-testid="guest-access-valid-until"
             />
+            {guestPeriodInvalid() ? (
+              <p className="mt-1 text-xs text-danger">{t('account.guestCheckoutBeforeCheckin')}</p>
+            ) : null}
           </div>
         </div>
 

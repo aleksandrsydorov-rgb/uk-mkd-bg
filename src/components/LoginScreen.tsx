@@ -20,6 +20,8 @@ export function LoginScreen({
   loginLoading,
   onSubmit,
   embedded = false,
+  /** Render only the form fields (for SimpleLoginShell chrome). */
+  formOnly = false,
 }: {
   email: string;
   onEmailChange: (value: string) => void;
@@ -29,6 +31,7 @@ export function LoginScreen({
   loginLoading?: boolean;
   onSubmit: (e: React.FormEvent) => void;
   embedded?: boolean;
+  formOnly?: boolean;
 }) {
   const { t } = useI18n();
   const [resetBusy, setResetBusy] = useState(false);
@@ -72,15 +75,16 @@ export function LoginScreen({
     }
   }
 
+  const useEmbedStyles = embedded && !formOnly;
   const fields = (
-    <form onSubmit={onSubmit} className={embedded ? 'login-embed-form' : 'space-y-4'}>
+    <form onSubmit={onSubmit} className={useEmbedStyles ? 'login-embed-form' : 'space-y-4'}>
       <div>
-        <label className={embedded ? 'login-embed-label' : 'text-sm text-secondary'}>
+        <label className={useEmbedStyles ? 'login-embed-label' : 'text-sm text-secondary'}>
           {t('login.emailLabel')}
         </label>
         <input
           className={
-            embedded
+            useEmbedStyles
               ? 'login-embed-input'
               : 'mt-2 w-full rounded-[10px] border border-border-strong bg-surface px-3 py-3 text-base text-foreground'
           }
@@ -92,12 +96,12 @@ export function LoginScreen({
         />
       </div>
       <div>
-        <label className={embedded ? 'login-embed-label' : 'text-sm text-secondary'}>
+        <label className={useEmbedStyles ? 'login-embed-label' : 'text-sm text-secondary'}>
           {t('login.passwordLabel')}
         </label>
         <input
           className={
-            embedded
+            useEmbedStyles
               ? 'login-embed-input'
               : 'mt-2 w-full rounded-[10px] border border-border-strong bg-surface px-3 py-3 text-base text-foreground'
           }
@@ -111,7 +115,7 @@ export function LoginScreen({
         type="submit"
         disabled={loginLoading}
         className={
-          embedded
+          useEmbedStyles
             ? 'login-embed-submit'
             : 'min-h-11 w-full rounded-[10px] bg-accent px-4 py-3 font-semibold text-white hover:bg-accent-hover disabled:opacity-50'
         }
@@ -123,7 +127,7 @@ export function LoginScreen({
         disabled={resetBusy || loginLoading}
         onClick={() => void handleForgotPassword()}
         className={
-          embedded
+          useEmbedStyles
             ? 'text-left text-xs text-secondary underline-offset-2 hover:underline disabled:opacity-50'
             : 'w-full text-left text-sm text-secondary underline-offset-2 hover:underline disabled:opacity-50'
         }
@@ -151,6 +155,10 @@ export function LoginScreen({
       </p>
     </form>
   );
+
+  if (formOnly) {
+    return fields;
+  }
 
   if (embedded) {
     return (
@@ -185,7 +193,7 @@ export function LoginScreen({
         </div>
       </div>
       </div>
-      <PublicFooter cabinetHref="/" />
+      <PublicFooter cabinetHref="/" variant="legal" />
     </div>
   );
 }

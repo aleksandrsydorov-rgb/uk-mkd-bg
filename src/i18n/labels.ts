@@ -12,6 +12,15 @@ export function labelOccupancy(raw: string | null | undefined, t: Translate) {
   return t('status.occOwner');
 }
 
+/** Badge tone for residence mode — rented must not look like owner-occupied. */
+export function occupancyStatusTone(
+  raw: string | null | undefined,
+): 'info' | 'success' | 'warning' {
+  if (raw === 'standby') return 'warning';
+  if (raw === 'rented') return 'success';
+  return 'info';
+}
+
 export function labelOccupantKind(raw: string | null | undefined, t: Translate) {
   if (raw === 'tenant') return t('registry.occupantTenant');
   if (raw === 'user') return t('book.userOfProperty');

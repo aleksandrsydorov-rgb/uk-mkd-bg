@@ -5,7 +5,7 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { useI18n } from '@/i18n/I18nProvider';
 import { usePublicOperatorFacts } from '@/lib/portalLegal/usePublicOperatorFacts';
 
-const LINKS = [
+const LEGAL_LINKS = [
   ['/legal/operator', 'legal.linkContacts'],
   ['/legal/terms', 'legal.linkTerms'],
   ['/legal/privacy', 'legal.linkPrivacy'],
@@ -13,7 +13,16 @@ const LINKS = [
   ['/legal/house-rules', 'legal.linkRules'],
 ] as const;
 
-export function PublicFooter({ cabinetHref = '#resident-login' }: { cabinetHref?: string }) {
+export type PublicFooterVariant = 'full' | 'legal';
+
+export function PublicFooter({
+  cabinetHref = '#resident-login',
+  variant = 'full',
+}: {
+  cabinetHref?: string;
+  /** `legal` — operator/terms/privacy/cookies/rules + languages (login shell). */
+  variant?: PublicFooterVariant;
+}) {
   const { t } = useI18n();
   const { facts } = usePublicOperatorFacts();
   const complexLabel = facts.complex_display_name || t('legal.footerComplexFallback');
@@ -22,29 +31,32 @@ export function PublicFooter({ cabinetHref = '#resident-login' }: { cabinetHref?
       ? t('legal.footerIdentity', { name: facts.operator_name, eik: facts.eik })
       : t('legal.footerIdentityNoEik', { name: facts.operator_name })
     : t('legal.footerOperatorPending');
+  const showMarketingNav = variant === 'full';
 
   return (
     <footer className="home-foot">
       <div className="home-foot-inner">
-        <nav className="home-foot-nav" aria-label={t('home.navTitle')}>
-          <Link href="/" className="home-foot-nav-link">
-            {t('home.footerNavHome')}
-          </Link>
-          <span className="home-foot-sep" aria-hidden="true" />
-          <a href="/#infrastructure" className="home-foot-nav-link">
-            {t('home.navFacilities')}
-          </a>
-          <span className="home-foot-sep" aria-hidden="true" />
-          <a href="/#location" className="home-foot-nav-link">
-            {t('home.navLocation')}
-          </a>
-          <span className="home-foot-sep" aria-hidden="true" />
-          <Link href={cabinetHref} className="home-foot-nav-link">
-            {t('home.personalCabinet')}
-          </Link>
-        </nav>
+        {showMarketingNav ? (
+          <nav className="home-foot-nav" aria-label={t('home.navTitle')}>
+            <Link href="/" className="home-foot-nav-link">
+              {t('home.footerNavHome')}
+            </Link>
+            <span className="home-foot-sep" aria-hidden="true" />
+            <a href="/#infrastructure" className="home-foot-nav-link">
+              {t('home.navFacilities')}
+            </a>
+            <span className="home-foot-sep" aria-hidden="true" />
+            <a href="/#location" className="home-foot-nav-link">
+              {t('home.navLocation')}
+            </a>
+            <span className="home-foot-sep" aria-hidden="true" />
+            <Link href={cabinetHref} className="home-foot-nav-link">
+              {t('home.personalCabinet')}
+            </Link>
+          </nav>
+        ) : null}
         <nav className="home-foot-extra" aria-label={t('legal.linkContacts')}>
-          {LINKS.map(([href, key], index) => (
+          {LEGAL_LINKS.map(([href, key], index) => (
             <span key={href} className="home-foot-extra-item">
               {index > 0 ? <span className="home-foot-sep home-foot-sep-muted" aria-hidden="true" /> : null}
               <Link href={href} className="home-foot-nav-link">

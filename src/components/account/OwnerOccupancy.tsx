@@ -70,6 +70,14 @@ const emptyGuestForm = {
   check_out: '',
 };
 
+const emptyPetForm = {
+  species: 'dog',
+  name: '',
+  chip_no: '',
+  passport_no: '',
+  is_taken_to_public_places: false,
+};
+
 function ConfirmBar({
   text,
   onYes,
@@ -184,13 +192,7 @@ export function OwnerOccupancy({
   const [editingGuestId, setEditingGuestId] = useState<number | null>(null);
   const [petOpen, setPetOpen] = useState(false);
   const [guestForm, setGuestForm] = useState(emptyGuestForm);
-  const [petForm, setPetForm] = useState({
-    species: 'dog',
-    name: '',
-    chip_no: '',
-    passport_no: '',
-    is_taken_to_public_places: false,
-  });
+  const [petForm, setPetForm] = useState(emptyPetForm);
   const [savedFlash, setSavedFlash] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [guestError, setGuestError] = useState<string | null>(null);
@@ -201,6 +203,7 @@ export function OwnerOccupancy({
   const [ownerChangeText, setOwnerChangeText] = useState('');
   const [ownerChangeSaving, setOwnerChangeSaving] = useState(false);
   const [ownerChangeError, setOwnerChangeError] = useState<string | null>(null);
+  const [modeDialogOpen, setModeDialogOpen] = useState(false);
 
   useEffect(() => {
     setDraft(occupancyStatus);
@@ -217,6 +220,9 @@ export function OwnerOccupancy({
     setGuestOpen(false);
     setEditingGuestId(null);
     setGuestForm(emptyGuestForm);
+    setPetOpen(false);
+    setPetForm(emptyPetForm);
+    setModeDialogOpen(false);
   }, [
     occupancyStatus,
     occupantKind,
@@ -228,30 +234,15 @@ export function OwnerOccupancy({
     propertyId,
   ]);
 
-  const kindForSave: OccupantKind = draft === 'owner' ? 'owner' : draft === 'rented' ? rentedKind : occupantKind;
+  const kindForSave: OccupantKind = draft === 'rented' ? rentedKind : 'owner';
   const fromForSave =
     draft === 'rented'
       ? rentedCheckIn || null
       : draft === 'standby' && !untilUnknown
         ? standbyFrom || null
-        : draft === 'standby'
-          ? null
-          : null;
+        : null;
   const untilForSave =
-    draft === 'standby' ? (untilUnknown ? null : until || null) : draft === 'rented' ? until || null : occupantUntil;
-  const dirty =
-    draft !== occupancyStatus ||
-    (draft === 'rented' && rentedKind !== occupantKind) ||
-    (draft === 'owner' && occupantKind !== 'owner') ||
-    (draft === 'standby' &&
-      ((untilForSave ?? '') !== (occupantUntil ?? '') ||
-        (fromForSave ?? '') !== (occupantFrom ?? ''))) ||
-    (draft === 'rented' &&
-      ((details.name.trim() || null) !== (occupantName ?? null) ||
-        (details.phone.trim() || null) !== (occupantPhone ?? null) ||
-        (details.email.trim() || null) !== (occupantEmail ?? null) ||
-        (until || null) !== (occupantUntil ?? null) ||
-        (rentedCheckIn || null) !== (occupantFrom ?? null)));
+    draft === 'standby' ? (untilUnknown ? null : until || null) : draft === 'rented' ? until || null : null;
 
   const peopleCount = guests.length;
   const displayedOwners = displayedPropertyOwners(
@@ -273,7 +264,7 @@ export function OwnerOccupancy({
         : peopleCount > 0
           ? t('account.occResidentsN', { n: String(peopleCount) })
           : null;
-  const rentedPrimaryName = (details.name.trim() || occupantName || '').trim();
+  const rentedPrimaryName = (occupantName ?? '').trim();
   const savedPeriodLabel = formatOccupancyPeriod({
     from: occupantFrom,
     until: occupantUntil,
@@ -332,6 +323,61 @@ export function OwnerOccupancy({
     return null;
   }
 
+  function syncDraftFromSaved() {
+    setDraft(occupancyStatus);
+    setRentedKind(occupantKind === 'owner' ? 'tenant' : occupantKind);
+    setUntil(occupantUntil ?? '');
+    setUntilUnknown(!occupantUntil);
+    setRentedCheckIn(occupantFrom ?? '');
+    setStandbyFrom(occupantFrom ?? '');
+    setDetails({
+      name: occupantName ?? '',
+      phone: occupantPhone ?? '',
+      email: occupantEmail ?? '',
+    });
+  }
+
+  function openModeDialog(next: OccupancyStatus) {
+    setStatusError(null);
+    setDraft(next);
+    if (next === 'rented') {
+      if (occupancyStatus === 'rented') {
+        setRentedKind(occupantKind === 'owner' ? 'tenant' : occupantKind);
+        setDetails({
+          name: occupantName ?? '',
+          phone: occupantPhone ?? '',
+          email: occupantEmail ?? '',
+        });
+        setRentedCheckIn(occupantFrom ?? '');
+        setUntil(occupantUntil ?? '');
+        setUntilUnknown(false);
+      } else {
+        setRentedKind('tenant');
+        setDetails({ name: '', phone: '', email: '' });
+        setRentedCheckIn('');
+        setUntil('');
+        setUntilUnknown(false);
+      }
+    } else if (next === 'standby') {
+      if (occupancyStatus === 'standby') {
+        setStandbyFrom(occupantFrom ?? '');
+        setUntil(occupantUntil ?? '');
+        setUntilUnknown(!occupantUntil);
+      } else {
+        setStandbyFrom('');
+        setUntil('');
+        setUntilUnknown(true);
+      }
+    }
+    setModeDialogOpen(true);
+  }
+
+  function closeModeDialog() {
+    setModeDialogOpen(false);
+    setStatusError(null);
+    syncDraftFromSaved();
+  }
+
   async function saveStatus() {
     setStatusError(null);
     const coherence = validateResidenceSave({
@@ -348,12 +394,14 @@ export function OwnerOccupancy({
       await onSaveStatus({
         occupancy_status: draft,
         occupant_kind: kindForSave,
-        occupant_name: draft === 'rented' ? details.name.trim() || null : occupantName,
-        occupant_phone: draft === 'rented' ? details.phone.trim() || null : occupantPhone,
-        occupant_email: draft === 'rented' ? details.email.trim() || null : occupantEmail,
+        // Clear tenant contact when leaving «rented» so admin sees the real mode, not stale tenant data.
+        occupant_name: draft === 'rented' ? details.name.trim() || null : null,
+        occupant_phone: draft === 'rented' ? details.phone.trim() || null : null,
+        occupant_email: draft === 'rented' ? details.email.trim() || null : null,
         occupant_from: fromForSave,
         occupant_until: untilForSave,
       });
+      setModeDialogOpen(false);
       flash();
     } catch (err) {
       setStatusError(ownerVisibleError(err, t('err.status'), t));
@@ -391,9 +439,7 @@ export function OwnerOccupancy({
       } else {
         await onAddGuest(payload);
       }
-      setGuestForm(emptyGuestForm);
-      setGuestOpen(false);
-      setEditingGuestId(null);
+      closeGuestDialog();
       flash();
     } catch (err) {
       setGuestError(
@@ -402,19 +448,49 @@ export function OwnerOccupancy({
     }
   }
 
-  function beginEdit(g: OccupancyGuest) {
-    setEditingGuestId(g.id);
-    setGuestOpen(true);
+  function openGuestDialog(g?: OccupancyGuest) {
+    setGuestError(null);
     setPendingGuestId(null);
-    setGuestForm({
-      first_name: g.first_name,
-      last_name: g.last_name,
-      birth_year: g.birth_year != null ? String(g.birth_year) : '',
-      is_child: g.is_child,
-      is_permanent: g.is_permanent !== false,
-      check_in: g.check_in ? String(g.check_in).slice(0, 10) : '',
-      check_out: g.check_out ? String(g.check_out).slice(0, 10) : '',
-    });
+    if (g) {
+      setEditingGuestId(g.id);
+      setGuestForm({
+        first_name: g.first_name,
+        last_name: g.last_name,
+        birth_year: g.birth_year != null ? String(g.birth_year) : '',
+        is_child: g.is_child,
+        is_permanent: g.is_permanent !== false,
+        check_in: g.check_in ? String(g.check_in).slice(0, 10) : '',
+        check_out: g.check_out ? String(g.check_out).slice(0, 10) : '',
+      });
+    } else {
+      setEditingGuestId(null);
+      setGuestForm({ ...emptyGuestForm, check_in: rentedCheckIn });
+    }
+    setGuestOpen(true);
+  }
+
+  function closeGuestDialog() {
+    setGuestOpen(false);
+    setEditingGuestId(null);
+    setGuestForm(emptyGuestForm);
+    setGuestError(null);
+  }
+
+  function beginEdit(g: OccupancyGuest) {
+    openGuestDialog(g);
+  }
+
+  function openPetDialog() {
+    setPetError(null);
+    setPendingPetId(null);
+    setPetForm(emptyPetForm);
+    setPetOpen(true);
+  }
+
+  function closePetDialog() {
+    setPetOpen(false);
+    setPetForm(emptyPetForm);
+    setPetError(null);
   }
 
   async function submitPet(e: React.FormEvent) {
@@ -428,14 +504,7 @@ export function OwnerOccupancy({
         passport_no: petForm.passport_no.trim() || null,
         is_taken_to_public_places: petForm.is_taken_to_public_places,
       });
-      setPetForm({
-        species: 'dog',
-        name: '',
-        chip_no: '',
-        passport_no: '',
-        is_taken_to_public_places: false,
-      });
-      setPetOpen(false);
+      closePetDialog();
       flash();
     } catch (err) {
       setPetError(ownerVisibleError(err, t('err.save'), t));
@@ -448,14 +517,20 @@ export function OwnerOccupancy({
     { id: 'rented', title: t('account.occRent'), hint: t('account.occRentHint') },
   ];
 
-  const allowAddPeople = draft === 'owner' || draft === 'rented';
-  const showPeople = draft === 'owner' || draft === 'rented' || guests.length > 0;
+  const allowAddPeople = occupancyStatus === 'owner' || occupancyStatus === 'rented';
+  const showPeople = occupancyStatus === 'owner' || occupancyStatus === 'rented' || guests.length > 0;
   const peopleTitle =
-    draft === 'owner'
+    occupancyStatus === 'owner'
       ? t('account.occLivingWithYou')
-      : draft === 'rented'
+      : occupancyStatus === 'rented'
         ? t('account.occOtherResidents')
         : t('account.guests');
+  const modeDialogTitle =
+    draft === 'standby'
+      ? t('account.occStandby')
+      : draft === 'rented'
+        ? t('account.occRent')
+        : t('account.occOwner');
 
   return (
     <div className="space-y-4">
@@ -483,15 +558,16 @@ export function OwnerOccupancy({
       <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
         <div className="grid gap-2 sm:grid-cols-3">
           {choices.map((choice) => {
-            const active = draft === choice.id;
+            const active = occupancyStatus === choice.id;
             return (
               <button
                 key={choice.id}
                 type="button"
-                onClick={() => setDraft(choice.id)}
+                onClick={() => openModeDialog(choice.id)}
                 className={`rounded-xl border px-3 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
                   active ? 'border-accent bg-accent-bg' : 'border-border bg-background hover:bg-hover'
                 }`}
+                data-testid={`occupancy-mode-${choice.id}`}
               >
                 <p className="text-sm font-medium text-foreground">{choice.title}</p>
                 <p className="mt-1 text-xs text-muted">{choice.hint}</p>
@@ -499,24 +575,191 @@ export function OwnerOccupancy({
             );
           })}
         </div>
-        {dirty ? (
-          <button
-            type="button"
-            disabled={occupancySaving}
-            onClick={() => void saveStatus()}
-            className="mt-3 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-          >
-            {occupancySaving ? t('common.saving') : t('account.occSaveChanges')}
-          </button>
-        ) : null}
-        {statusError ? <p className="mt-2 text-sm text-danger">{statusError}</p> : null}
+        <p className="mt-3 text-xs text-muted">{t('account.occModePickHint')}</p>
       </section>
 
-      {draft === 'owner' ? (
+      {modeDialogOpen ? (
+        <div
+          className="fixed inset-0 z-[80] flex items-end justify-center bg-[rgba(20,25,30,0.36)] p-3 sm:items-center"
+          role="presentation"
+          onClick={closeModeDialog}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="occupancy-mode-dialog-title"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-4 shadow-xl md:p-5"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="occupancy-mode-dialog"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
+                  {t('account.occTitle')}
+                </p>
+                <h3 id="occupancy-mode-dialog-title" className="mt-1 text-lg font-semibold text-foreground">
+                  {modeDialogTitle}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={closeModeDialog}
+                className="rounded-lg border border-border px-2.5 py-1.5 text-sm text-secondary hover:bg-hover"
+                aria-label={t('common.cancel')}
+              >
+                ×
+              </button>
+            </div>
+
+            {draft === 'owner' ? (
+              <p className="mt-3 text-sm text-secondary">{t('account.occModeOwnerConfirm')}</p>
+            ) : null}
+
+            {draft === 'standby' ? (
+              <div className="mt-4 space-y-3">
+                <p className="text-sm font-medium text-foreground">{t('account.occStandbyDates')}</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {!untilUnknown ? (
+                    <label className="text-sm text-secondary">
+                      {t('account.checkIn')}
+                      <AppDateInput
+                        className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                        value={standbyFrom}
+                        onChange={(iso) => setStandbyFrom(iso)}
+                      />
+                    </label>
+                  ) : null}
+                  <label className="text-sm text-secondary">
+                    {t('account.occUntil')}
+                    <AppDateInput
+                      disabled={untilUnknown}
+                      className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground disabled:opacity-50"
+                      value={until}
+                      onChange={(iso) => setUntil(iso)}
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-secondary sm:col-span-2">
+                    <input
+                      type="checkbox"
+                      className="accent-accent"
+                      checked={untilUnknown}
+                      onChange={(e) => {
+                        setUntilUnknown(e.target.checked);
+                        if (e.target.checked) setUntil('');
+                      }}
+                    />
+                    {t('account.occUntilUnknown')}
+                  </label>
+                </div>
+              </div>
+            ) : null}
+
+            {draft === 'rented' ? (
+              <div className="mt-4 space-y-3">
+                <p className="text-sm text-secondary">{t('account.occModeRentedHint')}</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {(['tenant', 'user'] as OccupantKind[]).map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => setRentedKind(kind)}
+                      className={`rounded-xl border px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                        rentedKind === kind
+                          ? 'border-accent bg-accent-bg font-medium'
+                          : 'border-border bg-background'
+                      }`}
+                    >
+                      {labelOccupantKind(kind, t)}
+                    </button>
+                  ))}
+                </div>
+                <OwnerField label={t('registry.occupantName')}>
+                  <input
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                    value={details.name}
+                    onChange={(e) => setDetails({ ...details, name: e.target.value })}
+                    data-testid="occupancy-rented-name"
+                  />
+                </OwnerField>
+                <OwnerField label={t('registry.occupantPhone')}>
+                  <input
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                    value={details.phone}
+                    onChange={(e) => setDetails({ ...details, phone: e.target.value })}
+                  />
+                </OwnerField>
+                <OwnerField label={t('registry.occupantEmail')}>
+                  <input
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                    type="email"
+                    value={details.email}
+                    onChange={(e) => setDetails({ ...details, email: e.target.value })}
+                  />
+                </OwnerField>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-sm text-secondary">
+                    {t('account.checkIn')}
+                    <AppDateInput
+                      className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                      value={rentedCheckIn}
+                      onChange={(iso) => setRentedCheckIn(iso)}
+                      data-testid="occupancy-rented-from"
+                    />
+                  </label>
+                  <label className="text-sm text-secondary">
+                    {t('account.checkOut')}
+                    <AppDateInput
+                      className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                      value={until}
+                      onChange={(iso) => setUntil(iso)}
+                      data-testid="occupancy-rented-until"
+                    />
+                  </label>
+                </div>
+              </div>
+            ) : null}
+
+            {statusError ? <p className="mt-3 text-sm text-danger">{statusError}</p> : null}
+
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeModeDialog}
+                className="rounded-xl border border-border px-4 py-2 text-sm text-secondary hover:bg-hover"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={occupancySaving}
+                onClick={() => void saveStatus()}
+                className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                data-testid="occupancy-mode-save"
+              >
+                {occupancySaving ? t('common.saving') : t('account.occSaveChanges')}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {occupancyStatus === 'owner' ? (
         <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
-          <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
-            {t('account.occWhoLives')}
-          </p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
+              {t('account.occWhoLives')}
+            </p>
+            {allowAddPeople ? (
+              <button
+                type="button"
+                onClick={() => openGuestDialog()}
+                className="ml-auto shrink-0 rounded-full border border-border px-3 py-1.5 text-sm text-secondary hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                data-testid="occupancy-add-resident"
+              >
+                {t('account.occAddResidentPlus')}
+              </button>
+            ) : null}
+          </div>
           <div className="mt-3 grid gap-2">
             {displayedOwners.map((o) => {
               const share = formatOwnershipSharePercent(o.ownershipSharePercent, locale);
@@ -575,145 +818,68 @@ export function OwnerOccupancy({
         </section>
       ) : null}
 
-      {draft === 'standby' ? (
+      {occupancyStatus === 'rented' && rentedPrimaryName ? (
         <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
-          <p className="text-sm font-medium text-foreground">{t('account.occStandbyDates')}</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {!untilUnknown ? (
-              <label className="text-sm text-secondary">
-                {t('account.checkIn')}
-                <AppDateInput className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-                  value={standbyFrom}
-                  onChange={(iso) => setStandbyFrom(iso)}
-                />
-              </label>
-            ) : null}
-            <label className="text-sm text-secondary">
-              {t('account.occUntil')}
-              <AppDateInput disabled={untilUnknown}
-                className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground disabled:opacity-50"
-                value={until}
-                onChange={(iso) => setUntil(iso)}
-              />
-            </label>
-            <label className="flex items-center gap-2 text-sm text-secondary sm:mt-6">
-              <input
-                type="checkbox"
-                className="accent-accent"
-                checked={untilUnknown}
-                onChange={(e) => {
-                  setUntilUnknown(e.target.checked);
-                  if (e.target.checked) setUntil('');
-                }}
-              />
-              {t('account.occUntilUnknown')}
-            </label>
-          </div>
-        </section>
-      ) : null}
-
-      {draft === 'rented' ? (
-        <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
-          <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
-            {t('account.occWhoLives')}
-          </p>
-          {rentedPrimaryName ? (
-            <article className="mt-3 rounded-xl border border-border bg-background px-3 py-3">
-              <p className="text-sm font-medium text-foreground">{rentedPrimaryName}</p>
-              <p className="mt-0.5 text-xs text-muted">{labelOccupantKind(rentedKind, t)}</p>
-              {(details.email.trim() || occupantEmail) ? (
-                <p className="mt-0.5 text-xs text-secondary">{details.email.trim() || occupantEmail}</p>
-              ) : null}
-            </article>
-          ) : null}
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {(['tenant', 'user'] as OccupantKind[]).map((kind) => (
-              <button
-                key={kind}
-                type="button"
-                onClick={() => setRentedKind(kind)}
-                className={`rounded-xl border px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
-                  rentedKind === kind ? 'border-accent bg-accent-bg font-medium' : 'border-border bg-background'
-                }`}
-              >
-                {labelOccupantKind(kind, t)}
-              </button>
-            ))}
-          </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-1">
-            <OwnerField label={t('registry.occupantName')}>
-              <input
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-                value={details.name}
-                onChange={(e) => setDetails({ ...details, name: e.target.value })}
-              />
-            </OwnerField>
-            <OwnerField label={t('registry.occupantPhone')}>
-              <input
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-                value={details.phone}
-                onChange={(e) => setDetails({ ...details, phone: e.target.value })}
-              />
-            </OwnerField>
-            <OwnerField label={t('registry.occupantEmail')}>
-              <input
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-                type="email"
-                value={details.email}
-                onChange={(e) => setDetails({ ...details, email: e.target.value })}
-              />
-            </OwnerField>
-          </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-1">
-            <label className="text-sm text-secondary">
-              {t('account.checkIn')}
-              <AppDateInput className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-                value={rentedCheckIn}
-                onChange={(iso) => setRentedCheckIn(iso)}
-              />
-            </label>
-            <label className="text-sm text-secondary">
-              {t('account.checkOut')}
-              <AppDateInput className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-                value={until}
-                onChange={(iso) => setUntil(iso)}
-              />
-            </label>
-          </div>
-        </section>
-      ) : null}
-
-      {showPeople ? (
-        <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-foreground">
-              {peopleTitle}
-              {guests.length > 0 ? ` · ${guests.length}` : ''}
-            </h3>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
+              {t('account.occWhoLives')}
+            </p>
             {allowAddPeople ? (
               <button
                 type="button"
-                onClick={() => {
-                  setEditingGuestId(null);
-                  setGuestForm({ ...emptyGuestForm, check_in: rentedCheckIn });
-                  setGuestOpen((v) => !v);
-                }}
-                className="rounded-full border border-border px-3 py-1.5 text-sm text-secondary hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                onClick={() => openGuestDialog()}
+                className="ml-auto shrink-0 rounded-full border border-border px-3 py-1.5 text-sm text-secondary hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                data-testid="occupancy-add-resident"
               >
                 {t('account.occAddResidentPlus')}
               </button>
             ) : null}
           </div>
-          {guests.length === 0 && !guestOpen ? (
-            <p className="mt-2 text-sm text-secondary">
-              {draft === 'owner' ? t('account.occLiveAlone') : t('account.guestsEmpty')}
-            </p>
-          ) : null}
-          {guestOpen && allowAddPeople ? (
-            <form onSubmit={submitGuest} className="mt-3 grid gap-3 sm:grid-cols-1">
+          <article className="mt-3 rounded-xl border border-border bg-background px-3 py-3">
+            <p className="text-sm font-medium text-foreground">{rentedPrimaryName}</p>
+            <p className="mt-0.5 text-xs text-muted">{labelOccupantKind(occupantKind === 'owner' ? 'tenant' : occupantKind, t)}</p>
+            {occupantEmail ? <p className="mt-0.5 text-xs text-secondary">{occupantEmail}</p> : null}
+          </article>
+        </section>
+      ) : null}
+
+      {guestOpen && allowAddPeople ? (
+        <div
+          className="fixed inset-0 z-[80] flex items-end justify-center bg-[rgba(20,25,30,0.36)] p-3 sm:items-center"
+          role="presentation"
+          onClick={closeGuestDialog}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="occupancy-guest-dialog-title"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-4 shadow-xl md:p-5"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="occupancy-guest-dialog"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
+                  {t('account.occWhoLives')}
+                </p>
+                <h3 id="occupancy-guest-dialog-title" className="mt-1 text-lg font-semibold text-foreground">
+                  {editingGuestId != null ? t('account.occEdit') : t('account.occAddResidentPlus')}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={closeGuestDialog}
+                className="rounded-lg border border-border px-2.5 py-1.5 text-sm text-secondary hover:bg-hover"
+                aria-label={t('common.cancel')}
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={submitGuest} className="mt-4 grid gap-3">
               <OwnerField label={t('account.firstName')}>
                 <input
                   required
+                  autoFocus
                   className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
                   value={guestForm.first_name}
                   onChange={(e) => setGuestForm({ ...guestForm, first_name: e.target.value })}
@@ -757,7 +923,8 @@ export function OwnerOccupancy({
               </label>
               <label className="text-sm text-secondary">
                 {t('account.checkIn')}
-                <AppDateInput className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                <AppDateInput
+                  className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
                   value={guestForm.check_in}
                   onChange={(iso) => setGuestForm({ ...guestForm, check_in: iso })}
                 />
@@ -765,26 +932,65 @@ export function OwnerOccupancy({
               {!guestForm.is_permanent ? (
                 <label className="text-sm text-secondary">
                   {t('account.checkOut')}
-                  <AppDateInput className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                  <AppDateInput
+                    className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
                     value={guestForm.check_out}
                     onChange={(iso) => setGuestForm({ ...guestForm, check_out: iso })}
                   />
                 </label>
               ) : null}
-              <button
-                type="submit"
-                disabled={guestAdding}
-                className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-              >
-                {guestAdding
-                  ? t('common.saving')
-                  : editingGuestId != null
-                    ? t('common.save')
-                    : t('account.occAddResidentPlus')}
-              </button>
+              {guestError ? <p className="text-sm text-danger">{guestError}</p> : null}
+              <div className="mt-1 flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={closeGuestDialog}
+                  className="rounded-xl border border-border px-4 py-2 text-sm text-secondary hover:bg-hover"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={guestAdding}
+                  className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {guestAdding
+                    ? t('common.saving')
+                    : editingGuestId != null
+                      ? t('common.save')
+                      : t('account.occAddResidentPlus')}
+                </button>
+              </div>
             </form>
+          </div>
+        </div>
+      ) : null}
+
+      {showPeople ? (
+        <section className="rounded-xl border border-border bg-surface p-4 md:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-foreground">
+              {peopleTitle}
+              {guests.length > 0 ? ` · ${guests.length}` : ''}
+            </h3>
+            {/* Add button lives on «Кто проживает» when that card is shown; fallback here otherwise. */}
+            {allowAddPeople &&
+            !(occupancyStatus === 'owner' || (occupancyStatus === 'rented' && rentedPrimaryName)) ? (
+              <button
+                type="button"
+                onClick={() => openGuestDialog()}
+                className="ml-auto shrink-0 rounded-full border border-border px-3 py-1.5 text-sm text-secondary hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                data-testid="occupancy-add-resident"
+              >
+                {t('account.occAddResidentPlus')}
+              </button>
+            ) : null}
+          </div>
+          {guests.length === 0 ? (
+            <p className="mt-2 text-sm text-secondary">
+              {occupancyStatus === 'owner' ? t('account.occLiveAlone') : t('account.guestsEmpty')}
+            </p>
           ) : null}
-          {guestError ? <p className="mt-2 text-sm text-danger">{guestError}</p> : null}
+          {guestError && !guestOpen ? <p className="mt-2 text-sm text-danger">{guestError}</p> : null}
           {guests.length > 0 ? (
             <div className="mt-3 grid gap-2">
               {guests.map((g) => (
@@ -825,8 +1031,7 @@ export function OwnerOccupancy({
                           .then(() => {
                             setPendingGuestId(null);
                             if (editingGuestId === g.id) {
-                              setEditingGuestId(null);
-                              setGuestOpen(false);
+                              closeGuestDialog();
                             }
                           })
                           .catch((err) =>
@@ -850,67 +1055,16 @@ export function OwnerOccupancy({
           <h3 className="text-sm font-semibold text-foreground">{t('registry.petsTitle')}</h3>
           <button
             type="button"
-            onClick={() => setPetOpen((v) => !v)}
-            className="rounded-full border border-border px-3 py-1.5 text-sm text-secondary hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            onClick={() => openPetDialog()}
+            className="ml-auto shrink-0 rounded-full border border-border px-3 py-1.5 text-sm text-secondary hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            data-testid="occupancy-add-pet"
           >
             {t('account.addPetPlus')}
           </button>
         </div>
         {petsLoadFailed ? <p className="mt-2 text-sm text-danger">{t('account.petsLoadFail')}</p> : null}
-        {pets.length === 0 && !petOpen ? <p className="mt-2 text-sm text-secondary">{t('account.petsEmpty')}</p> : null}
-        {petOpen ? (
-          <form onSubmit={submitPet} className="mt-3 grid gap-3 sm:grid-cols-1">
-            <OwnerField label={t('registry.petsTitle')}>
-              <select
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                value={petForm.species}
-                onChange={(e) => setPetForm({ ...petForm, species: e.target.value })}
-              >
-                <option value="dog">{t('registry.dog')}</option>
-                <option value="cat">{t('registry.cat')}</option>
-                <option value="other">{t('registry.otherPet')}</option>
-              </select>
-            </OwnerField>
-            <OwnerField label={t('registry.petName')}>
-              <input
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                value={petForm.name}
-                onChange={(e) => setPetForm({ ...petForm, name: e.target.value })}
-              />
-            </OwnerField>
-            <OwnerField label={t('registry.chip')}>
-              <input
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                value={petForm.chip_no}
-                onChange={(e) => setPetForm({ ...petForm, chip_no: e.target.value })}
-              />
-            </OwnerField>
-            <OwnerField label={t('book.vetPassport')}>
-              <input
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                value={petForm.passport_no}
-                onChange={(e) => setPetForm({ ...petForm, passport_no: e.target.value })}
-              />
-            </OwnerField>
-            <label className="flex items-center gap-2 text-sm text-secondary">
-              <input
-                type="checkbox"
-                className="accent-accent"
-                checked={petForm.is_taken_to_public_places}
-                onChange={(e) => setPetForm({ ...petForm, is_taken_to_public_places: e.target.checked })}
-              />
-              {t('book.takenPublicYes')}
-            </label>
-            <button
-              type="submit"
-              disabled={petSaving}
-              className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-            >
-              {petSaving ? t('common.saving') : t('registry.addPet')}
-            </button>
-          </form>
-        ) : null}
-        {petError ? <p className="mt-2 text-sm text-danger">{petError}</p> : null}
+        {pets.length === 0 ? <p className="mt-2 text-sm text-secondary">{t('account.petsEmpty')}</p> : null}
+        {petError && !petOpen ? <p className="mt-2 text-sm text-danger">{petError}</p> : null}
         {pets.length > 0 ? (
           <div className="mt-3 grid gap-2">
             {pets.map((pet) => (
@@ -959,6 +1113,103 @@ export function OwnerOccupancy({
           </div>
         ) : null}
       </section>
+      ) : null}
+
+      {petOpen ? (
+        <div
+          className="fixed inset-0 z-[80] flex items-end justify-center bg-[rgba(20,25,30,0.36)] p-3 sm:items-center"
+          role="presentation"
+          onClick={closePetDialog}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="occupancy-pet-dialog-title"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-4 shadow-xl md:p-5"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="occupancy-pet-dialog"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
+                  {t('registry.petsTitle')}
+                </p>
+                <h3 id="occupancy-pet-dialog-title" className="mt-1 text-lg font-semibold text-foreground">
+                  {t('account.addPetPlus')}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={closePetDialog}
+                className="rounded-lg border border-border px-2.5 py-1.5 text-sm text-secondary hover:bg-hover"
+                aria-label={t('common.cancel')}
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={submitPet} className="mt-4 grid gap-3">
+              <OwnerField label={t('registry.petsTitle')}>
+                <select
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                  value={petForm.species}
+                  onChange={(e) => setPetForm({ ...petForm, species: e.target.value })}
+                >
+                  <option value="dog">{t('registry.dog')}</option>
+                  <option value="cat">{t('registry.cat')}</option>
+                  <option value="other">{t('registry.otherPet')}</option>
+                </select>
+              </OwnerField>
+              <OwnerField label={t('registry.petName')}>
+                <input
+                  autoFocus
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                  value={petForm.name}
+                  onChange={(e) => setPetForm({ ...petForm, name: e.target.value })}
+                />
+              </OwnerField>
+              <OwnerField label={t('registry.chip')}>
+                <input
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                  value={petForm.chip_no}
+                  onChange={(e) => setPetForm({ ...petForm, chip_no: e.target.value })}
+                />
+              </OwnerField>
+              <OwnerField label={t('book.vetPassport')}>
+                <input
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                  value={petForm.passport_no}
+                  onChange={(e) => setPetForm({ ...petForm, passport_no: e.target.value })}
+                />
+              </OwnerField>
+              <label className="flex items-center gap-2 text-sm text-secondary">
+                <input
+                  type="checkbox"
+                  className="accent-accent"
+                  checked={petForm.is_taken_to_public_places}
+                  onChange={(e) => setPetForm({ ...petForm, is_taken_to_public_places: e.target.checked })}
+                />
+                {t('book.takenPublicYes')}
+              </label>
+              {petError ? <p className="text-sm text-danger">{petError}</p> : null}
+              <div className="mt-1 flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={closePetDialog}
+                  className="rounded-xl border border-border px-4 py-2 text-sm text-secondary hover:bg-hover"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={petSaving}
+                  className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {petSaving ? t('common.saving') : t('registry.addPet')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       ) : null}
     </div>
   );

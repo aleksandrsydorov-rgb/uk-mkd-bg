@@ -85,6 +85,13 @@ export function adaptPublicConfigForRequestHost(
     return { ...cfg, cookieStorageKey };
   }
 
+  // Same-machine loopback browsers keep the real Auth URL (first-boot / local tools).
+  // Only rewrite for remote LAN hosts that cannot reach 127.0.0.1 on the server.
+  const requestHostOnly = rawHost.replace(/^\[|\]$/g, '').split(':')[0];
+  if (isLoopbackHost(requestHostOnly)) {
+    return { ...cfg, cookieStorageKey };
+  }
+
   const proto = String(protoHeader ?? '')
     .split(',')[0]
     .trim()

@@ -54,6 +54,11 @@ public/receipt-review
 **/*.dump
 **/*.sql.gz
 
+# Amadeus design pack — paid/image-specific; not in universal DOM CONTROL image
+public/complex
+public/brand/amadeus11-*
+public/brand/Logo_PNG.png
+
 # OS junk
 Thumbs.db
 Desktop.ini

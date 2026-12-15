@@ -35,6 +35,8 @@ export type PollPdfVoteRow = {
 };
 
 export type PollPdfLabels = {
+  /** Complex display name from branding RPC (never hardcode a complex). */
+  building: string;
   title: string;
   generated: string;
   period: string;
@@ -189,8 +191,9 @@ export function buildPollResultsPdfPageHtml(args: {
         )}</div>`
       : '';
 
+  const building = String(args.labels.building ?? '').trim();
   const titleBlock = includeTitle
-    ? `<div style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#667;">AMADEUS 11</div>
+    ? `${building ? `<div style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#667;">${escapeHtml(building)}</div>` : ''}
        <h1 style="margin:4px 0 2px;font-size:16px;font-weight:700;">${escapeHtml(args.labels.title)}</h1>
        <div style="margin-bottom:6px;color:#666;font-size:10px;">${escapeHtml(args.labels.generated)}</div>
        ${resultsBlockHtml(

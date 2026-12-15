@@ -5,6 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { BarChart3, ChevronRight, Info } from 'lucide-react';
 import type { Database, Json } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
+import { useComplexBranding } from '@/components/ComplexBrandingProvider';
 import { toUserFacingMessage } from '@/lib/userFacingError';
 import {
   MAX_POLL_ATTACHMENTS,
@@ -102,6 +103,7 @@ export function AdminPolls({
   onError: (msg: string) => void;
 }) {
   const { t, locale } = useI18n();
+  const complexBranding = useComplexBranding();
   const [detailId, setDetailId] = useState<number | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [listFilter, setListFilter] = useState<'all' | 'open' | 'done'>('all');
@@ -196,6 +198,7 @@ export function AdminPolls({
         decisionLabel: labelPollDecision(decisionCode, t),
         voteRows,
         labels: {
+          building: complexBranding.complexName.trim() || t('admin.pdfBuilding'),
           title: poll.title?.trim() || t('admin.polls'),
           generated: `${t('admin.pdfGenerated')}: ${formatOwnerDateTime(new Date().toISOString(), locale)}`,
           period: formatPollPeriod(poll),

@@ -3,7 +3,8 @@ import type { Database } from '@/lib/database.types';
 import { storageExtension } from '@/lib/privateMedia';
 
 export const COMPLEX_BRANDING_BUCKET = 'complex-branding';
-export const DEFAULT_COMPLEX_MARK = '/brand/amadeus11-mark.png';
+/** Neutral product mark for complexes without a custom logo (not Amadeus-specific). */
+export const DEFAULT_COMPLEX_MARK = '/brand/dom-control-mark.svg';
 
 export type ComplexBrandingRpc = {
   complex_name?: string;

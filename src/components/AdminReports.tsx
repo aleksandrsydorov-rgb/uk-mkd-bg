@@ -40,6 +40,7 @@ import {
   downloadHouseSummaryExcel,
   type DomainBalanceExcelRow,
 } from '@/lib/reportExcelExport';
+import { useComplexBranding } from '@/components/ComplexBrandingProvider';
 import {
   filterBalanceMapByPropertyScope,
   filterExpenseRowsByCategoryScope,
@@ -175,12 +176,20 @@ function sortApts(properties: Property[]) {
   });
 }
 
-function wrapReport(t: Translate, title: string, generated: string, body: string, categoryNote?: string) {
+function wrapReport(
+  t: Translate,
+  title: string,
+  generated: string,
+  body: string,
+  categoryNote?: string,
+  buildingName?: string,
+) {
   const note = categoryNote
     ? `<div style="margin:0 0 14px;padding:8px 10px;border-left:3px solid #94a3b8;background:#f8fafc;color:#475569;font-size:11px;">${escapeHtml(categoryNote)}</div>`
     : '';
+  const building = String(buildingName ?? '').trim() || t('admin.pdfBuilding');
   return `<div style="font-family:'Segoe UI',Arial,sans-serif;padding:28px 32px 40px;color:#111;font-size:12px;line-height:1.45;background:#fff;">
-    <div style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#667;">${escapeHtml(t('admin.pdfBuilding'))}</div>
+    <div style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#667;">${escapeHtml(building)}</div>
     <h1 style="margin:6px 0 4px;font-size:22px;font-weight:700;">${escapeHtml(title)}</h1>
     <div style="margin-bottom:12px;color:#666;font-size:11px;">${escapeHtml(generated)}</div>
     ${note}
@@ -277,6 +286,8 @@ export function AdminReports({
   };
 }) {
   const { t, locale } = useI18n();
+  const complexBranding = useComplexBranding();
+  const reportBuilding = complexBranding.complexName.trim() || t('admin.pdfBuilding');
   const money = (n: number) => formatEur(n, locale);
   const dash = t('admin.reportUnavailable');
   const [selectedReportId, setSelectedReportId] = useState<ReportId>('summary');
@@ -671,6 +682,7 @@ export function AdminReports({
       generatedLine(),
       body,
       t('admin.reportCategoryScopeNote'),
+      reportBuilding,
     );
   }
 
@@ -946,7 +958,14 @@ export function AdminReports({
                   ]
             )
           );
-        return wrapReport(t, `${t('admin.reportSummary')} · ${periodLabel}`, generatedLine(), body, t('admin.reportCategoryScopeNote'));
+        return wrapReport(
+          t,
+          `${t('admin.reportSummary')} · ${periodLabel}`,
+          generatedLine(),
+          body,
+          t('admin.reportCategoryScopeNote'),
+          reportBuilding,
+        );
       },
     },
     {
@@ -1088,7 +1107,14 @@ export function AdminReports({
               ];
             })
           );
-        return wrapReport(t, `${t('admin.reportApts')} · ${periodLabel}`, generatedLine(), body, t('admin.reportCategoryScopeNote'));
+        return wrapReport(
+          t,
+          `${t('admin.reportApts')} · ${periodLabel}`,
+          generatedLine(),
+          body,
+          t('admin.reportCategoryScopeNote'),
+          reportBuilding,
+        );
       },
     },
     {
@@ -1122,6 +1148,8 @@ export function AdminReports({
           rows.length
             ? body
             : `<p>${escapeHtml(cardFilterNote('requests'))}</p><p>${escapeHtml(t('admin.pdfNoRows'))}</p>`,
+          undefined,
+          reportBuilding,
         );
       },
     },

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
 import { useI18n } from '@/i18n/I18nProvider';
+import { useComplexBranding } from '@/components/ComplexBrandingProvider';
 import { ownerVisibleError } from '@/lib/ownerError';
 import { formatOwnerDateTime } from '@/lib/ownerFormat';
 import { isMissingRelation } from '@/lib/polls';
@@ -65,6 +66,7 @@ export function AdminBudget({
   staffRole: string;
 }) {
   const { t, locale } = useI18n();
+  const complexBranding = useComplexBranding();
   const { confirm, dialog } = useAppConfirm(t('common.close'));
   const canSee = canSeeBudgetAdmin(staffRole);
 
@@ -627,6 +629,7 @@ export function AdminBudget({
       const htmlChunks = await buildBudgetAdjustmentsPdfHtmlPages({
         groups: adjustmentGroups,
         labels: {
+          building: complexBranding.complexName.trim() || t('admin.pdfBuilding'),
           title: t('admin.budgetAdjPdfTitle', { y: String(selectedYear.calendar_year) }),
           year: String(selectedYear.calendar_year),
           status: statusLabel(selectedYear.status),

@@ -29,6 +29,8 @@ export type BudgetAdjPdfGroup = {
 };
 
 export type BudgetAdjPdfLabels = {
+  /** Complex display name from branding RPC (never hardcode a complex). */
+  building: string;
   title: string;
   year: string;
   status: string;
@@ -216,8 +218,9 @@ export function buildBudgetAdjustmentsPdfPageHtml(args: {
         )}</div>`
       : '';
 
+  const building = String(args.labels.building ?? '').trim();
   const titleBlock = includeTitle
-    ? `<div style="font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#64748b;">AMADEUS 11</div>
+    ? `${building ? `<div style="font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#64748b;">${escapeHtml(building)}</div>` : ''}
        <h1 style="margin:4px 0 2px;font-size:15px;font-weight:700;color:#0f172a;">${escapeHtml(args.labels.title)}</h1>
        <div style="margin:0 0 10px;color:#64748b;font-size:10px;line-height:1.35;">
          ${escapeHtml(args.labels.year)} · ${escapeHtml(args.labels.status)}<br/>

@@ -1537,7 +1537,7 @@ export const ru = {
     reportWaterUnavailable: 'Баланс воды недоступен.',
     reportElectricityUnavailable: 'Баланс электричества недоступен.',
     reportInternetUnavailable: 'Баланс интернета недоступен.',
-    pdfBuilding: 'AMADEUS 11',
+    pdfBuilding: 'DOM CONTROL',
     pdfGenerated: 'Сформировано',
     pdfTotal: 'Итого',
     pdfNoRows: 'Нет строк для отчёта.',
@@ -2509,7 +2509,7 @@ export const ru = {
     firstRunInternetDownload: 'Скачать шаблон',
     firstRunInternetUpload: 'Загрузить XLSX',
     firstRunInternetTemplateHint:
-      'Первые три колонки предзаполнены из Книги объектов (115 квартир). Заполните «Сумму к оплате, EUR» или оставьте пустой (данных нет — можно внести позже). Подключение подтвердите позже в карточке → «Интернет».',
+      'Первые три колонки предзаполнены из Книги объектов. Заполните «Сумму к оплате, EUR» или оставьте пустой (данных нет — можно внести позже). Подключение подтвердите позже в карточке → «Интернет».',
     firstRunInternetDryRunOk: 'Предпросмотр интернета проверен.',
     firstRunInternetDryRunDetail:
       'Строк: {rows}. Долг Σ {debt}, переплата Σ {credit}. Нужно уточнить подключение: {clarify}. Начисления и покупка пакета не создаются.',
@@ -3716,7 +3716,7 @@ export const ru = {
     emailHistPrev: 'Назад',
     emailHistNext: 'Вперёд',
     emailSenderNameFromComplex: 'Имя отправителя (из названия комплекса)',
-    emailSenderDomainHint: 'Обычно адрес на подтверждённом домене amadeus11.online.',
+    emailSenderDomainHint: 'Обычно адрес на подтверждённом домене комплекса (например mail.example.com).',
     emailSenderInvalid: 'Укажите корректный email отправителя.',
     emailLettermintToken: 'API-ключ Lettermint (Project API token)',
     emailTokenPlaceholder: 'Вставьте Project API token',
@@ -3752,7 +3752,7 @@ export const ru = {
       'На сервере не настроен ключ шифрования для хранения API-токена. Нужна однократная настройка при выкате.',
     emailWorkerSecret: 'Очередь (worker): {state}',
     emailWorkerSecretMissing:
-      'Секрет обработчика очереди не задан на сервере — письма останутся в outbox до настройки EMAIL_WORKER_SECRET и запуска amadeus11-email-worker.',
+      'Секрет обработчика очереди не задан на сервере — письма останутся в outbox до настройки EMAIL_WORKER_SECRET и запуска dom-control-email-worker.',
     emailTestNoAdminEmail: 'Не удалось определить email текущего администратора для теста.',
     emailIsUseSettings:
       'Настройка почты выполняется в разделе «Уведомления». Здесь отдельная форма не дублируется.',
@@ -4083,7 +4083,7 @@ export const ru = {
     uaInviteQueued: 'Приглашение создано.',
     uaInviteSendFailed: 'Не удалось отправить приглашение.',
     uaInviteLinkNotPublic:
-      'Не удалось сформировать публичную ссылку приглашения. Письмо не отправлено. Задайте NEXT_PUBLIC_SITE_URL (например https://amadeus11.online) и повторите отправку.',
+      'Не удалось сформировать публичную ссылку приглашения. Письмо не отправлено. Задайте NEXT_PUBLIC_SITE_URL (или AMADEUS_PUBLIC_SITE_URL) на домен комплекса и повторите отправку.',
     uaAccessHas: 'Есть доступ',
     uaDeactLead: 'Отключение доступа действует только для выбранного апартамента.',
     uaDeactEmpty: 'Нет действующих доступов',
@@ -9088,7 +9088,7 @@ export const en: Messages = {
     reportWaterUnavailable: 'Water balance unavailable.',
     reportElectricityUnavailable: 'Electricity balance unavailable.',
     reportInternetUnavailable: 'Internet balance unavailable.',
-    pdfBuilding: 'AMADEUS 11',
+    pdfBuilding: 'DOM CONTROL',
     pdfGenerated: 'Generated',
     pdfTotal: 'Total',
     pdfNoRows: 'No rows for this report.',
@@ -10061,7 +10061,7 @@ export const en: Messages = {
     firstRunInternetDownload: 'Download template',
     firstRunInternetUpload: 'Upload XLSX',
     firstRunInternetTemplateHint:
-      'The first three columns are prefilled from the Property Book (115 apartments). Fill “Amount due, EUR” or leave it blank (no data yet — enter later). Confirm connection later on the apartment card → Internet.',
+      'The first three columns are prefilled from the Property Book. Fill “Amount due, EUR” or leave it blank (no data yet — enter later). Confirm connection later on the apartment card → Internet.',
     firstRunInternetDryRunOk: 'Internet preview checked.',
     firstRunInternetDryRunDetail:
       'Rows: {rows}. Debt Σ {debt}, overpayment Σ {credit}. Connection to clarify: {clarify}. No charges or package purchases are created.',
@@ -11256,7 +11256,7 @@ export const en: Messages = {
     emailHistPrev: 'Previous',
     emailHistNext: 'Next',
     emailSenderNameFromComplex: 'Sender name (from complex name)',
-    emailSenderDomainHint: 'Usually an address on the verified amadeus11.online domain.',
+    emailSenderDomainHint: 'Usually an address on the verified complex domain (for example mail.example.com).',
     emailSenderInvalid: 'Enter a valid sender email.',
     emailLettermintToken: 'Lettermint API key (Project API token)',
     emailTokenPlaceholder: 'Paste Project API token',
@@ -11292,7 +11292,7 @@ export const en: Messages = {
       'The server encryption key for API tokens is not configured. One-time setup is required on deploy.',
     emailWorkerSecret: 'Queue worker: {state}',
     emailWorkerSecretMissing:
-      'The queue worker secret is not set on the server — mail will stay in the outbox until EMAIL_WORKER_SECRET is set and amadeus11-email-worker is running.',
+      'The queue worker secret is not set on the server — mail will stay in the outbox until EMAIL_WORKER_SECRET is set and dom-control-email-worker is running.',
     emailTestNoAdminEmail: 'Could not resolve the current administrator email for the test.',
     emailIsUseSettings:
       'Configure email under Notifications. This screen does not duplicate that form.',
@@ -11623,7 +11623,7 @@ export const en: Messages = {
     uaInviteQueued: 'Invitation created.',
     uaInviteSendFailed: 'Could not send the invitation.',
     uaInviteLinkNotPublic:
-      'Could not build a public invite link. The email was not sent. Set NEXT_PUBLIC_SITE_URL (e.g. https://amadeus11.online) and resend.',
+      'Could not build a public invite link. The email was not sent. Set NEXT_PUBLIC_SITE_URL (or AMADEUS_PUBLIC_SITE_URL) to the complex domain and resend.',
     uaAccessHas: 'Has access',
     uaDeactLead: 'Disabling access applies only to the selected apartment.',
     uaDeactEmpty: 'No active access links',
@@ -16624,7 +16624,7 @@ export const bg: Messages = {
     reportWaterUnavailable: 'Балансът за вода е недостъпен.',
     reportElectricityUnavailable: 'Балансът за ток е недостъпен.',
     reportInternetUnavailable: 'Балансът за интернет е недостъпен.',
-    pdfBuilding: 'AMADEUS 11',
+    pdfBuilding: 'DOM CONTROL',
     pdfGenerated: 'Създадено',
     pdfTotal: 'Общо',
     pdfNoRows: 'Няма редове за този отчет.',
@@ -17597,7 +17597,7 @@ export const bg: Messages = {
     firstRunInternetDownload: 'Изтегли шаблон',
     firstRunInternetUpload: 'Качи XLSX',
     firstRunInternetTemplateHint:
-      'Първите три колони са попълнени от Книгата на обектите (115 апартамента). Попълнете «Сума за плащане, EUR» или я оставете празна (няма данни — може по-късно). Връзката се потвърждава по-късно в картата → „Интернет“.',
+      'Първите три колони са попълнени от Книгата на обектите. Попълнете «Сума за плащане, EUR» или я оставете празна (няма данни — може по-късно). Връзката се потвърждава по-късно в картата → „Интернет“.',
     firstRunInternetDryRunOk: 'Прегледът на интернет е проверен.',
     firstRunInternetDryRunDetail:
       'Редове: {rows}. Дълг Σ {debt}, преплата Σ {credit}. Нужно уточняване на връзката: {clarify}. Начисления и покупка на пакет не се създават.',
@@ -18806,7 +18806,7 @@ export const bg: Messages = {
     emailHistPrev: 'Назад',
     emailHistNext: 'Напред',
     emailSenderNameFromComplex: 'Име на изпращача (от името на комплекса)',
-    emailSenderDomainHint: 'Обикновено адрес на потвърдения домейн amadeus11.online.',
+    emailSenderDomainHint: 'Обикновено адрес на потвърдения домейн на комплекса (напр. mail.example.com).',
     emailSenderInvalid: 'Въведете валиден имейл на изпращача.',
     emailLettermintToken: 'API ключ Lettermint (Project API token)',
     emailTokenPlaceholder: 'Поставете Project API token',
@@ -18842,7 +18842,7 @@ export const bg: Messages = {
       'На сървъра липсва ключ за криптиране на API токена. Нужна е еднократна настройка при внедряване.',
     emailWorkerSecret: 'Опашка (worker): {state}',
     emailWorkerSecretMissing:
-      'Липсва секретът на обработчика на опашката — писмата ще стоят в outbox, докато се зададе EMAIL_WORKER_SECRET и се стартира amadeus11-email-worker.',
+      'Липсва секретът на обработчика на опашката — писмата ще стоят в outbox, докато се зададе EMAIL_WORKER_SECRET и се стартира dom-control-email-worker.',
     emailTestNoAdminEmail: 'Не може да се определи имейлът на текущия администратор за теста.',
     emailIsUseSettings:
       'Пощата се настройва в раздел «Известия». Тук няма втора независима форма.',
@@ -19171,7 +19171,7 @@ export const bg: Messages = {
     uaInviteQueued: 'Поканата е създадена.',
     uaInviteSendFailed: 'Неуспешно изпращане на поканата.',
     uaInviteLinkNotPublic:
-      'Не може да се създаде публична връзка за покана. Имейлът не е изпратен. Задайте NEXT_PUBLIC_SITE_URL (напр. https://amadeus11.online) и изпратете отново.',
+      'Не може да се създаде публична връзка за покана. Имейлът не е изпратен. Задайте NEXT_PUBLIC_SITE_URL (или AMADEUS_PUBLIC_SITE_URL) към домейна на комплекса и изпратете отново.',
     uaAccessHas: 'Има достъп',
     uaDeactLead: 'Изключването на достъпа важи само за избрания апартамент.',
     uaDeactEmpty: 'Няма активни достъпи',

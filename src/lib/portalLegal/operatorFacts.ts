@@ -275,19 +275,12 @@ export function operatorMissingFields(facts: PublicOperatorFacts): Array<
   return missing;
 }
 
-/** @deprecated Hardcoded Amadeus imprint — kept only for emergency fallback if RPC missing. */
+/**
+ * @deprecated Do not use. Amadeus imprint removed from the universal image.
+ * Runtime operator facts come from public_portal_operator_facts RPC / EMPTY_OPERATOR_FACTS.
+ */
 export const OPERATOR_FACTS = {
-  complexBg: 'Амадеус XI',
-  complexEn: 'Amadeus XI',
-  operatorName: '„АКВИТЕНС“ ООД',
-  eik: '203078547',
-  manager: 'Татяна Черенкова',
-  registeredAddress:
-    'гр. Несебър, п.к. 8230, к.к. „Сл. Бряг“, к-с „Амадеус XI“, вх. Б, ет. 5, ап. 34Б',
-  certificateNumber: '02-01-549',
-  certificateIssuedOn: '10.08.2026',
-  certificateValidUntil: '10.08.2031',
-  apartmentCount: 116,
+  ...EMPTY_OPERATOR_FACTS,
   registries: OPERATOR_REGISTRY_LINKS,
   missingForPublication: ['phone', 'email', 'activityAddress', 'vatStatus'] as const,
 } as const;

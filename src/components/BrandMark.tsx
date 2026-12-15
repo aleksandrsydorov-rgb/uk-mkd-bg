@@ -66,14 +66,15 @@ export function BrandMark({
   );
 }
 
+/** Neutral product mark (universal image; no complex-specific logo baked in). */
 export function AmadeusFullLogo() {
   return (
     <div className="inline-flex max-w-[220px] rounded-xl bg-white p-2">
       <Image
-        src="/brand/amadeus11-logo.png"
+        src={DEFAULT_COMPLEX_MARK}
         alt="DOM CONTROL"
-        width={785}
-        height={615}
+        width={580}
+        height={350}
         className="h-auto w-full object-contain"
       />
     </div>

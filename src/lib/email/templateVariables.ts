@@ -119,7 +119,7 @@ export function variablesForTemplate(templateKey: string): TemplateVarDef[] {
 export function demoPayloadForTemplate(templateKey: string): Record<string, string> {
   const vars = variablesForTemplate(templateKey);
   const out: Record<string, string> = {
-    complex: 'AMADEUS XI (пример)',
+    complex: 'Complex (пример)',
     recipient_name: 'Иван Пример',
     apartment: '12',
     section: 'A',
@@ -139,7 +139,7 @@ export function demoPayloadForTemplate(templateKey: string): Record<string, stri
     if (!allowed.has(k as TemplateVarId)) delete out[k];
   }
   // Always keep complex for footer context
-  out.complex = out.complex || 'AMADEUS XI (пример)';
+  out.complex = out.complex || 'Complex (пример)';
   return out;
 }
 

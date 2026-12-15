@@ -46,7 +46,9 @@
     ".next-release-build/types/**/*.ts",
     ".next-release-build/dev/types/**/*.ts",
     ".next-amadeus11-gate/types/**/*.ts",
-    ".next-amadeus11-gate/dev/types/**/*.ts"
+    ".next-amadeus11-gate/dev/types/**/*.ts",
+    ".next-horizon3091/types/**/*.ts",
+    ".next-horizon3091/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

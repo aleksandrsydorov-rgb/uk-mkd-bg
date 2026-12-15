@@ -1,26 +1,23 @@
 import type { ComponentType } from 'react';
-import { AmadeusLanding } from '@/portalThemes/amadeus11/AmadeusLanding';
 import type { PortalLandingLoginProps } from '@/portalThemes/types';
 
 export type { PortalLandingLoginProps };
 
-export type PortalLandingThemeId = 'amadeus11';
+/**
+ * Paid landing themes (e.g. Amadeus 11) are not shipped in the universal image.
+ * Rebuild a design-pack image that registers themes here when NEXT_PUBLIC_PORTAL_LANDING=1.
+ */
+export type PortalLandingThemeId = string;
 
-const THEMES: Record<
-  PortalLandingThemeId,
-  ComponentType<PortalLandingLoginProps>
-> = {
-  amadeus11: AmadeusLanding,
-};
+const THEMES: Record<string, ComponentType<PortalLandingLoginProps>> = {};
 
-/** Theme shipped with this image. Extend when more paid skins exist. */
-export const DEFAULT_PORTAL_LANDING_THEME: PortalLandingThemeId =
-  (process.env.NEXT_PUBLIC_PORTAL_LANDING_THEME as PortalLandingThemeId | undefined) ||
-  'amadeus11';
+/** No default paid theme in the universal distribution. */
+export const DEFAULT_PORTAL_LANDING_THEME: PortalLandingThemeId = '';
 
 export function resolvePortalLandingTheme(
   themeId: string | null | undefined = DEFAULT_PORTAL_LANDING_THEME,
 ): ComponentType<PortalLandingLoginProps> | null {
-  const key = String(themeId ?? DEFAULT_PORTAL_LANDING_THEME) as PortalLandingThemeId;
+  const key = String(themeId ?? '').trim();
+  if (!key) return null;
   return THEMES[key] ?? null;
 }

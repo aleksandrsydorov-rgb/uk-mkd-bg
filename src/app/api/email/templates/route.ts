@@ -207,7 +207,7 @@ export async function POST(request: Request) {
   const unknown = used.filter((id) => !allowed.has(id as never));
 
   if (action === 'preview') {
-    let complexName = 'AMADEUS XI (пример)';
+    let complexName = 'Complex (пример)';
     try {
       const admin = createServiceRoleClient();
       const nameRes = await admin.rpc('admin_get_complex_display_name' as never);

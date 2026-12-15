@@ -411,7 +411,7 @@ export function FirstRunVisualShell() {
             form={
               {
                 ...complexToForm(null),
-                display_name: 'AMADEUS 11',
+                display_name: 'Horizon Park',
                 address_country: 'България',
                 address_city: 'Слънчев бряг',
                 address_street: 'ул. Пример',

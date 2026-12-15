@@ -58,6 +58,8 @@ public/receipt-review
 public/complex
 public/brand/amadeus11-*
 public/brand/Logo_PNG.png
+src/portalThemes/amadeus11
+src/components/home/ComplexVisuals.tsx
 
 # OS junk
 Thumbs.db

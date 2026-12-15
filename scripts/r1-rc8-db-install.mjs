@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 /**
- * AMADEUS 11 RC8 — portable empty-project DB installer
+ * DOM CONTROL RC8 — portable empty-project DB installer (universal greenfield)
  *
  * - Secrets only from a closed env file (never git/image).
  * - Strict CONFIRM_PROJECT match against SUPABASE_URL host AND DATABASE_URL user/host.
  * - Password never on psql argv / never logged (PGPASSWORD + -h/-p/-U/-d only).
  * - schema_migrations in Supabase CLI shape (version 14-digit, name slug, statements[]).
  * - Stop on first SQL error; refuse any non-empty / partial target (no blind resume).
+ * - Does NOT forbid a complex display name such as «Амадеус 11» (chosen at first-run).
+ * - Refuses known retired/production project refs listed in FORBIDDEN_PROJECT_REFS.
  *
  * Usage:
- *   node r1-rc8-db-install.mjs --env-file /etc/amadeus11/rc8-db-install.env \
+ *   node r1-rc8-db-install.mjs --env-file /etc/dom-control/<id>-db-install.env \
  *     --confirm-project <ref> [--bundle-root <dir>] [--require-path-psql]
  *   … --verify-only | --preflight-only | --dry-bind-check
  */
@@ -24,6 +26,8 @@ const FORBIDDEN_PROJECT_REFS = new Set([
   'klowacuvufknbrkayjhz',
   // Existing TEST / prior complexes — never reuse for a fresh universal install.
   'rkiahcmemyocoyznfohc',
+  // Retired Amadeus 11 production project (pre-rebuild). New empty project required.
+  'qxtvybxcctqplhxjtyhh',
 ]);
 const EXPECTED_PRIVATE_BUCKETS = [
   'request-photos',
@@ -739,8 +743,52 @@ function postApplyGates(runner, conn, inv) {
   );
   if (emailOn !== 'false') fail(11, `Email must stay OFF (email_enabled=${emailOn})`);
 
+  // Data API with "Automatically expose new tables" OFF + automatic RLS ON:
+  // all table grants and policies must come from package/migrations
+  // (see 20261119120000_r1_auto_expose_off_api_grants.sql and later GRANTs).
+  const srvSel = psqlScalar(
+    runner,
+    conn,
+    `select has_table_privilege('service_role', 'public.properties', 'SELECT')::text`,
+  );
+  const srvIns = psqlScalar(
+    runner,
+    conn,
+    `select has_table_privilege('service_role', 'public.properties', 'INSERT')::text`,
+  );
+  if (srvSel !== 'true' || srvIns !== 'true') {
+    fail(
+      11,
+      `service_role missing DML on public.properties (SELECT=${srvSel} INSERT=${srvIns}) — Auto Expose OFF requires migration GRANTs`,
+    );
+  }
+  const anonSel = psqlScalar(
+    runner,
+    conn,
+    `select has_table_privilege('anon', 'public.properties', 'SELECT')::text`,
+  );
+  if (anonSel !== 'false') {
+    fail(11, `anon must NOT have SELECT on public.properties (got ${anonSel})`);
+  }
+  const rlsOn = psqlScalar(
+    runner,
+    conn,
+    `select c.relrowsecurity::text
+     from pg_class c
+     join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public' and c.relname = 'properties'`,
+  );
+  if (rlsOn !== 'true') {
+    fail(11, `public.properties must have RLS enabled (relrowsecurity=${rlsOn})`);
+  }
+  const propsRows = psqlScalar(runner, conn, `select count(*)::text from public.properties`);
+  const staffRows = psqlScalar(runner, conn, `select count(*)::text from public.staff`);
+  if (propsRows !== '0' || staffRows !== '0') {
+    fail(11, `Post-apply business rows must be empty (properties=${propsRows} staff=${staffRows})`);
+  }
+
   console.log(
-    `GATES_OK migrations=${n} private_buckets=${bucketN} meetings=implemented/enabled-ok rental=${rental} email_enabled=${emailOn}`,
+    `GATES_OK migrations=${n} private_buckets=${bucketN} meetings=implemented/enabled-ok rental=${rental} email_enabled=${emailOn} service_role_grants=ok anon_table=denied rls_properties=on empty_business=ok`,
   );
 }
 

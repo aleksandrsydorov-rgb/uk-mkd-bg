@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { DesignPackHost } from '@/components/public/DesignPackHost';
 import { SimpleLoginShell } from '@/components/public/SimpleLoginShell';
 import { usePortalLogin } from '@/lib/auth/usePortalLogin';
@@ -18,6 +18,9 @@ export function HomePortal({ initialDesign }: { initialDesign: HomeDesignStatus 
   const login = usePortalLogin();
   const [design, setDesign] = useState<HomeDesignStatus>(initialDesign);
   const [designFailed, setDesignFailed] = useState(false);
+  // Stable identity — DesignPackHost mount effect must not remount on every parent render
+  // (that unmounts the login slot mid Chrome autofill / Password Manager PIN).
+  const onDesignLoadFailed = useCallback(() => setDesignFailed(true), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,7 +53,7 @@ export function HomePortal({ initialDesign }: { initialDesign: HomeDesignStatus 
         onSubmit={login.handleLogin}
         cabinetHref={login.cabinetHref}
         cabinetLabel={login.cabinetLabel}
-        onLoadFailed={() => setDesignFailed(true)}
+        onLoadFailed={onDesignLoadFailed}
       />
     );
   }

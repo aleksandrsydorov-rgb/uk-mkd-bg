@@ -153,6 +153,10 @@ export function DesignPackHost({
     window.jsxRuntime = jsxRuntime;
   }, []);
 
+  const onLoadFailedRef = useRef(onLoadFailed);
+  onLoadFailedRef.current = onLoadFailed;
+  const cssKey = (manifest.css || []).join('|');
+
   useEffect(() => {
     if (!mountEl) return;
     let cancelled = false;
@@ -177,17 +181,25 @@ export function DesignPackHost({
         if (!mount) throw new Error('DomControlDesign.mount missing');
         apiRef.current = mount(mountEl, bridgeRef.current);
       } catch {
-        if (!cancelled) onLoadFailed?.();
+        if (!cancelled) onLoadFailedRef.current?.();
       }
     })();
 
     return () => {
       cancelled = true;
-      apiRef.current?.unmount();
+      const api = apiRef.current;
       apiRef.current = null;
-      for (const fn of cleaners) fn();
+      // Defer unmount so we never tear down the pack root mid-render (HMR / parent re-render).
+      queueMicrotask(() => {
+        try {
+          api?.unmount();
+        } catch {
+          /* ignore */
+        }
+        for (const fn of cleaners) fn();
+      });
     };
-  }, [mountEl, manifest.entry, manifest.version, JSON.stringify(manifest.css || []), onLoadFailed]);
+  }, [mountEl, manifest.entry, manifest.version, cssKey]);
 
   useEffect(() => {
     apiRef.current?.update(bridge);

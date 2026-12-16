@@ -193,6 +193,28 @@ export function DesignPackHost({
     apiRef.current?.update(bridge);
   }, [bridge]);
 
+  // Pack CSS/JS load after first paint; native hash scroll often runs too early and
+  // leaves the viewport on the hero. Re-anchor once the login slot exists.
+  useEffect(() => {
+    if (!loginEl || typeof window === 'undefined') return;
+    const hash = window.location.hash;
+    if (hash !== '#resident-login' && hash !== '#residents') return;
+    const run = () => {
+      document.getElementById('resident-login')?.scrollIntoView({
+        block: 'start',
+        inline: 'nearest',
+        behavior: 'auto',
+      });
+    };
+    run();
+    const t1 = window.setTimeout(run, 50);
+    const t2 = window.setTimeout(run, 300);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [loginEl]);
+
   return (
     <>
       <div ref={setMountEl} className="min-h-dvh" />

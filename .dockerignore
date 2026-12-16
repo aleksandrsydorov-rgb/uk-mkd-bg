@@ -54,12 +54,9 @@ public/receipt-review
 **/*.dump
 **/*.sql.gz
 
-# Amadeus design pack — paid/image-specific; not in universal DOM CONTROL image
-public/complex
-public/brand/amadeus11-*
-public/brand/Logo_PNG.png
-src/portalThemes/amadeus11
-src/components/home/ComplexVisuals.tsx
+# Portal themes ship in the universal image; per-complex enablement is runtime
+# AMADEUS_PUBLIC_PORTAL_LANDING(+_THEME), not a separate design image rebuild.
+# (Do not exclude src/portalThemes/* or public/complex — required for amadeus11.)
 
 # OS junk
 Thumbs.db

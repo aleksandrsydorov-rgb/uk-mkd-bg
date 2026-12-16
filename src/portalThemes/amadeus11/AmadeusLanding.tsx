@@ -347,7 +347,7 @@ export function AmadeusLanding({
   ];
 
   return (
-    <div className="min-h-screen bg-home text-foreground">
+    <div className="portal-theme-amadeus11 min-h-screen bg-home text-foreground">
       <div className="home-hero-shell">
       <header
         className={`sticky top-0 z-40 transition-colors duration-300 ${

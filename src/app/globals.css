@@ -1519,9 +1519,11 @@ table tbody tr:hover {
   }
 }
 
+/* Public footer: system palette by default (universal image).
+   Complex skins may restyle under .portal-theme-* — same markup/links. */
 .home-foot {
-  background: #f7f3ec;
-  border-top: 1px solid rgba(38, 55, 63, 0.08);
+  background: var(--surface-secondary);
+  border-top: 1px solid var(--border);
   padding: 26px 0 0;
 }
 
@@ -1560,7 +1562,7 @@ table tbody tr:hover {
   width: 1px;
   height: 22px;
   margin: 0 16px;
-  background: rgba(181, 138, 90, 0.22);
+  background: var(--border-strong);
 }
 
 .home-foot-sep-muted {
@@ -1571,19 +1573,19 @@ table tbody tr:hover {
   font-size: 15px;
   font-weight: 500;
   line-height: 1.3;
-  color: #20343c;
+  color: var(--foreground);
   text-decoration: none;
 }
 
 .home-foot-nav-link:hover {
-  color: #365e6c;
+  color: var(--accent);
 }
 
 .home-foot-extra-text {
   font-size: 14px;
   font-weight: 400;
   line-height: 1.3;
-  color: #748087;
+  color: var(--muted);
 }
 
 .home-foot-contacts {
@@ -1610,8 +1612,8 @@ table tbody tr:hover {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: rgba(181, 138, 90, 0.09);
-  color: #b58a5a;
+  background: var(--accent-bg);
+  color: var(--accent);
 }
 
 .home-foot-icon svg {
@@ -1624,7 +1626,7 @@ table tbody tr:hover {
   font-size: 15px;
   font-weight: 600;
   line-height: 1.3;
-  color: #20343c;
+  color: var(--foreground);
 }
 
 .home-foot-contact-link {
@@ -1632,7 +1634,7 @@ table tbody tr:hover {
 }
 
 .home-foot-contact-link:hover {
-  color: #365e6c;
+  color: var(--accent);
 }
 
 .home-foot-contact-sub {
@@ -1641,7 +1643,7 @@ table tbody tr:hover {
   font-size: 13px;
   font-weight: 400;
   line-height: 1.35;
-  color: #748087;
+  color: var(--muted);
 }
 
 .home-foot-bar {
@@ -1651,12 +1653,12 @@ table tbody tr:hover {
   gap: 16px;
   margin-top: 24px;
   padding: 16px 0 18px;
-  border-top: 1px solid rgba(181, 138, 90, 0.18);
+  border-top: 1px solid var(--border);
 }
 
 .home-foot-copy {
   font-size: 13px;
-  color: #748087;
+  color: var(--muted);
   text-align: center;
 }
 
@@ -1674,12 +1676,12 @@ table tbody tr:hover {
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: #748087;
+  color: var(--muted);
 }
 
 .home-foot-lang.is-active {
-  color: #9a702e;
-  box-shadow: inset 0 -1px 0 #b58a5a;
+  color: var(--accent);
+  box-shadow: inset 0 -1px 0 var(--accent);
 }
 
 .home-foot-top {
@@ -1691,6 +1693,59 @@ table tbody tr:hover {
   justify-content: center;
   border: 0;
   border-radius: 50%;
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+/* Amadeus 11 landing: footer skin only (PublicFooter markup unchanged). */
+.portal-theme-amadeus11 .home-foot {
+  background: #f7f3ec;
+  border-top-color: rgba(38, 55, 63, 0.08);
+}
+
+.portal-theme-amadeus11 .home-foot-sep {
+  background: rgba(181, 138, 90, 0.22);
+}
+
+.portal-theme-amadeus11 .home-foot-nav-link {
+  color: #20343c;
+}
+
+.portal-theme-amadeus11 .home-foot-nav-link:hover {
+  color: #365e6c;
+}
+
+.portal-theme-amadeus11 .home-foot-extra-text,
+.portal-theme-amadeus11 .home-foot-copy,
+.portal-theme-amadeus11 .home-foot-contact-sub,
+.portal-theme-amadeus11 .home-foot-lang,
+.portal-theme-amadeus11 .legal-foot-identity {
+  color: #748087;
+}
+
+.portal-theme-amadeus11 .home-foot-contact-main {
+  color: #20343c;
+}
+
+.portal-theme-amadeus11 .home-foot-contact-link:hover {
+  color: #365e6c;
+}
+
+.portal-theme-amadeus11 .home-foot-icon {
+  background: rgba(181, 138, 90, 0.09);
+  color: #b58a5a;
+}
+
+.portal-theme-amadeus11 .home-foot-bar {
+  border-top-color: rgba(181, 138, 90, 0.18);
+}
+
+.portal-theme-amadeus11 .home-foot-lang.is-active {
+  color: #9a702e;
+  box-shadow: inset 0 -1px 0 #b58a5a;
+}
+
+.portal-theme-amadeus11 .home-foot-top {
   background: rgba(181, 138, 90, 0.14);
   color: #9a702e;
 }
@@ -1790,8 +1845,8 @@ table tbody tr:hover {
   display: flex;
   min-height: 100dvh;
   flex-direction: column;
-  background: #f7f3ec;
-  color: #26373f;
+  background: var(--background);
+  color: var(--foreground);
 }
 
 .legal-main {
@@ -2026,7 +2081,7 @@ table tbody tr:hover {
   max-width: 18rem;
   font-size: 12px;
   line-height: 1.35;
-  color: #748087;
+  color: var(--muted);
   text-align: right;
   white-space: nowrap;
 }

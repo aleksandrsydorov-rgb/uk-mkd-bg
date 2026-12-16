@@ -19,7 +19,7 @@ Leave unset (or `0`):
 # AMADEUS_PUBLIC_PORTAL_LANDING_THEME=
 ```
 
-`/` → simple login + legal footer.
+`/` → simple login + legal footer in the **universal** palette (`--accent`, `--surface-secondary`, …).
 
 ## Complex with design (e.g. Amadeus 11)
 
@@ -31,6 +31,8 @@ AMADEUS_PUBLIC_PORTAL_LANDING_THEME=amadeus11
 ```
 
 `/` → theme from `src/portalThemes/registry.ts` (embedded login). Auth and modules unchanged.
+
+**Footer:** same `PublicFooter` links and languages on every complex. Skins may change footer **color/look** only (e.g. `.portal-theme-amadeus11 .home-foot`), not the legal/operator functionality.
 
 ## Add another complex skin later
 
@@ -47,6 +49,7 @@ AMADEUS_PUBLIC_PORTAL_LANDING_THEME=amadeus11
 | Layout | `src/portalThemes/amadeus11/AmadeusLanding.tsx` |
 | Images | `public/complex/…`, `public/brand/…` |
 | Styles | `.home-*` in `src/app/globals.css` |
+| Footer skin | `.portal-theme-<id> .home-foot…` (visual only) |
 
 Design-only edits still require a system image rebuild (themes ship in-tree). Operational enable/disable never does.
 

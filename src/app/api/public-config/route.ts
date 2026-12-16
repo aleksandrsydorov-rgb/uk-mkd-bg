@@ -41,5 +41,7 @@ export async function GET(request: Request) {
     // anon key is public by design (RLS); still only returned over the app origin.
     anon_key: cfg.anonKey,
     site_url: cfg.siteUrl || null,
+    portal_landing: Boolean(cfg.portalLanding),
+    portal_landing_theme: cfg.portalLandingTheme || null,
   });
 }

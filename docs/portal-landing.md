@@ -1,38 +1,55 @@
-# Portal landing (design login page)
+# Portal landing (per-complex design)
 
-## Base distribution
+## Model (scales to many complexes)
 
-`/` is always **simple login + legal footer** (operator / terms / privacy / cookies / house rules, languages RU·EN·BG).
+| Piece | Role |
+|-------|------|
+| **One universal system image** | Modules, API, bare login, Email worker companion |
+| **Per-complex env** | Turns a paid landing on/off and selects theme |
+| **Control panel later** | Rolls **one** digest to all VPS; design flags stay in each complex env |
 
-Design is **not** toggled in admin.
+Do **not** build a full app image per complex for design. That does not scale (16 rebuilds per system change).
 
-## Paid Amadeus design image
+## Bare complex (no design)
 
-Ship a separate image/container with:
+Leave unset (or `0`):
 
 ```env
-NEXT_PUBLIC_PORTAL_LANDING=1
-NEXT_PUBLIC_PORTAL_LANDING_THEME=amadeus11
+# AMADEUS_PUBLIC_PORTAL_LANDING=
+# AMADEUS_PUBLIC_PORTAL_LANDING_THEME=
 ```
 
-That build shows the Amadeus marketing page with embedded `#resident-login`. Same auth, same footer behavior on the login block.
+`/` → simple login + legal footer.
 
-Theme code lives in the repo under `src/portalThemes/amadeus11/` so one codebase can produce:
+## Complex with design (e.g. Amadeus 11)
 
-1. **Bare image** — env unset → simple login  
-2. **Amadeus design image** — env `=1` at build → landing
+Same system image; only env differs:
 
-## Edit the Amadeus design later
+```env
+AMADEUS_PUBLIC_PORTAL_LANDING=1
+AMADEUS_PUBLIC_PORTAL_LANDING_THEME=amadeus11
+```
+
+`/` → theme from `src/portalThemes/registry.ts` (embedded login). Auth and modules unchanged.
+
+## Add another complex skin later
+
+1. Add `src/portalThemes/<id>/…` and register in `registry.ts`.
+2. Rebuild/publish **one** universal image (once for the new skin).
+3. On that complex only: set `AMADEUS_PUBLIC_PORTAL_LANDING_THEME=<id>` (+ `=1`).
+4. Other complexes untouched; system updates still one digest for everyone.
+
+## Edit Amadeus visuals
 
 | Change | Where |
 |--------|--------|
-| Copy / texts | `src/i18n/messages.ts` keys under `home.*` |
-| Layout / sections | `src/portalThemes/amadeus11/AmadeusLanding.tsx` |
-| Hero / awards images | `public/complex/...`, `public/brand/...` |
+| Copy | `src/i18n/messages.ts` (`home.*`) |
+| Layout | `src/portalThemes/amadeus11/AmadeusLanding.tsx` |
+| Images | `public/complex/…`, `public/brand/…` |
 | Styles | `.home-*` in `src/app/globals.css` |
 
-Rebuild/redeploy the **design** image only. Bare installs unchanged.
+Design-only edits still require a system image rebuild (themes ship in-tree). Operational enable/disable never does.
 
-## Theme registry
+## Not an admin toggle
 
-`src/portalThemes/registry.ts` maps theme id → component. Default theme id: `amadeus11` (or `NEXT_PUBLIC_PORTAL_LANDING_THEME`).
+Landing is ops/image-env configuration, not a module switch in the UI.

@@ -18,6 +18,12 @@ export type AmadeusPublicConfig = {
    * same-origin `/supabase-api` rewrite does not rename cookies vs Node.
    */
   cookieStorageKey: string;
+  /**
+   * Per-complex portal landing (paid design). Runtime only — not baked into
+   * the universal image. Unset/false → bare login; true + theme id → pack UI.
+   */
+  portalLanding?: boolean;
+  portalLandingTheme?: string;
 };
 
 declare global {
@@ -104,7 +110,18 @@ export function adaptPublicConfigForRequestHost(
     anonKey: cfg.anonKey,
     siteUrl,
     cookieStorageKey,
+    portalLanding: cfg.portalLanding,
+    portalLandingTheme: cfg.portalLandingTheme,
   };
+}
+
+function readPortalLandingFlag(): boolean {
+  const v = String(
+    process.env.AMADEUS_PUBLIC_PORTAL_LANDING || process.env.NEXT_PUBLIC_PORTAL_LANDING || '',
+  )
+    .trim()
+    .toLowerCase();
+  return v === '1' || v === 'true' || v === 'on' || v === 'yes';
 }
 
 /** Server / Node: read env at call time (Compose runtime). */
@@ -123,11 +140,19 @@ export function readServerPublicConfig(): AmadeusPublicConfig {
       process.env.SITE_URL ||
       process.env.NEXT_PUBLIC_APP_URL,
   );
+  const portalLanding = readPortalLandingFlag();
+  const portalLandingTheme = trimKey(
+    process.env.AMADEUS_PUBLIC_PORTAL_LANDING_THEME ||
+      process.env.NEXT_PUBLIC_PORTAL_LANDING_THEME ||
+      (portalLanding ? 'amadeus11' : ''),
+  );
   return {
     supabaseUrl,
     anonKey,
     siteUrl,
     cookieStorageKey: authCookieStorageKeyFromPublicUrl(supabaseUrl),
+    portalLanding,
+    portalLandingTheme: portalLanding ? portalLandingTheme || 'amadeus11' : '',
   };
 }
 
@@ -152,6 +177,8 @@ export function readBrowserPublicConfig(): AmadeusPublicConfig {
       siteUrl: trimUrl(c.siteUrl),
       cookieStorageKey:
         trimKey(c.cookieStorageKey) || authCookieStorageKeyFromPublicUrl(supabaseUrl),
+      portalLanding: Boolean(c.portalLanding),
+      portalLandingTheme: trimKey(c.portalLandingTheme),
     };
   }
   // SSR of client components still runs on server first.

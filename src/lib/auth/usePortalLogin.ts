@@ -97,14 +97,20 @@ export function usePortalLogin() {
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
-    const nextEmail = normalizeEmail(email);
-    if (!nextEmail || !password) return;
+    // Prefer FormData so Chrome autofill in the DOM wins even if React state lagged.
+    const form = e.currentTarget as HTMLFormElement;
+    const fd = new FormData(form);
+    const nextEmail = normalizeEmail(String(fd.get('email') || email));
+    const nextPassword = String(fd.get('password') || password);
+    if (nextEmail && nextEmail !== email) setEmail(nextEmail);
+    if (nextPassword && nextPassword !== password) setPassword(nextPassword);
+    if (!nextEmail || !nextPassword) return;
     setLoginLoading(true);
     setLoginError('');
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: nextEmail,
-        password,
+        password: nextPassword,
       });
       if (error) {
         setLoginError(toUserFacingMessage(error, t, { context: 'login', fallback: t('common.errLogin') }));

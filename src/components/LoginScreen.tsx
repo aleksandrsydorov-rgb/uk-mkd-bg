@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { BrandMark } from '@/components/BrandMark';
 import { PublicFooter } from '@/components/public/PublicFooter';
@@ -37,6 +37,12 @@ export function LoginScreen({
   const [resetBusy, setResetBusy] = useState(false);
   const [resetInfo, setResetInfo] = useState<string | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const emailRefValue = useRef(email);
+  const passwordRefValue = useRef(password);
+  emailRefValue.current = email;
+  passwordRefValue.current = password;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -48,6 +54,41 @@ export function LoginScreen({
     const next = `${url.pathname}${url.search}${url.hash || '#resident-login'}`;
     window.history.replaceState(null, '', next);
   }, [t]);
+
+  // Chrome Password Manager often fills the DOM without React onChange.
+  // Sync DOM → React state so controlled inputs do not wipe autofill on re-render.
+  useEffect(() => {
+    const emailEl = emailRef.current;
+    const passwordEl = passwordRef.current;
+    if (!emailEl || !passwordEl) return;
+
+    const syncFromDom = () => {
+      const nextEmail = emailEl.value;
+      const nextPassword = passwordEl.value;
+      if (nextEmail && nextEmail !== emailRefValue.current) onEmailChange(nextEmail);
+      if (nextPassword && nextPassword !== passwordRefValue.current) onPasswordChange(nextPassword);
+    };
+
+    const onAnim = (ev: AnimationEvent) => {
+      if (ev.animationName === 'onAutoFillStart' || ev.animationName.includes('auto-fill')) {
+        syncFromDom();
+      }
+    };
+
+    emailEl.addEventListener('animationstart', onAnim);
+    passwordEl.addEventListener('animationstart', onAnim);
+    emailEl.addEventListener('change', syncFromDom);
+    passwordEl.addEventListener('change', syncFromDom);
+
+    const timers = [0, 50, 100, 250, 500, 1000].map((ms) => window.setTimeout(syncFromDom, ms));
+    return () => {
+      emailEl.removeEventListener('animationstart', onAnim);
+      passwordEl.removeEventListener('animationstart', onAnim);
+      emailEl.removeEventListener('change', syncFromDom);
+      passwordEl.removeEventListener('change', syncFromDom);
+      for (const id of timers) window.clearTimeout(id);
+    };
+  }, [onEmailChange, onPasswordChange]);
 
   async function handleForgotPassword() {
     const nextEmail = normalizeEmail(email);
@@ -76,37 +117,51 @@ export function LoginScreen({
   }
 
   const useEmbedStyles = embedded && !formOnly;
+  const syncField =
+    (writer: (value: string) => void) => (e: React.ChangeEvent<HTMLInputElement> | React.FormEvent<HTMLInputElement>) => {
+      writer((e.target as HTMLInputElement).value);
+    };
+
   const fields = (
-    <form onSubmit={onSubmit} className={useEmbedStyles ? 'login-embed-form' : 'space-y-4'}>
+    <form onSubmit={onSubmit} className={useEmbedStyles ? 'login-embed-form' : 'space-y-4'} autoComplete="on">
       <div>
-        <label className={useEmbedStyles ? 'login-embed-label' : 'text-sm text-secondary'}>
+        <label className={useEmbedStyles ? 'login-embed-label' : 'text-sm text-secondary'} htmlFor="dc-login-email">
           {t('login.emailLabel')}
         </label>
         <input
+          ref={emailRef}
+          id="dc-login-email"
+          name="email"
           className={
             useEmbedStyles
               ? 'login-embed-input'
               : 'mt-2 w-full rounded-[10px] border border-border-strong bg-surface px-3 py-3 text-base text-foreground'
           }
           value={email}
-          onChange={(e) => onEmailChange(e.target.value)}
+          onChange={syncField(onEmailChange)}
+          onInput={syncField(onEmailChange)}
           placeholder="email@example.com"
           type="email"
-          autoComplete="email"
+          autoComplete="username email"
+          inputMode="email"
         />
       </div>
       <div>
-        <label className={useEmbedStyles ? 'login-embed-label' : 'text-sm text-secondary'}>
+        <label className={useEmbedStyles ? 'login-embed-label' : 'text-sm text-secondary'} htmlFor="dc-login-password">
           {t('login.passwordLabel')}
         </label>
         <input
+          ref={passwordRef}
+          id="dc-login-password"
+          name="password"
           className={
             useEmbedStyles
               ? 'login-embed-input'
               : 'mt-2 w-full rounded-[10px] border border-border-strong bg-surface px-3 py-3 text-base text-foreground'
           }
           value={password}
-          onChange={(e) => onPasswordChange(e.target.value)}
+          onChange={syncField(onPasswordChange)}
+          onInput={syncField(onPasswordChange)}
           type="password"
           autoComplete="current-password"
         />

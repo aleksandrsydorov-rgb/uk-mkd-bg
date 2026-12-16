@@ -104,18 +104,44 @@ export function DesignPackHost({
   const [langDesktopEl, setLangDesktopEl] = useState<HTMLElement | null>(null);
   const [langMobileEl, setLangMobileEl] = useState<HTMLElement | null>(null);
   const apiRef = useRef<MountApi | null>(null);
+  // Defer clearing portal hosts so a pack bridge re-render that briefly passes
+  // null (ref cleanup) does not unmount LoginScreen mid Chrome autofill.
+  const slotClearTimers = useRef<Partial<Record<'login' | 'footer' | 'langD' | 'langM', number>>>({});
+
+  function makeSlotSetter(
+    key: 'login' | 'footer' | 'langD' | 'langM',
+    setEl: (el: HTMLElement | null) => void,
+  ) {
+    return (el: HTMLElement | null) => {
+      const prev = slotClearTimers.current[key];
+      if (prev) window.clearTimeout(prev);
+      if (el) {
+        setEl(el);
+        return;
+      }
+      slotClearTimers.current[key] = window.setTimeout(() => {
+        setEl(null);
+        delete slotClearTimers.current[key];
+      }, 0);
+    };
+  }
+
+  const onLoginSlot = useMemo(() => makeSlotSetter('login', setLoginEl), []);
+  const onFooterSlot = useMemo(() => makeSlotSetter('footer', setFooterEl), []);
+  const onLangSlotDesktop = useMemo(() => makeSlotSetter('langD', setLangDesktopEl), []);
+  const onLangSlotMobile = useMemo(() => makeSlotSetter('langM', setLangMobileEl), []);
 
   const bridge: Bridge = useMemo(
     () => ({
       t: (key, vars) => t(key, vars),
       cabinetHref,
       cabinetLabel,
-      onLoginSlot: setLoginEl,
-      onFooterSlot: setFooterEl,
-      onLangSlotDesktop: setLangDesktopEl,
-      onLangSlotMobile: setLangMobileEl,
+      onLoginSlot,
+      onFooterSlot,
+      onLangSlotDesktop,
+      onLangSlotMobile,
     }),
-    [t, cabinetHref, cabinetLabel],
+    [t, cabinetHref, cabinetLabel, onLoginSlot, onFooterSlot, onLangSlotDesktop, onLangSlotMobile],
   );
   const bridgeRef = useRef(bridge);
   bridgeRef.current = bridge;

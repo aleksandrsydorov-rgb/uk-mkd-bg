@@ -651,3 +651,17 @@ table tbody tr:hover {
     display: none;
   }
 }
+
+/* Detect Chrome/Safari autofill so login can sync DOM → React controlled state. */
+@keyframes onAutoFillStart {
+  from {
+    opacity: 0.99;
+  }
+  to {
+    opacity: 1;
+  }
+}
+input:-webkit-autofill {
+  animation-name: onAutoFillStart;
+  animation-duration: 0.001s;
+}

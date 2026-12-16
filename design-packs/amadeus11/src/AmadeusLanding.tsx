@@ -1,6 +1,6 @@
 ﻿import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DesignBridge } from './bridge';
 import { LocationDiagram } from './ComplexVisuals';
 
@@ -289,15 +289,20 @@ export function AmadeusLanding({ bridge }: { bridge: DesignBridge }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const { t, cabinetHref, cabinetLabel } = bridge;
+  const bridgeRef = useRef(bridge);
+  bridgeRef.current = bridge;
 
+  // Clear portal slots only on true unmount — NOT when bridge identity changes.
+  // Depending on [bridge] remounted the login form after Chrome autofill / cabinetHref refresh.
   useEffect(() => {
     return () => {
-      bridge.onLoginSlot(null);
-      bridge.onFooterSlot(null);
-      bridge.onLangSlotDesktop(null);
-      bridge.onLangSlotMobile(null);
+      const b = bridgeRef.current;
+      b.onLoginSlot(null);
+      b.onFooterSlot(null);
+      b.onLangSlotDesktop(null);
+      b.onLangSlotMobile(null);
     };
-  }, [bridge]);
+  }, []);
 
   const nav = [
     { label: t('home.navFacilities'), href: '#infrastructure' },

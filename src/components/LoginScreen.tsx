@@ -57,16 +57,42 @@ export function LoginScreen({
 
   // Chrome Password Manager often fills the DOM without React onChange.
   // Sync DOM → React state so controlled inputs do not wipe autofill on re-render.
+  // Preserve scroll: Windows PIN / autofill focus can jump the page above #resident-login.
   useEffect(() => {
     const emailEl = emailRef.current;
     const passwordEl = passwordRef.current;
     if (!emailEl || !passwordEl) return;
 
+    const keepLoginInView = () => {
+      const slot = document.getElementById('resident-login');
+      if (!slot) return;
+      const rect = slot.getBoundingClientRect();
+      const vh = window.innerHeight || 0;
+      const fullyAbove = rect.bottom < 80;
+      const fullyBelow = rect.top > vh - 40;
+      if (fullyAbove || fullyBelow) {
+        slot.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+      }
+    };
+
     const syncFromDom = () => {
+      const y = window.scrollY;
       const nextEmail = emailEl.value;
       const nextPassword = passwordEl.value;
-      if (nextEmail && nextEmail !== emailRefValue.current) onEmailChange(nextEmail);
-      if (nextPassword && nextPassword !== passwordRefValue.current) onPasswordChange(nextPassword);
+      let changed = false;
+      if (nextEmail && nextEmail !== emailRefValue.current) {
+        onEmailChange(nextEmail);
+        changed = true;
+      }
+      if (nextPassword && nextPassword !== passwordRefValue.current) {
+        onPasswordChange(nextPassword);
+        changed = true;
+      }
+      if (!changed) return;
+      requestAnimationFrame(() => {
+        if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+        keepLoginInView();
+      });
     };
 
     const onAnim = (ev: AnimationEvent) => {
@@ -75,10 +101,17 @@ export function LoginScreen({
       }
     };
 
+    const onWinFocus = () => {
+      // After Windows Hello / PIN closes, restore form into view if Chrome jumped.
+      syncFromDom();
+      keepLoginInView();
+    };
+
     emailEl.addEventListener('animationstart', onAnim);
     passwordEl.addEventListener('animationstart', onAnim);
     emailEl.addEventListener('change', syncFromDom);
     passwordEl.addEventListener('change', syncFromDom);
+    window.addEventListener('focus', onWinFocus);
 
     const timers = [0, 50, 100, 250, 500, 1000].map((ms) => window.setTimeout(syncFromDom, ms));
     return () => {
@@ -86,6 +119,7 @@ export function LoginScreen({
       passwordEl.removeEventListener('animationstart', onAnim);
       emailEl.removeEventListener('change', syncFromDom);
       passwordEl.removeEventListener('change', syncFromDom);
+      window.removeEventListener('focus', onWinFocus);
       for (const id of timers) window.clearTimeout(id);
     };
   }, [onEmailChange, onPasswordChange]);
@@ -116,10 +150,15 @@ export function LoginScreen({
     }
   }
 
-  const useEmbedStyles = embedded && !formOnly;
+  // Pack embed keeps Amadeus field styles even when chrome (title) is omitted.
+  const useEmbedStyles = embedded;
   const syncField =
     (writer: (value: string) => void) => (e: React.ChangeEvent<HTMLInputElement> | React.FormEvent<HTMLInputElement>) => {
+      const y = window.scrollY;
       writer((e.target as HTMLInputElement).value);
+      requestAnimationFrame(() => {
+        if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+      });
     };
 
   const fields = (
@@ -215,17 +254,9 @@ export function LoginScreen({
     return fields;
   }
 
+  // Design-pack portal: card chrome only (fields + actions). No landing login title/subtitle.
   if (embedded) {
-    return (
-      <div className="login-embed">
-        <h2 className="login-embed-title">{t('home.loginTitle')}</h2>
-        <p className="login-embed-sub">
-          <span>{t('home.loginSubtitle')}</span>
-          <span className="login-embed-sub-brand">{t('brand.name')}</span>
-        </p>
-        {fields}
-      </div>
-    );
+    return <div className="login-embed">{fields}</div>;
   }
 
   return (

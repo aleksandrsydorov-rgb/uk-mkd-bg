@@ -1069,7 +1069,9 @@
 
 .home-res-login {
   min-width: 0;
-  scroll-margin-top: 88px;
+  /* Sticky header + Chrome autofill focus after Windows PIN */
+  scroll-margin-top: 112px;
+  scroll-margin-bottom: 24px;
 }
 
 .login-embed {

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "amadeus11",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "landing": true,
   "entry": "landing.js",
   "css": ["theme.css"]

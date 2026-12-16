@@ -43,13 +43,16 @@ declare global {
   }
 }
 
-function loadCss(href: string): () => void {
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = href;
-  link.dataset.dcDesign = '1';
-  document.head.appendChild(link);
-  return () => link.remove();
+function loadCss(href: string): Promise<() => void> {
+  return new Promise((resolve, reject) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    link.dataset.dcDesign = '1';
+    link.onload = () => resolve(() => link.remove());
+    link.onerror = () => reject(new Error(`design css failed: ${href}`));
+    document.head.appendChild(link);
+  });
 }
 
 function loadScript(src: string): Promise<void> {
@@ -126,14 +129,23 @@ export function DesignPackHost({
 
   useEffect(() => {
     if (!mountEl) return;
-    const cssClean = (manifest.css || ['theme.css']).map((name) =>
-      loadCss(`/_dc_design/${name.replace(/^\/+/, '')}`),
-    );
     let cancelled = false;
+    const cleaners: Array<() => void> = [];
+    const ver = encodeURIComponent(manifest.version || '0');
 
     (async () => {
       try {
-        await loadScript(`/_dc_design/${manifest.entry.replace(/^\/+/, '')}`);
+        // CSS must apply before mount — pack utilities are not in the universal image.
+        for (const name of manifest.css || ['theme.css']) {
+          const rel = name.replace(/^\/+/, '');
+          const unload = await loadCss(`/_dc_design/${rel}?v=${ver}`);
+          if (cancelled) {
+            unload();
+            return;
+          }
+          cleaners.push(unload);
+        }
+        await loadScript(`/_dc_design/${manifest.entry.replace(/^\/+/, '')}?v=${ver}`);
         if (cancelled) return;
         const mount = window.DomControlDesign?.mount;
         if (!mount) throw new Error('DomControlDesign.mount missing');
@@ -147,9 +159,9 @@ export function DesignPackHost({
       cancelled = true;
       apiRef.current?.unmount();
       apiRef.current = null;
-      for (const fn of cssClean) fn();
+      for (const fn of cleaners) fn();
     };
-  }, [mountEl, manifest.entry, JSON.stringify(manifest.css || []), onLoadFailed]);
+  }, [mountEl, manifest.entry, manifest.version, JSON.stringify(manifest.css || []), onLoadFailed]);
 
   useEffect(() => {
     apiRef.current?.update(bridge);

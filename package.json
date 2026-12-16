@@ -34,6 +34,7 @@
     "xlsx-js-style": "^1.2.0"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",

@@ -1,0 +1,41 @@
+/*
+ * Amadeus 11 design-pack stylesheet.
+ * Built into dist/theme.css — must include Tailwind utilities used by landing.tsx
+ * (universal image no longer scans design-packs for @source).
+ */
+@import "tailwindcss";
+@source "../src/**/*.{tsx,ts,jsx,js}";
+@source "../shims/**/*.{tsx,ts,jsx,js}";
+
+@theme {
+  --color-background: #f4f5f7;
+  --color-home: #f4f5f3;
+  --color-foreground: #202523;
+  --color-surface: #ffffff;
+  --color-surface-secondary: #f8f9fa;
+  --color-surface-warm: #f7f3ed;
+  --color-hover: #eef2f5;
+  --color-border: #e2e5e3;
+  --color-border-strong: #d9dedc;
+  --color-secondary: #68716d;
+  --color-muted: #8a9390;
+  --color-accent: #3e6271;
+  --color-accent-hover: #345665;
+  --color-accent-bg: #eaf1f5;
+  --color-sea: #5e91a3;
+  --color-pool: #d9eef2;
+  --color-warm: #d39a6a;
+  --color-warm-light: #f1dec9;
+  --color-green: #738c72;
+  --color-success: #3f7d5a;
+  --color-success-bg: #edf7f1;
+  --color-warning: #a8752b;
+  --color-warning-bg: #fff7e8;
+  --color-danger: #b5524b;
+  --color-danger-bg: #fcefed;
+  --color-placeholder: #9aa29e;
+  --shadow-card: 0 4px 20px rgb(20 30 30 / 0.04);
+}
+
+/* Marketing layout + Amadeus footer skin */
+@import "./home.css";

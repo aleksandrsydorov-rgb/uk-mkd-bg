@@ -1,4 +1,3 @@
-import 'server-only';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, normalize, relative, resolve, sep } from 'node:path';
 

@@ -323,7 +323,7 @@
   "excludeFromCompanion": [
     "00_preflight_refuse_populated.sql"
   ],
-  "expectedChronologicalMigrationCount": 411,
+  "expectedChronologicalMigrationCount": 412,
   "chronologicalMigrationTree": [
     "supabase/migrations/20260924160000_bulk_accrual_hotfix.sql",
     "supabase/migrations/20260924171500_general_meetings_rescheduled_from_meeting_id.sql",
@@ -735,13 +735,14 @@
     "supabase/migrations/20261130358500_building_document_publish_archive_rpc.sql",
     "supabase/migrations/20261130358600_guest_cleaning_order_permission.sql",
     "supabase/migrations/20261130358700_drop_portal_landing_module_if_any.sql",
-    "supabase/migrations/20261130358800_portal_legal_complex_neutral_name.sql"
+    "supabase/migrations/20261130358800_portal_legal_complex_neutral_name.sql",
+    "supabase/migrations/20261130358900_security_advisor_inventory_stock_balances.sql"
   ],
   "release": "1.0.0-rc8-universal-v1",
   "notes": [
     "Apply ALL supabase/migrations/*.sql in filename order after the package (or supabase migration up).",
     "Do NOT insert into schema_migrations unless the matching SQL file was actually applied successfully.",
-    "Post-apply verify: schema_migrations row count === expectedChronologicalMigrationCount (411 = full chronological tree through 20261130358800_portal_legal_complex_neutral_name.sql).",
+    "Post-apply verify: schema_migrations row count === expectedChronologicalMigrationCount (412 = full chronological tree through 20261130358900_security_advisor_inventory_stock_balances.sql).",
     "RC8 additive occupancy/branding/announcements: 20261130350300 occupant_from; 20261130350400 complex branding; 20261130350500 announcement attachments; 20261130350600 announcements admin UPDATE grant+policy.",
     "Post-RC8 ACCEPT: 20261130350700 client expense article; 20261130350800 support-fee admin terms; 20261130350900 poll vote per apartment; 20261130351000 staff secondary_roles.",
     "UX additive after RC8: 109–115 are package stubs. Full SQL is chronological 20261129120000, 20261129130000, 20261129140000, 20261129150000, 20261129160000, 20261129170000, 20261129180000, in that order, after 20261125200000.",

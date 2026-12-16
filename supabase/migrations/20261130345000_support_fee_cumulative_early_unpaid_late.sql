@@ -47,24 +47,6 @@ create table if not exists public.support_fee_assessment_terms_history (
 create index if not exists support_fee_assessment_terms_history_assessment_idx
   on public.support_fee_assessment_terms_history (assessment_id, changed_at desc);
 
-alter table public.support_fee_assessment_terms_history enable row level security;
-
-revoke all on table public.support_fee_assessment_terms_history from public;
-revoke all on table public.support_fee_assessment_terms_history from anon;
-revoke all on table public.support_fee_assessment_terms_history from authenticated;
-
-grant select on table public.support_fee_assessment_terms_history to authenticated;
-
-drop policy if exists support_fee_assessment_terms_history_select
-  on public.support_fee_assessment_terms_history;
-create policy support_fee_assessment_terms_history_select
-  on public.support_fee_assessment_terms_history
-  for select to authenticated
-  using (
-    public.has_staff_role('администрация')
-    or public.has_staff_role('бухгалтер')
-  );
-
 alter table public.support_fee_ledger
   drop constraint if exists support_fee_ledger_kind_chk;
 

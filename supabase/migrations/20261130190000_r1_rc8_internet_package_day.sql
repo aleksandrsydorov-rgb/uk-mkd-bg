@@ -77,23 +77,6 @@ create table if not exists public.internet_paid_periods (
 create index if not exists internet_paid_periods_property_dates_idx
   on public.internet_paid_periods (property_id, period_start, period_end);
 
-alter table public.internet_paid_periods enable row level security;
-
-revoke all on table public.internet_paid_periods from public;
-revoke all on table public.internet_paid_periods from anon;
-revoke all on table public.internet_paid_periods from authenticated;
-
-grant select on table public.internet_paid_periods to authenticated;
-
-drop policy if exists internet_paid_periods_select on public.internet_paid_periods;
-create policy internet_paid_periods_select on public.internet_paid_periods
-  for select to authenticated
-  using (
-    public.owns_property(property_id)
-    or public.has_staff_role('администрация')
-    or public.has_staff_role('бухгалтер')
-  );
-
 create or replace function public.internet_paid_periods_reject_overlap()
 returns trigger
 language plpgsql

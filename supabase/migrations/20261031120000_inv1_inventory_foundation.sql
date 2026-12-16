@@ -941,7 +941,8 @@ create trigger inventory_stock_movements_nonneg
   before insert on public.inventory_stock_movements
   for each row execute function public.inventory_stock_movements_nonneg_trg();
 
-create or replace view public.inventory_stock_balances as
+create or replace view public.inventory_stock_balances
+with (security_invoker = true) as
 select
   s.id as stock_item_id,
   s.sku_code,
@@ -954,7 +955,7 @@ select
   s.active
 from public.inventory_stock_items as s;
 
-revoke all on table public.inventory_stock_balances from public, anon;
+revoke all on table public.inventory_stock_balances from public, anon, authenticated;
 grant select on table public.inventory_stock_balances to authenticated;
 
 -- ---------------------------------------------------------------------------

@@ -1,14 +1,10 @@
-﻿'use client';
-
-import Image from 'next/image';
+﻿import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { LanguageSwitcher } from '@/components/LanguageSwitcher';
-import { LoginScreen } from '@/components/LoginScreen';
-import { PublicFooter } from '@/components/public/PublicFooter';
-import { LocationDiagram } from '@/components/home/ComplexVisuals';
-import { useI18n } from '@/i18n/I18nProvider';
-import type { PortalLandingLoginProps } from '@/portalThemes/types';
+import type { DesignBridge } from './bridge';
+import { LocationDiagram } from './ComplexVisuals';
+
+const ASSET = '/_dc_design/public';
 
 function HeroPhoto({ placement }: { placement: 'desktop' | 'mobile' }) {
   const frame =
@@ -18,7 +14,7 @@ function HeroPhoto({ placement }: { placement: 'desktop' | 'mobile' }) {
   return (
     <div className={frame}>
       <Image
-        src="/complex/amadeus11-hero.jpg"
+        src={`${ASSET}/complex/amadeus11-hero.jpg`}
         alt="AMADEUS 11"
         fill
         priority={placement === 'desktop'}
@@ -289,20 +285,19 @@ function ResidentIcon({ kind }: { kind: string }) {
   );
 }
 
-export function AmadeusLanding({
-  email,
-  onEmailChange,
-  password,
-  onPasswordChange,
-  loginError,
-  loginLoading,
-  onSubmit,
-  cabinetHref,
-  cabinetLabel,
-}: PortalLandingLoginProps) {
+export function AmadeusLanding({ bridge }: { bridge: DesignBridge }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const { t } = useI18n();
+  const { t, cabinetHref, cabinetLabel } = bridge;
+
+  useEffect(() => {
+    return () => {
+      bridge.onLoginSlot(null);
+      bridge.onFooterSlot(null);
+      bridge.onLangSlotDesktop(null);
+      bridge.onLangSlotMobile(null);
+    };
+  }, [bridge]);
 
   const nav = [
     { label: t('home.navFacilities'), href: '#infrastructure' },
@@ -357,7 +352,7 @@ export function AmadeusLanding({
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-4 sm:h-[72px] sm:px-8">
           <Link href="/" className="inline-flex items-center">
             <Image
-              src="/brand/Logo_PNG.png"
+              src={`${ASSET}/brand/Logo_PNG.png`}
               alt="AMADEUS 11"
               width={1729}
               height={910}
@@ -377,9 +372,7 @@ export function AmadeusLanding({
             ))}
           </nav>
           <div className="flex items-center gap-1.5">
-            <div className="hidden sm:block">
-              <LanguageSwitcher compact />
-            </div>
+            <div className="hidden sm:block" ref={bridge.onLangSlotDesktop} />
             <a
               href={cabinetHref}
               className="inline-flex h-9 items-center rounded-full bg-[#1F586A] px-4 text-[13px] font-medium text-white hover:bg-[#174655] sm:h-10 sm:px-5"
@@ -398,9 +391,7 @@ export function AmadeusLanding({
         </div>
         {menuOpen && (
           <div className="border-t border-border bg-surface px-4 py-3 lg:hidden">
-            <div className="mb-2 sm:hidden">
-              <LanguageSwitcher compact />
-            </div>
+            <div className="mb-2 sm:hidden" ref={bridge.onLangSlotMobile} />
             {nav.map((item) => (
               <a
                 key={item.href}
@@ -553,28 +544,28 @@ export function AmadeusLanding({
             {(
               [
                 {
-                  src: '/complex/awards/2026-recognition.jpg',
+                  src: `${ASSET}/complex/awards/2026-recognition.jpg`,
                   year: '2026',
                   title: t('home.award2026Title'),
                   meta: t('home.award2026Meta'),
                   text: t('home.award2026Text'),
                 },
                 {
-                  src: '/complex/awards/2025-trust.jpg',
+                  src: `${ASSET}/complex/awards/2025-trust.jpg`,
                   year: '2025',
                   title: t('home.award2025Title'),
                   meta: t('home.award2025Meta'),
                   text: t('home.award2025Text'),
                 },
                 {
-                  src: '/complex/awards/2024-choice.jpg',
+                  src: `${ASSET}/complex/awards/2024-choice.jpg`,
                   year: '2024',
                   title: t('home.award2024ChoiceTitle'),
                   meta: t('home.award2024ChoiceMeta'),
                   text: t('home.award2024ChoiceText'),
                 },
                 {
-                  src: '/complex/awards/2024-silver.jpg',
+                  src: `${ASSET}/complex/awards/2024-silver.jpg`,
                   year: '2024',
                   title: t('home.award2024SilverTitle'),
                   meta: t('home.award2024SilverMeta'),
@@ -654,22 +645,11 @@ export function AmadeusLanding({
               </div>
             </div>
 
-            <div id="resident-login" className="home-res-login">
-              <LoginScreen
-                embedded
-                email={email}
-                onEmailChange={onEmailChange}
-                password={password}
-                onPasswordChange={onPasswordChange}
-                loginError={loginError}
-                loginLoading={loginLoading}
-                onSubmit={onSubmit}
-              />
-            </div>
+            <div id="resident-login" className="home-res-login" ref={bridge.onLoginSlot} />
 
             <div className="home-res-photo">
               <Image
-                src="/complex/amadeus11-hero.jpg"
+                src={`${ASSET}/complex/amadeus11-hero.jpg`}
                 alt="AMADEUS 11"
                 fill
                 sizes="(max-width: 1024px) 100vw, 33vw"
@@ -708,7 +688,7 @@ export function AmadeusLanding({
         </div>
       </section>
 
-      <PublicFooter cabinetHref={cabinetHref} variant="full" />
+      <div ref={bridge.onFooterSlot} />
     </div>
   );
 }

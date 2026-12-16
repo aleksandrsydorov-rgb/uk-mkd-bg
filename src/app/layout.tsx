@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
+import { withDesignPackPublicFields } from "@/lib/designPack/withPublicFields";
 import {
   adaptPublicConfigForRequestHost,
   publicConfigInlineScript,
@@ -40,7 +41,7 @@ export default async function RootLayout({
 }>) {
   const h = await headers();
   const publicCfg = adaptPublicConfigForRequestHost(
-    readServerPublicConfig(),
+    withDesignPackPublicFields(readServerPublicConfig()),
     h.get("x-forwarded-host") || h.get("host"),
     h.get("x-forwarded-proto"),
   );

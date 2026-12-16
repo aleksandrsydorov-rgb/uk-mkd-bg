@@ -17,7 +17,8 @@
     "test:email-core": "vitest run tests/email-core",
     "test:pkg-xfer": "vitest run tests/pkg-xfer/unit",
     "test:security": "vitest run tests/security/unit",
-    "test:email-core:phase-b": "vitest run tests/email-core/unit/phaseB.workerWebhook.test.ts"
+    "test:email-core:phase-b": "vitest run tests/email-core/unit/phaseB.workerWebhook.test.ts",
+    "build:design-pack:amadeus11": "node design-packs/amadeus11/build.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -28,6 +29,7 @@
     "next": "16.3.2",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "server-only": "^0.0.1",
     "xlsx": "^0.18.5",
     "xlsx-js-style": "^1.2.0"
   },
@@ -37,6 +39,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitest/coverage-v8": "^3.2.4",
+    "esbuild": "^0.25.0",
     "eslint": "^9",
     "eslint-config-next": "16.3.2",
     "tailwindcss": "^4",

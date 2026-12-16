@@ -1,0 +1,183 @@
+'use client';
+
+import { createPortal } from 'react-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as React from 'react';
+import * as ReactDOM from 'react-dom';
+import * as ReactDOMClient from 'react-dom/client';
+import * as jsxRuntime from 'react/jsx-runtime';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { LoginScreen } from '@/components/LoginScreen';
+import { PublicFooter } from '@/components/public/PublicFooter';
+import { useI18n } from '@/i18n/I18nProvider';
+
+type Manifest = {
+  id: string;
+  version: string;
+  entry: string;
+  css?: string[];
+};
+
+type Bridge = {
+  t: (key: string, vars?: Record<string, string | number>) => string;
+  cabinetHref: string;
+  cabinetLabel: string;
+  onLoginSlot: (el: HTMLElement | null) => void;
+  onFooterSlot: (el: HTMLElement | null) => void;
+  onLangSlotDesktop: (el: HTMLElement | null) => void;
+  onLangSlotMobile: (el: HTMLElement | null) => void;
+};
+
+type MountApi = {
+  update: (bridge: Bridge) => void;
+  unmount: () => void;
+};
+
+declare global {
+  interface Window {
+    React?: typeof React;
+    ReactDOM?: typeof ReactDOM;
+    ReactDOMClient?: typeof ReactDOMClient;
+    jsxRuntime?: typeof jsxRuntime;
+    DomControlDesign?: { mount: (el: HTMLElement, bridge: Bridge) => MountApi };
+  }
+}
+
+function loadCss(href: string): () => void {
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = href;
+  link.dataset.dcDesign = '1';
+  document.head.appendChild(link);
+  return () => link.remove();
+}
+
+function loadScript(src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(`script[data-dc-design-entry="1"]`);
+    if (existing) {
+      resolve();
+      return;
+    }
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.dataset.dcDesignEntry = '1';
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error(`design entry failed: ${src}`));
+    document.head.appendChild(s);
+  });
+}
+
+export function DesignPackHost({
+  manifest,
+  email,
+  onEmailChange,
+  password,
+  onPasswordChange,
+  loginError,
+  loginLoading,
+  onSubmit,
+  cabinetHref,
+  cabinetLabel,
+  onLoadFailed,
+}: {
+  manifest: Manifest;
+  email: string;
+  onEmailChange: (value: string) => void;
+  password: string;
+  onPasswordChange: (value: string) => void;
+  loginError?: string;
+  loginLoading?: boolean;
+  onSubmit: (e: React.FormEvent) => void;
+  cabinetHref: string;
+  cabinetLabel: string;
+  onLoadFailed?: () => void;
+}) {
+  const { t } = useI18n();
+  const [mountEl, setMountEl] = useState<HTMLDivElement | null>(null);
+  const [loginEl, setLoginEl] = useState<HTMLElement | null>(null);
+  const [footerEl, setFooterEl] = useState<HTMLElement | null>(null);
+  const [langDesktopEl, setLangDesktopEl] = useState<HTMLElement | null>(null);
+  const [langMobileEl, setLangMobileEl] = useState<HTMLElement | null>(null);
+  const apiRef = useRef<MountApi | null>(null);
+
+  const bridge: Bridge = useMemo(
+    () => ({
+      t: (key, vars) => t(key, vars),
+      cabinetHref,
+      cabinetLabel,
+      onLoginSlot: setLoginEl,
+      onFooterSlot: setFooterEl,
+      onLangSlotDesktop: setLangDesktopEl,
+      onLangSlotMobile: setLangMobileEl,
+    }),
+    [t, cabinetHref, cabinetLabel],
+  );
+  const bridgeRef = useRef(bridge);
+  bridgeRef.current = bridge;
+
+  useEffect(() => {
+    window.React = React;
+    window.ReactDOM = ReactDOM;
+    window.ReactDOMClient = ReactDOMClient;
+    window.jsxRuntime = jsxRuntime;
+  }, []);
+
+  useEffect(() => {
+    if (!mountEl) return;
+    const cssClean = (manifest.css || ['theme.css']).map((name) =>
+      loadCss(`/_dc_design/${name.replace(/^\/+/, '')}`),
+    );
+    let cancelled = false;
+
+    (async () => {
+      try {
+        await loadScript(`/_dc_design/${manifest.entry.replace(/^\/+/, '')}`);
+        if (cancelled) return;
+        const mount = window.DomControlDesign?.mount;
+        if (!mount) throw new Error('DomControlDesign.mount missing');
+        apiRef.current = mount(mountEl, bridgeRef.current);
+      } catch {
+        if (!cancelled) onLoadFailed?.();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      apiRef.current?.unmount();
+      apiRef.current = null;
+      for (const fn of cssClean) fn();
+    };
+  }, [mountEl, manifest.entry, JSON.stringify(manifest.css || []), onLoadFailed]);
+
+  useEffect(() => {
+    apiRef.current?.update(bridge);
+  }, [bridge]);
+
+  return (
+    <>
+      <div ref={setMountEl} className="min-h-dvh" />
+      {loginEl
+        ? createPortal(
+            <LoginScreen
+              embedded
+              email={email}
+              onEmailChange={onEmailChange}
+              password={password}
+              onPasswordChange={onPasswordChange}
+              loginError={loginError}
+              loginLoading={loginLoading}
+              onSubmit={onSubmit}
+            />,
+            loginEl,
+          )
+        : null}
+      {footerEl
+        ? createPortal(<PublicFooter cabinetHref={cabinetHref} variant="full" />, footerEl)
+        : null}
+      {langDesktopEl ? createPortal(<LanguageSwitcher compact />, langDesktopEl) : null}
+      {langMobileEl ? createPortal(<LanguageSwitcher compact />, langMobileEl) : null}
+    </>
+  );
+}

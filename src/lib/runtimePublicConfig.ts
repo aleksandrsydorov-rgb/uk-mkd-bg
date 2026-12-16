@@ -19,8 +19,8 @@ export type AmadeusPublicConfig = {
    */
   cookieStorageKey: string;
   /**
-   * Per-complex portal landing (paid design). Runtime only — not baked into
-   * the universal image. Unset/false → bare login; true + theme id → pack UI.
+   * Host-mounted design pack landing (outside the universal image).
+   * Active only when /portal-design/MANIFEST.json is valid.
    */
   portalLanding?: boolean;
   portalLandingTheme?: string;
@@ -115,15 +115,6 @@ export function adaptPublicConfigForRequestHost(
   };
 }
 
-function readPortalLandingFlag(): boolean {
-  const v = String(
-    process.env.AMADEUS_PUBLIC_PORTAL_LANDING || process.env.NEXT_PUBLIC_PORTAL_LANDING || '',
-  )
-    .trim()
-    .toLowerCase();
-  return v === '1' || v === 'true' || v === 'on' || v === 'yes';
-}
-
 /** Server / Node: read env at call time (Compose runtime). */
 export function readServerPublicConfig(): AmadeusPublicConfig {
   const supabaseUrl = trimUrl(
@@ -140,19 +131,15 @@ export function readServerPublicConfig(): AmadeusPublicConfig {
       process.env.SITE_URL ||
       process.env.NEXT_PUBLIC_APP_URL,
   );
-  const portalLanding = readPortalLandingFlag();
-  const portalLandingTheme = trimKey(
-    process.env.AMADEUS_PUBLIC_PORTAL_LANDING_THEME ||
-      process.env.NEXT_PUBLIC_PORTAL_LANDING_THEME ||
-      (portalLanding ? 'amadeus11' : ''),
-  );
+  // Design pack landing is filled in by server layout / public-config (fs mount).
+  // Keep defaults false here so this module stays browser-safe (no node:fs).
   return {
     supabaseUrl,
     anonKey,
     siteUrl,
     cookieStorageKey: authCookieStorageKeyFromPublicUrl(supabaseUrl),
-    portalLanding,
-    portalLandingTheme: portalLanding ? portalLandingTheme || 'amadeus11' : '',
+    portalLanding: false,
+    portalLandingTheme: '',
   };
 }
 

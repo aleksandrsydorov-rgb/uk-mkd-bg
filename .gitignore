@@ -60,3 +60,6 @@ supabase/.temp/
 
 # One-off local SQL scratch at repo root (not migrations)
 /tmp_gm_*.sql
+
+# Built design packs (release repo ships dist; rebuild with npm run build:design-pack:*)
+/design-packs/**/dist/

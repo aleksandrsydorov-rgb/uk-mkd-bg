@@ -21,6 +21,11 @@ const nextConfig: NextConfig = {
         source: "/supabase-api/:path*",
         destination: `${localSupabase}/:path*`,
       },
+      {
+        // Host-mounted design pack assets (outside the universal image).
+        source: "/_dc_design/:path*",
+        destination: "/api/design/file/:path*",
+      },
     ];
   },
 };

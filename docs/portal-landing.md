@@ -1,58 +1,39 @@
-# Portal landing (per-complex design)
+# Portal landing (host-mounted design pack)
 
-## Model (scales to many complexes)
+## Model
 
 | Piece | Role |
 |-------|------|
-| **One universal system image** | Modules, API, bare login, Email worker companion |
-| **Per-complex env** | Turns a paid landing on/off and selects theme |
-| **Control panel later** | Rolls **one** digest to all VPS; design flags stay in each complex env |
+| **Universal system image** | Neutral login + modules + API + legal footer (system palette) |
+| **Design pack on VPS host** | Logos, photos, CSS, landing JS for one complex |
+| **Compose bind-mount** | `/var/lib/dom-control/design/<complex-id>` → `/portal-design:ro` |
 
-Do **not** build a full app image per complex for design. That does not scale (16 rebuilds per system change).
+The universal image does **not** contain Amadeus (or any complex) marketing UI. Installing or removing a design never requires rebuilding or replacing the system digest.
 
 ## Bare complex (no design)
 
-Leave unset (or `0`):
+Do not mount a pack (or leave `/portal-design` empty). `/` → system login + legal footer.
 
-```env
-# AMADEUS_PUBLIC_PORTAL_LANDING=
-# AMADEUS_PUBLIC_PORTAL_LANDING_THEME=
+## Complex with design
+
+1. Build or take a pack (release ships `design-packs/amadeus11/`).
+2. Install onto the host (see release `docs/design-pack.md`).
+3. Recreate the app container so the mount is visible.
+4. `/` loads pack `landing.js` + CSS; login/footer/languages stay host React (same functionality).
+
+## Pack layout
+
+```
+MANIFEST.json   # schema 1, id, landing, entry, css[]
+landing.js      # browser IIFE → window.DomControlDesign.mount
+theme.css
+public/…        # images served at /_dc_design/public/…
 ```
 
-`/` → simple login + legal footer in the **universal** palette (`--accent`, `--surface-secondary`, …).
+## Force off (keep files)
 
-## Complex with design (e.g. Amadeus 11)
-
-Same system image; only env differs:
-
-```env
-AMADEUS_PUBLIC_PORTAL_LANDING=1
-AMADEUS_PUBLIC_PORTAL_LANDING_THEME=amadeus11
-```
-
-`/` → theme from `src/portalThemes/registry.ts` (embedded login). Auth and modules unchanged.
-
-**Footer:** same `PublicFooter` links and languages on every complex. Skins may change footer **color/look** only (e.g. `.portal-theme-amadeus11 .home-foot`), not the legal/operator functionality.
-
-## Add another complex skin later
-
-1. Add `src/portalThemes/<id>/…` and register in `registry.ts`.
-2. Rebuild/publish **one** universal image (once for the new skin).
-3. On that complex only: set `AMADEUS_PUBLIC_PORTAL_LANDING_THEME=<id>` (+ `=1`).
-4. Other complexes untouched; system updates still one digest for everyone.
-
-## Edit Amadeus visuals
-
-| Change | Where |
-|--------|--------|
-| Copy | `src/i18n/messages.ts` (`home.*`) |
-| Layout | `src/portalThemes/amadeus11/AmadeusLanding.tsx` |
-| Images | `public/complex/…`, `public/brand/…` |
-| Styles | `.home-*` in `src/app/globals.css` |
-| Footer skin | `.portal-theme-<id> .home-foot…` (visual only) |
-
-Design-only edits still require a system image rebuild (themes ship in-tree). Operational enable/disable never does.
+`DOM_CONTROL_DESIGN_DISABLE=1` or `AMADEUS_PUBLIC_PORTAL_LANDING=0` in the complex env, then recreate.
 
 ## Not an admin toggle
 
-Landing is ops/image-env configuration, not a module switch in the UI.
+Design is ops/filesystem configuration, not a module switch in the UI.

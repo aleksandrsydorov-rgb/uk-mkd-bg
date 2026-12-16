@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { withDesignPackPublicFields } from '@/lib/designPack/withPublicFields';
 import {
   adaptPublicConfigForRequestHost,
   readServerPublicConfig,
@@ -14,7 +15,7 @@ export const runtime = 'nodejs';
 export async function GET(request: Request) {
   const reqHost = request.headers.get('x-forwarded-host') || request.headers.get('host');
   const cfg = adaptPublicConfigForRequestHost(
-    readServerPublicConfig(),
+    withDesignPackPublicFields(readServerPublicConfig()),
     reqHost,
     request.headers.get('x-forwarded-proto'),
   );

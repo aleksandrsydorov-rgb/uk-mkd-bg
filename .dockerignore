@@ -54,9 +54,12 @@ public/receipt-review
 **/*.dump
 **/*.sql.gz
 
-# Portal themes ship in the universal image; per-complex enablement is runtime
-# AMADEUS_PUBLIC_PORTAL_LANDING(+_THEME), not a separate design image rebuild.
-# (Do not exclude src/portalThemes/* or public/complex — required for amadeus11.)
+# Complex design packs are installed on the VPS host (mounted at /portal-design),
+# never baked into the universal image.
+design-packs
+public/complex
+public/brand/Logo_PNG.png
+public/brand/amadeus11-*.png
 
 # OS junk
 Thumbs.db

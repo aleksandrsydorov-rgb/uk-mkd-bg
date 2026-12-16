@@ -1,39 +1,36 @@
 /**
- * Paid marketing landing is a per-complex runtime concern (AMADEUS_PUBLIC_*),
- * not a separate full app image and not an admin module toggle.
- *
- * - Bare complex: leave AMADEUS_PUBLIC_PORTAL_LANDING unset → simple login.
- * - Designed complex: AMADEUS_PUBLIC_PORTAL_LANDING=1 + THEME=amadeus11 (etc.).
- * One universal system image serves all complexes; control panel rolls one digest.
+ * Paid marketing landing is a host-mounted design pack (outside the universal image).
+ * Presence of /portal-design/MANIFEST.json (+ landing.js) enables the landing.
+ * Without a pack, the app serves the neutral system login only.
  */
 
 import {
-  readBrowserPublicConfig,
-  readServerPublicConfig,
-} from '@/lib/runtimePublicConfig';
+  isDesignPackLandingActive,
+  readDesignPackManifest,
+} from '@/lib/designPack/paths';
+import { readBrowserPublicConfig } from '@/lib/runtimePublicConfig';
 
-function truthyFlag(v: string | boolean | null | undefined): boolean {
-  if (v === true) return true;
-  const s = String(v ?? '')
-    .trim()
-    .toLowerCase();
-  return s === '1' || s === 'true' || s === 'on' || s === 'yes';
-}
-
-/** Resolve landing flag from runtime public config (browser or server). */
+/** Resolve landing flag (server: filesystem pack; browser: injected public config). */
 export function isPortalLandingEnabled(): boolean {
-  const cfg =
-    typeof window !== 'undefined' ? readBrowserPublicConfig() : readServerPublicConfig();
-  if (truthyFlag(cfg.portalLanding)) return true;
-  // Local-dev fallback only (not used in universal image runtime).
-  return truthyFlag(process.env.NEXT_PUBLIC_PORTAL_LANDING);
+  if (typeof window === 'undefined') {
+    return isDesignPackLandingActive();
+  }
+  return Boolean(readBrowserPublicConfig().portalLanding);
 }
 
-/** Theme id when landing is on (e.g. amadeus11). Empty → no theme component. */
+/** Pack id when landing is on. Empty → bare login. */
 export function portalLandingThemeId(): string {
-  const cfg =
-    typeof window !== 'undefined' ? readBrowserPublicConfig() : readServerPublicConfig();
-  const fromCfg = String(cfg.portalLandingTheme ?? '').trim();
-  if (fromCfg) return fromCfg;
-  return String(process.env.NEXT_PUBLIC_PORTAL_LANDING_THEME ?? '').trim();
+  if (typeof window === 'undefined') {
+    return readDesignPackManifest()?.id || '';
+  }
+  return String(readBrowserPublicConfig().portalLandingTheme ?? '').trim();
+}
+
+export function readServerDesignPublicFields(): {
+  portalLanding: boolean;
+  portalLandingTheme: string;
+} {
+  const active = isDesignPackLandingActive();
+  const id = active ? readDesignPackManifest()?.id || '' : '';
+  return { portalLanding: active, portalLandingTheme: id };
 }

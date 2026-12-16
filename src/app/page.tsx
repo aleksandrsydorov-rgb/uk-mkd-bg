@@ -39,8 +39,6 @@ export default function HomePage() {
       loginError={login.loginError}
       loginLoading={login.loginLoading}
       onSubmit={login.handleLogin}
-      cabinetHref={login.cabinetHref}
-      cabinetLabel={login.cabinetLabel}
     />
   );
 }

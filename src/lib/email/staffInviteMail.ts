@@ -33,7 +33,9 @@ export type StaffInviteMailResult = {
 
 function tryWriteLocalSink(toEmail: string, html: string): string | undefined {
   try {
-    const dir = path.resolve(process.env.EMAIL_LOCAL_SINK_DIR || 'tmp-local-mail');
+    const dir = path.resolve(
+      /* turbopackIgnore: true */ process.env.EMAIL_LOCAL_SINK_DIR || 'tmp-local-mail',
+    );
     fs.mkdirSync(dir, { recursive: true });
     const safeEmail = toEmail.replace(/[^a-z0-9@._+-]/gi, '_');
     const localPath = path.join(dir, `staff-invite-${safeEmail}-${Date.now()}.html`);

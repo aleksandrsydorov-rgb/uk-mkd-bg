@@ -1,4 +1,4 @@
-﻿@import "tailwindcss";
+@import "tailwindcss";
 /* Keep Turbopack/PostCSS away from local dumps and design-pack sources (built separately). */
 @source not "../../tmp";
 @source not "../../design-packs";

@@ -10,6 +10,7 @@ export type DesignPackManifest = {
   css?: string[];
 };
 
+/** Default mount inside the container (compose bind-mount). */
 const DEFAULT_DIR = '/portal-design';
 
 export function designPackRoot(): string {
@@ -17,17 +18,23 @@ export function designPackRoot(): string {
   return raw || DEFAULT_DIR;
 }
 
+function packJoin(...parts: string[]): string {
+  // Host mount is outside the app tree — never let Turbopack trace the repo.
+  return join(/* turbopackIgnore: true */ designPackRoot(), ...parts);
+}
+
 export function readDesignPackManifest(): DesignPackManifest | null {
   try {
-    const root = designPackRoot();
-    const manifestPath = join(root, 'MANIFEST.json');
-    if (!existsSync(manifestPath) || !statSync(manifestPath).isFile()) return null;
-    const raw = readFileSync(manifestPath, 'utf8');
+    const manifestPath = packJoin('MANIFEST.json');
+    if (!existsSync(/* turbopackIgnore: true */ manifestPath)) return null;
+    if (!statSync(/* turbopackIgnore: true */ manifestPath).isFile()) return null;
+    const raw = readFileSync(/* turbopackIgnore: true */ manifestPath, 'utf8');
     const data = JSON.parse(raw) as DesignPackManifest;
     if (!data || Number(data.schema) !== 1) return null;
     if (!data.id || !data.entry) return null;
-    const entryPath = join(root, data.entry);
-    if (!existsSync(entryPath) || !statSync(entryPath).isFile()) return null;
+    const entryPath = packJoin(String(data.entry));
+    if (!existsSync(/* turbopackIgnore: true */ entryPath)) return null;
+    if (!statSync(/* turbopackIgnore: true */ entryPath).isFile()) return null;
     return {
       schema: 1,
       id: String(data.id),
@@ -47,7 +54,6 @@ export function isDesignPackLandingActive(): boolean {
     .trim()
     .toLowerCase();
   if (forceOff === '1' || forceOff === 'true' || forceOff === 'yes') return false;
-  // Optional legacy force-off via AMADEUS_PUBLIC_PORTAL_LANDING=0
   const legacy = String(process.env.AMADEUS_PUBLIC_PORTAL_LANDING || '')
     .trim()
     .toLowerCase();
@@ -58,14 +64,15 @@ export function isDesignPackLandingActive(): boolean {
 
 /** Resolve a file under the design pack root; null if missing or escapes root. */
 export function resolveDesignPackFile(relPath: string): string | null {
-  const root = resolve(designPackRoot());
+  const root = resolve(/* turbopackIgnore: true */ designPackRoot());
   const cleaned = String(relPath || '')
     .replace(/^\/+/, '')
     .replace(/\\/g, '/');
   if (!cleaned || cleaned.includes('\0')) return null;
-  const abs = resolve(root, cleaned);
+  const abs = resolve(/* turbopackIgnore: true */ root, cleaned);
   const rel = relative(root, abs);
   if (!rel || rel.startsWith('..') || normalize(rel).startsWith(`..${sep}`)) return null;
-  if (!existsSync(abs) || !statSync(abs).isFile()) return null;
+  if (!existsSync(/* turbopackIgnore: true */ abs)) return null;
+  if (!statSync(/* turbopackIgnore: true */ abs).isFile()) return null;
   return abs;
 }

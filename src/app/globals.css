@@ -1,6 +1,7 @@
 ﻿@import "tailwindcss";
-/* Keep Turbopack/PostCSS away from local dumps and agent artifacts under /tmp. */
+/* Keep Turbopack/PostCSS away from local dumps and design-pack sources (built separately). */
 @source not "../../tmp";
+@source not "../../design-packs";
 
 :root {
   --background: #f4f5f7;

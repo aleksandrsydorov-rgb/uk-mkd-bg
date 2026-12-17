@@ -130,12 +130,13 @@ export DOM_CONTROL_ENV_FILE=/etc/dom-control/<complex-id>-env
 docker compose -p dom-control-<complex-id> \
   -f compose.universal.yaml \
   --env-file "$DOM_CONTROL_ENV_FILE" \
-  up -d
+  up -d --wait --wait-timeout 120
 docker compose -p dom-control-<complex-id> \
   -f compose.universal.yaml \
   --env-file "$DOM_CONTROL_ENV_FILE" \
   ps
-# оба сервиса Up: dom-control-app и dom-control-email-worker
+# оба сервиса Up/healthy: dom-control-app и dom-control-email-worker
+# Lettermint Project API token в env не нужен — Админ → Система → Уведомления
 
 curl -fsS "http://127.0.0.1:<порт>/api/health"
 curl -fsS "http://127.0.0.1:<порт>/api/public-config"

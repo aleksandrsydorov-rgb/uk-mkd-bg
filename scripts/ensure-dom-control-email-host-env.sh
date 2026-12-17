@@ -8,8 +8,9 @@
 # - Never prints secret values
 #
 # Usage (on VPS as root/ops):
-#   sudo bash bin/ensure-dom-control-email-host-env.sh /etc/dom-control/<complex-id>-env
-# Then restart compose so containers reload env.
+#   sudo bash scripts/ensure-dom-control-email-host-env.sh /etc/dom-control/<complex-id>-env
+#   # or (universal-fresh package): sudo bash bin/ensure-dom-control-email-host-env.sh …
+# Then restart compose (or use release scripts/compose-up-complex.sh) so containers reload env.
 
 set -euo pipefail
 

@@ -40,7 +40,7 @@
 | Sample residents / payments | Package has no business seeds |
 | Auto-published financial tariffs | Tariffs UI only; cutover neutralized |
 | Auto charges | No boot-time charge jobs |
-| External email | `EMAIL_SENDING_ENABLED=false`, DB `email_enabled=false` |
+| External email | Host: `ensure-dom-control-email-host-env.sh` → sending=true + secrets once; DB `email_enabled=false` until Admin UI saves Lettermint token |
 | Debt Gate ON | Remain OFF |
 | Meetings / Rental active | `implemented=false` + disabled |
 
